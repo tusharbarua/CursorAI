@@ -1,0 +1,90 @@
+<?php
+
+namespace Database\Seeders;
+
+use Illuminate\Database\Seeder;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+
+class RolePermissionSeeder extends Seeder
+{
+    /** @var array<string, array<string>> */
+    protected array $modules = [
+        'core' => ['users', 'roles', 'settings', 'financial-years', 'audit-logs'],
+        'accounting' => ['chart-of-accounts', 'journal-entries', 'bank-accounts', 'reports', 'fiscal-periods'],
+        'sales' => ['customers', 'leads', 'quotations', 'proposals', 'sales-orders', 'invoices', 'delivery-challans', 'suppliers'],
+        'inventory' => ['warehouses', 'products', 'stock-levels', 'stock-movements', 'stock-transfers'],
+        'procurement' => ['purchase-requests', 'rfqs', 'purchase-orders', 'vendor-bills'],
+        'projects' => ['projects', 'project-tasks', 'project-milestones', 'net-metering', 'site-visits', 'documents'],
+        'solar' => ['bom-templates', 'project-boms', 'calculators'],
+        'hr' => ['employees', 'attendances', 'leave-requests', 'payroll-runs', 'expense-claims'],
+        'documents' => ['document-folders', 'documents'],
+        'reporting' => ['reports', 'dashboard'],
+        'notifications' => ['notifications'],
+    ];
+
+    /** @var array<string, array{financial: bool, description: string}> */
+    protected array $roles = [
+        'super-admin' => ['financial' => true, 'description' => 'Super Admin'],
+        'director' => ['financial' => true, 'description' => 'Director'],
+        'accounts' => ['financial' => true, 'description' => 'Accounts'],
+        'sales' => ['financial' => false, 'description' => 'Sales'],
+        'procurement' => ['financial' => false, 'description' => 'Procurement'],
+        'store-manager' => ['financial' => false, 'description' => 'Store Manager'],
+        'engineer' => ['financial' => false, 'description' => 'Engineer'],
+        'hr' => ['financial' => true, 'description' => 'HR'],
+        'viewer' => ['financial' => false, 'description' => 'Viewer'],
+    ];
+
+    public function run(): void
+    {
+        $actions = ['view', 'create', 'update', 'delete', 'approve', 'reject', 'export'];
+
+        foreach ($this->modules as $module => $resources) {
+            foreach ($resources as $resource) {
+                foreach ($actions as $action) {
+                    Permission::firstOrCreate(
+                        ['name' => "{$module}.{$resource}.{$action}", 'guard_name' => 'web'],
+                        ['module' => $module]
+                    );
+                }
+            }
+        }
+
+        $all = Permission::all();
+
+        $rolePermissions = [
+            'super-admin' => $all,
+            'director' => Permission::where('name', 'not like', '%.delete')->get(),
+            'accounts' => Permission::whereIn('module', ['accounting', 'reporting', 'core'])
+                ->orWhere('name', 'like', 'sales.invoices.%')
+                ->orWhere('name', 'like', 'sales.suppliers.%')
+                ->orWhere('name', 'like', 'procurement.%')
+                ->get(),
+            'sales' => Permission::whereIn('module', ['sales', 'projects'])
+                ->where('name', 'not like', '%.delete')
+                ->get(),
+            'procurement' => Permission::whereIn('module', ['procurement', 'inventory'])->get(),
+            'store-manager' => Permission::where('module', 'inventory')
+                ->orWhere('name', 'like', 'procurement.purchase-orders.%')
+                ->get(),
+            'engineer' => Permission::whereIn('module', ['projects', 'solar', 'documents'])
+                ->where('name', 'not like', '%.delete')
+                ->get(),
+            'hr' => Permission::where('module', 'hr')->get(),
+            'viewer' => Permission::where('name', 'like', '%.view')->get(),
+        ];
+
+        foreach ($this->roles as $roleName => $meta) {
+            $role = Role::firstOrCreate(
+                ['name' => $roleName, 'guard_name' => 'web'],
+                [
+                    'has_financial_access' => $meta['financial'],
+                    'description' => $meta['description'],
+                ]
+            );
+
+            $role->syncPermissions($rolePermissions[$roleName] ?? collect());
+        }
+    }
+}

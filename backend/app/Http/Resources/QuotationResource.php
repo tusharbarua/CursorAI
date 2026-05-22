@@ -1,0 +1,66 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+
+class QuotationResource extends BaseApiResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'quotation_number' => $this->quotation_number,
+            'revision_number' => $this->revision_number,
+            'title' => $this->title,
+            'status' => $this->status,
+            'customer_id' => $this->customer_id,
+            'customer' => $this->whenLoaded('customer'),
+            'lead_id' => $this->lead_id,
+            'lead' => $this->whenLoaded('lead'),
+            'project_id' => $this->project_id,
+            'project' => $this->whenLoaded('project'),
+            'quotation_template_id' => $this->quotation_template_id,
+            'template' => $this->whenLoaded('template'),
+            'quotation_terms_id' => $this->quotation_terms_id,
+            'terms_set' => $this->whenLoaded('termsSet'),
+            'parent_quotation_id' => $this->parent_quotation_id,
+            'contact_person' => $this->contact_person,
+            'project_location' => $this->project_location,
+            'quotation_date' => $this->quotation_date?->format('Y-m-d'),
+            'valid_until' => $this->valid_until?->format('Y-m-d'),
+            'subtotal' => (float) $this->subtotal,
+            'discount_amount' => (float) $this->discount_amount,
+            'vat_rate' => (float) $this->vat_rate,
+            'vat_amount' => (float) $this->vat_amount,
+            'vat_type' => $this->vat_type,
+            'vat_inclusive' => $this->vat_inclusive,
+            'total_amount' => (float) $this->total_amount,
+            'currency' => $this->currency,
+            'capacity_kw' => $this->capacity_kw !== null ? (float) $this->capacity_kw : null,
+            'terms' => $this->terms,
+            'custom_terms_html' => $this->custom_terms_html,
+            'internal_notes' => $this->internal_notes,
+            'customer_notes' => $this->customer_notes,
+            'solar_summary' => $this->solar_summary,
+            'verification_code' => $this->verification_code,
+            'converted_invoice_id' => $this->converted_invoice_id,
+            'converted_project_id' => $this->converted_project_id,
+            'converted_invoice' => $this->whenLoaded('convertedInvoice'),
+            'converted_project' => $this->whenLoaded('convertedProject'),
+            'sent_at' => $this->sent_at?->toIso8601String(),
+            'approved_at' => $this->approved_at?->toIso8601String(),
+            'rejected_at' => $this->rejected_at?->toIso8601String(),
+            'approved_by' => $this->approved_by,
+            'approver' => $this->whenLoaded('approver'),
+            'created_by' => $this->created_by,
+            'creator' => $this->whenLoaded('creator'),
+            'lines' => QuotationLineResource::collection($this->whenLoaded('lines')),
+            'item_groups' => $this->whenLoaded('itemGroups'),
+            'versions' => $this->whenLoaded('versions'),
+            'approvals' => $this->whenLoaded('approvals'),
+            'created_at' => $this->created_at?->toIso8601String(),
+            'updated_at' => $this->updated_at?->toIso8601String(),
+        ];
+    }
+}

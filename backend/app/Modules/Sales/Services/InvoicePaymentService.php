@@ -1,0 +1,167 @@
+<?php
+
+namespace App\Modules\Sales\Services;
+
+use App\Modules\Accounting\Models\ChartOfAccount;
+use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Sales\Models\Invoice;
+use App\Modules\Sales\Models\InvoicePayment;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+
+class InvoicePaymentService
+{
+    public function __construct(
+        protected JournalEntryService $journalEntries
+    ) {}
+
+    public function recordPayment(Invoice $invoice, int $userId, array $data): InvoicePayment
+    {
+        if (! in_array($invoice->status, ['unpaid', 'partial', 'posted', 'overdue'], true)) {
+            throw new InvalidArgumentException('Payments can only be recorded against open invoices.');
+        }
+
+        $amount = (float) $data['amount'];
+        if ($amount <= 0) {
+            throw new InvalidArgumentException('Payment amount must be greater than zero.');
+        }
+
+        if ($amount > (float) $invoice->balance_amount) {
+            throw new InvalidArgumentException('Payment amount exceeds invoice balance.');
+        }
+
+        $method = $data['payment_method'] ?? 'bank_transfer';
+        $allowedMethods = ['cash', 'bank_transfer', 'cheque', 'bkash', 'nagad', 'card'];
+        if (! in_array($method, $allowedMethods, true)) {
+            throw new InvalidArgumentException('Invalid payment method.');
+        }
+
+        return DB::transaction(function () use ($invoice, $userId, $data, $amount, $method) {
+            $isAdvance = (bool) ($data['is_advance'] ?? false);
+            $allocatedFromAdvance = (bool) ($data['allocated_from_advance'] ?? false);
+            $paymentDate = $data['payment_date'] ?? now()->toDateString();
+            $bankAccountId = $this->resolveBankAccountId($invoice->organization_id, $method, $data['bank_account_id'] ?? null);
+
+            $payment = InvoicePayment::create([
+                'organization_id' => $invoice->organization_id,
+                'invoice_id' => $invoice->id,
+                'payment_number' => $this->generatePaymentNumber($invoice->organization_id),
+                'receipt_number' => $this->generateReceiptNumber($invoice->organization_id),
+                'payment_date' => $paymentDate,
+                'amount' => $amount,
+                'is_advance' => $isAdvance,
+                'allocated_from_advance' => $allocatedFromAdvance,
+                'payment_method' => $method,
+                'reference_no' => $data['reference_no'] ?? null,
+                'bank_account_id' => $bankAccountId,
+                'notes' => $data['notes'] ?? null,
+                'received_by' => $userId,
+            ]);
+
+            if ($allocatedFromAdvance) {
+                $journal = $this->journalEntries->postAdvanceSettlement(
+                    $invoice->organization_id,
+                    $userId,
+                    $amount,
+                    $invoice->customer_id,
+                    InvoicePayment::class,
+                    $payment->id,
+                    $paymentDate
+                );
+            } elseif ($isAdvance) {
+                $journal = $this->journalEntries->postCustomerAdvance(
+                    $invoice->organization_id,
+                    $userId,
+                    $amount,
+                    $bankAccountId,
+                    InvoicePayment::class,
+                    $payment->id,
+                    $paymentDate
+                );
+            } else {
+                $journal = $this->journalEntries->postCustomerPayment(
+                    $invoice->organization_id,
+                    $userId,
+                    $amount,
+                    $bankAccountId,
+                    InvoicePayment::class,
+                    $payment->id,
+                    $paymentDate
+                );
+            }
+
+            $payment->update(['journal_entry_id' => $journal->id]);
+
+            if (! $isAdvance) {
+                $invoice->update([
+                    'paid_amount' => round((float) $invoice->paid_amount + $amount, 4),
+                ]);
+                $invoice->refreshStatus();
+            }
+
+            return $payment->load(['invoice', 'journalEntry', 'receivedBy']);
+        });
+    }
+
+    protected function resolveBankAccountId(int $organizationId, string $method, ?int $bankAccountId): int
+    {
+        if ($bankAccountId) {
+            return $bankAccountId;
+        }
+
+        $accountType = $method === 'cash' ? 'cash' : 'bank';
+        $code = $method === 'cash' ? '1110' : '1100';
+
+        $account = ChartOfAccount::query()
+            ->where('organization_id', $organizationId)
+            ->where(function ($q) use ($accountType, $code) {
+                $q->where('account_type', $accountType)->orWhere('code', $code);
+            })
+            ->where('is_group', false)
+            ->first();
+
+        if (! $account) {
+            throw new InvalidArgumentException('No bank/cash account configured. Provide bank_account_id.');
+        }
+
+        return $account->id;
+    }
+
+    public function generatePaymentNumber(int $organizationId): string
+    {
+        $year = now()->format('Y');
+        $prefix = "PAY-{$year}-";
+
+        $last = InvoicePayment::withTrashed()
+            ->where('organization_id', $organizationId)
+            ->where('payment_number', 'like', "{$prefix}%")
+            ->orderByDesc('payment_number')
+            ->value('payment_number');
+
+        $next = 1;
+        if ($last && preg_match('/-(\d{5})$/', $last, $matches)) {
+            $next = (int) $matches[1] + 1;
+        }
+
+        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+    }
+
+    public function generateReceiptNumber(int $organizationId): string
+    {
+        $year = now()->format('Y');
+        $prefix = "RCT-{$year}-";
+
+        $last = InvoicePayment::withTrashed()
+            ->where('organization_id', $organizationId)
+            ->where('receipt_number', 'like', "{$prefix}%")
+            ->orderByDesc('receipt_number')
+            ->value('receipt_number');
+
+        $next = 1;
+        if ($last && preg_match('/-(\d{5})$/', $last, $matches)) {
+            $next = (int) $matches[1] + 1;
+        }
+
+        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+    }
+}

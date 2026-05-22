@@ -1,0 +1,42 @@
+# Dependencies
+**/node_modules/
+**/vendor/
+
+# Environment
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env*.example
+
+# Build / cache
+**/.next/
+**/out/
+**/build/
+**/.phpunit.result.cache
+**/*.tsbuildinfo
+frontend/next-env.d.ts
+
+# IDE / OS
+**/.idea/
+**/.vscode/
+**/.fleet/
+**/.DS_Store
+
+# Laravel storage (keep structure)
+backend/storage/*.key
+backend/storage/logs/*
+!backend/storage/logs/.gitkeep
+
+# Misc
+**/*.pem
+**/.vercel/
+**/npm-debug.log*
+**/yarn-debug.log*
+**/yarn-error.log*
+**/Homestead.json
+**/Homestead.yaml
+**/auth.json
+**/.pnp.js
+**/.pnp
+**/.yarn/install-state.gz
+**/coverage/

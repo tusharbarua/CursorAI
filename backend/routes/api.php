@@ -1,0 +1,274 @@
+<?php
+
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\FieldSyncController;
+use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\SystemController;
+use App\Modules\Accounting\Controllers\Api\V1\ChartOfAccountController;
+use App\Modules\Accounting\Controllers\Api\V1\JournalEntryController;
+use App\Modules\Core\Controllers\Api\V1\ActivityLogController;
+use App\Modules\Core\Controllers\Api\V1\CompanySettingsController;
+use App\Modules\Core\Controllers\Api\V1\FinancialYearController;
+use App\Modules\Core\Controllers\Api\V1\RoleController;
+use App\Modules\Core\Controllers\Api\V1\UserController;
+use App\Modules\Inventory\Controllers\Api\V1\InventoryReportController;
+use App\Modules\Inventory\Controllers\Api\V1\ProductCategoryController;
+use App\Modules\Inventory\Controllers\Api\V1\ProductController;
+use App\Modules\Inventory\Controllers\Api\V1\StockMovementController;
+use App\Modules\Inventory\Controllers\Api\V1\StockTransferController;
+use App\Modules\Inventory\Controllers\Api\V1\WarehouseController;
+use App\Modules\Procurement\Controllers\Api\V1\GoodsReceivedNoteController;
+use App\Modules\Procurement\Controllers\Api\V1\PurchaseOrderController;
+use App\Modules\Procurement\Controllers\Api\V1\SupplierController;
+use App\Modules\Procurement\Controllers\Api\V1\SupplierQuotationController;
+use App\Modules\Procurement\Controllers\Api\V1\VendorBillController;
+use App\Modules\Projects\Controllers\Api\V1\NetMeteringTrackerController;
+use App\Modules\Projects\Controllers\Api\V1\ProjectBomController;
+use App\Modules\Projects\Controllers\Api\V1\ProjectController;
+use App\Modules\Projects\Controllers\Api\V1\ProjectMaterialDispatchController;
+use App\Modules\Projects\Controllers\Api\V1\ProjectSiteReportController;
+use App\Modules\Projects\Controllers\Api\V1\ProjectTaskController;
+use App\Modules\Documents\Controllers\Api\V1\DocumentBundleController;
+use App\Modules\Documents\Controllers\Api\V1\DocumentChecklistController;
+use App\Modules\Documents\Controllers\Api\V1\DocumentCommentController;
+use App\Modules\Documents\Controllers\Api\V1\DocumentFolderController;
+use App\Modules\Documents\Controllers\Api\V1\DocumentSearchController;
+use App\Modules\Documents\Controllers\Api\V1\DocumentVersionController;
+use App\Modules\Documents\Controllers\Api\V1\MediaAlbumController;
+use App\Modules\Documents\Controllers\Api\V1\ProjectDocumentController;
+use App\Modules\Reporting\Controllers\Api\V1\DashboardController;
+use App\Modules\Sales\Controllers\Api\V1\CustomerController;
+use App\Modules\Sales\Controllers\Api\V1\DeliveryChallanController;
+use App\Modules\Sales\Controllers\Api\V1\InvoiceController;
+use App\Modules\Sales\Controllers\Api\V1\LeadController;
+use App\Modules\Sales\Controllers\Api\V1\QuotationController;
+use App\Modules\Sales\Controllers\Api\V1\QuotationTemplateController;
+use App\Modules\Sales\Controllers\Api\V1\QuotationTermsController;
+use App\Modules\Solar\Controllers\Api\V1\CalculatorController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function () {
+    Route::get('health', [HealthController::class, 'health'])->name('system.health');
+
+    Route::prefix('auth')->group(function () {
+        Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+        Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
+        Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1');
+        Route::get('verify-email/{id}/{hash}', [AuthController::class, 'verifyEmail'])
+            ->middleware('signed')
+            ->name('verification.verify');
+
+        Route::middleware(['auth:sanctum', 'org'])->group(function () {
+            Route::post('logout', [AuthController::class, 'logout'])->name('auth.logout');
+            Route::get('me', [AuthController::class, 'me'])->name('auth.me');
+            Route::post('refresh', [AuthController::class, 'refresh'])->name('auth.refresh');
+            Route::put('password', [AuthController::class, 'updatePassword'])->name('auth.password');
+            Route::post('email/verification-notification', [AuthController::class, 'sendVerification']);
+        });
+    });
+
+    Route::get('documents/{document}/signed-download', [ProjectDocumentController::class, 'signedDownload'])
+        ->middleware('signed')
+        ->name('documents.signed-download');
+
+    Route::middleware(['auth:sanctum', 'org', 'rbac', 'financial.routes', 'throttle:60,1'])->group(function () {
+        Route::get('health/queue', [HealthController::class, 'queueStatus'])->name('system.health.detailed');
+        Route::get('system/storage', [SystemController::class, 'storageUsage'])->name('system.storage');
+
+        Route::prefix('field')->name('field.')->group(function () {
+            Route::post('sync/photos', [FieldSyncController::class, 'uploadPhotos'])->name('sync.photos');
+            Route::get('sync/{token}', [FieldSyncController::class, 'syncStatus'])->name('sync.status');
+            Route::get('sync-conflicts', [FieldSyncController::class, 'syncConflicts'])->name('sync.conflicts');
+        });
+
+        Route::prefix('core')->name('core.')->group(function () {
+            Route::get('company', [CompanySettingsController::class, 'show'])->name('company.show');
+            Route::put('company/organization', [CompanySettingsController::class, 'updateOrganization'])->name('company.updateOrganization');
+            Route::put('company/settings', [CompanySettingsController::class, 'updateSettings'])->name('company.updateSettings');
+            Route::apiResource('users', UserController::class);
+            Route::get('roles', [RoleController::class, 'index'])->name('roles.index');
+            Route::get('roles/permission-matrix', [RoleController::class, 'permissionMatrix'])->name('roles.permission-matrix');
+            Route::put('roles/{role}/permissions', [RoleController::class, 'syncPermissions'])->name('roles.sync');
+            Route::get('financial-years', [FinancialYearController::class, 'index'])->name('financial-years.index');
+            Route::post('financial-years', [FinancialYearController::class, 'store'])->name('financial-years.store');
+            Route::post('financial-years/{financialYear}/close', [FinancialYearController::class, 'close'])->name('financial-years.close');
+            Route::post('fiscal-periods/{fiscalPeriod}/close', [FinancialYearController::class, 'closePeriod'])->name('fiscal-periods.closePeriod');
+            Route::get('audit-logs', [ActivityLogController::class, 'auditLogs'])->name('audit-logs.index');
+            Route::get('sessions', [ActivityLogController::class, 'sessions'])->name('sessions.index');
+        });
+
+        Route::prefix('accounting')->name('accounting.')->group(function () {
+            Route::apiResource('chart-of-accounts', ChartOfAccountController::class);
+            Route::apiResource('journal-entries', JournalEntryController::class);
+            Route::post('journal-entries/{journal_entry}/post', [JournalEntryController::class, 'post'])->name('journal-entries.post');
+            Route::post('journal-entries/{journal_entry}/reverse', [JournalEntryController::class, 'reverse'])->name('journal-entries.reverse');
+            Route::get('reports/trial-balance', [JournalEntryController::class, 'trialBalance'])->name('reports.trial-balance');
+            Route::get('reports/ledger/{accountId}', [JournalEntryController::class, 'ledger'])->name('reports.ledger');
+        });
+
+        Route::prefix('sales')->name('sales.')->group(function () {
+            Route::get('customers/export', [CustomerController::class, 'export'])->name('customers.export');
+            Route::apiResource('customers', CustomerController::class);
+            Route::get('customers/{customer}/ledger', [CustomerController::class, 'ledger'])->name('customers.ledger');
+            Route::get('customers/{customer}/aging', [CustomerController::class, 'aging'])->name('customers.aging');
+            Route::get('customers/{customer}/transactions', [CustomerController::class, 'transactions'])->name('customers.transactions');
+            Route::apiResource('leads', LeadController::class);
+            Route::post('leads/{lead}/convert', [LeadController::class, 'convert'])->name('leads.convert');
+
+            Route::get('quotations/{quotation}/pdf', [QuotationController::class, 'pdf'])->name('quotations.pdf');
+            Route::get('quotations/{quotation}/preview', [QuotationController::class, 'preview'])->name('quotations.preview');
+            Route::post('quotations/{quotation}/email', [QuotationController::class, 'email'])->name('quotations.email');
+            Route::post('quotations/{quotation}/submit', [QuotationController::class, 'submit'])->name('quotations.submit');
+            Route::post('quotations/{quotation}/approve', [QuotationController::class, 'approve'])->name('quotations.approve');
+            Route::post('quotations/{quotation}/reject', [QuotationController::class, 'reject'])->name('quotations.reject');
+            Route::post('quotations/{quotation}/revision', [QuotationController::class, 'revision'])->name('quotations.revision');
+            Route::post('quotations/{quotation}/convert-invoice', [QuotationController::class, 'convertInvoice'])->name('quotations.convert-invoice');
+            Route::post('quotations/{quotation}/convert-project', [QuotationController::class, 'convertProject'])->name('quotations.convert-project');
+            Route::get('quotations/{quotation}/versions', [QuotationController::class, 'versions'])->name('quotations.versions');
+            Route::apiResource('quotations', QuotationController::class);
+
+            Route::post('quotation-templates/{quotation_template}/logo', [QuotationTemplateController::class, 'uploadLogo'])->name('quotation-templates.logo');
+            Route::apiResource('quotation-templates', QuotationTemplateController::class);
+
+            Route::put('quotation-terms/{quotation_term}/clauses', [QuotationTermsController::class, 'syncClauses'])->name('quotation-terms.clauses.sync');
+            Route::post('quotation-terms/{quotation_term}/clauses/reorder', [QuotationTermsController::class, 'reorderClauses'])->name('quotation-terms.clauses.reorder');
+            Route::apiResource('quotation-terms', QuotationTermsController::class);
+
+            Route::get('invoices/aging-summary', [InvoiceController::class, 'agingSummary'])->name('invoices.aging-summary');
+            Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
+            Route::get('invoices/{invoice}/preview', [InvoiceController::class, 'preview'])->name('invoices.preview');
+            Route::post('invoices/{invoice}/email', [InvoiceController::class, 'email'])->name('invoices.email');
+            Route::post('invoices/{invoice}/post', [InvoiceController::class, 'post'])->name('invoices.post');
+            Route::post('invoices/{invoice}/payments', [InvoiceController::class, 'recordPayment'])->name('invoices.payments');
+            Route::post('invoices/{invoice}/credit-note', [InvoiceController::class, 'creditNote'])->name('invoices.credit-note');
+            Route::post('invoices/{invoice}/debit-note', [InvoiceController::class, 'debitNote'])->name('invoices.debit-note');
+            Route::post('invoices/{invoice}/revision', [InvoiceController::class, 'revision'])->name('invoices.revision');
+            Route::post('invoices/{invoice}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
+            Route::apiResource('invoices', InvoiceController::class);
+
+            Route::get('delivery-challans/{delivery_challan}/pdf', [DeliveryChallanController::class, 'pdf'])->name('delivery-challans.pdf');
+            Route::post('delivery-challans/{delivery_challan}/dispatch', [DeliveryChallanController::class, 'dispatch'])->name('delivery-challans.dispatch');
+            Route::post('delivery-challans/{delivery_challan}/deliver', [DeliveryChallanController::class, 'deliver'])->name('delivery-challans.deliver');
+            Route::apiResource('delivery-challans', DeliveryChallanController::class);
+        });
+
+        Route::prefix('inventory')->name('inventory.')->group(function () {
+            Route::apiResource('warehouses', WarehouseController::class);
+            Route::apiResource('product-categories', ProductCategoryController::class);
+            Route::post('products/{product}/image', [ProductController::class, 'uploadImage'])->name('products.image');
+            Route::apiResource('products', ProductController::class);
+            Route::apiResource('stock-movements', StockMovementController::class)->only(['index', 'store']);
+            Route::apiResource('stock-transfers', StockTransferController::class);
+            Route::post('stock-transfers/{stock_transfer}/approve', [StockTransferController::class, 'approve'])->name('stock-transfers.approve');
+            Route::post('stock-transfers/{stock_transfer}/complete', [StockTransferController::class, 'complete'])->name('stock-transfers.complete');
+            Route::get('reports/low-stock', [InventoryReportController::class, 'lowStock'])->name('reports.low-stock');
+            Route::get('reports/warehouse-summary', [InventoryReportController::class, 'warehouseSummary'])->name('reports.warehouse-summary');
+        });
+
+        Route::prefix('procurement')->name('procurement.')->group(function () {
+            Route::get('suppliers/export', [SupplierController::class, 'export'])->name('suppliers.export');
+            Route::apiResource('suppliers', SupplierController::class);
+            Route::get('suppliers/{supplier}/ledger', [SupplierController::class, 'ledger'])->name('suppliers.ledger');
+            Route::get('suppliers/{supplier}/aging', [SupplierController::class, 'aging'])->name('suppliers.aging');
+            Route::get('suppliers/{supplier}/transactions', [SupplierController::class, 'transactions'])->name('suppliers.transactions');
+
+            Route::get('purchase-orders/dashboard-stats', [PurchaseOrderController::class, 'dashboardStats'])->name('purchase-orders.dashboard-stats');
+            Route::get('purchase-orders/{purchase_order}/pdf', [PurchaseOrderController::class, 'pdf'])->name('purchase-orders.pdf');
+            Route::get('purchase-orders/{purchase_order}/preview', [PurchaseOrderController::class, 'preview'])->name('purchase-orders.preview');
+            Route::post('purchase-orders/{purchase_order}/email', [PurchaseOrderController::class, 'email'])->name('purchase-orders.email');
+            Route::post('purchase-orders/{purchase_order}/submit', [PurchaseOrderController::class, 'submit'])->name('purchase-orders.submit');
+            Route::post('purchase-orders/{purchase_order}/approve', [PurchaseOrderController::class, 'approve'])->name('purchase-orders.approve');
+            Route::post('purchase-orders/{purchase_order}/reject', [PurchaseOrderController::class, 'reject'])->name('purchase-orders.reject');
+            Route::post('purchase-orders/{purchase_order}/revision', [PurchaseOrderController::class, 'revision'])->name('purchase-orders.revision');
+            Route::post('purchase-orders/{purchase_order}/send', [PurchaseOrderController::class, 'send'])->name('purchase-orders.send');
+            Route::post('purchase-orders/{purchase_order}/cancel', [PurchaseOrderController::class, 'cancel'])->name('purchase-orders.cancel');
+            Route::get('purchase-orders/{purchase_order}/versions', [PurchaseOrderController::class, 'versions'])->name('purchase-orders.versions');
+            Route::post('purchase-orders/from-quotation/{supplier_quotation}', [PurchaseOrderController::class, 'createFromQuotation'])->name('purchase-orders.from-quotation');
+            Route::apiResource('purchase-orders', PurchaseOrderController::class);
+
+            Route::post('supplier-quotations/compare', [SupplierQuotationController::class, 'compare'])->name('supplier-quotations.compare');
+            Route::post('supplier-quotations/{supplier_quotation}/select', [SupplierQuotationController::class, 'select'])->name('supplier-quotations.select');
+            Route::apiResource('supplier-quotations', SupplierQuotationController::class);
+
+            Route::post('goods-received-notes/from-po/{purchase_order}', [GoodsReceivedNoteController::class, 'createFromPo'])->name('goods-received-notes.from-po');
+            Route::post('goods-received-notes/{goods_received_note}/post', [GoodsReceivedNoteController::class, 'post'])->name('goods-received-notes.post');
+            Route::apiResource('goods-received-notes', GoodsReceivedNoteController::class)->only(['index', 'store', 'show']);
+
+            Route::post('vendor-bills/from-grn/{goods_received_note}', [VendorBillController::class, 'createFromGrn'])->name('vendor-bills.from-grn');
+            Route::post('vendor-bills/{vendor_bill}/post', [VendorBillController::class, 'post'])->name('vendor-bills.post');
+            Route::post('vendor-bills/{vendor_bill}/payments', [VendorBillController::class, 'recordPayment'])->name('vendor-bills.payments');
+            Route::apiResource('vendor-bills', VendorBillController::class)->only(['index', 'store', 'show']);
+        });
+
+        Route::prefix('projects')->name('projects.')->group(function () {
+            Route::get('dashboard', [ProjectController::class, 'dashboard'])->name('dashboard');
+            Route::get('', [ProjectController::class, 'index'])->name('index');
+            Route::post('', [ProjectController::class, 'store'])->name('store');
+
+            Route::get('{project}/financials', [ProjectController::class, 'financials'])->name('financials');
+            Route::post('{project}/advance-stage', [ProjectController::class, 'advanceStage'])->name('advance-stage');
+            Route::get('{project}/activity', [ProjectController::class, 'activityTimeline'])->name('activity');
+
+            Route::get('{project}/tasks/kanban', [ProjectTaskController::class, 'kanban'])->name('tasks.kanban');
+            Route::apiResource('{project}/tasks', ProjectTaskController::class);
+
+            Route::post('{project}/boms/{bom}/approve', [ProjectBomController::class, 'approve'])->name('boms.approve');
+            Route::post('{project}/boms/{bom}/reserve', [ProjectBomController::class, 'reserve'])->name('boms.reserve');
+            Route::apiResource('{project}/boms', ProjectBomController::class)->only(['index', 'store']);
+
+            Route::post('{project}/dispatches/{dispatch}/dispatch', [ProjectMaterialDispatchController::class, 'dispatch'])->name('dispatches.dispatch');
+            Route::post('{project}/dispatches/{dispatch}/receive', [ProjectMaterialDispatchController::class, 'receive'])->name('dispatches.receive');
+            Route::apiResource('{project}/dispatches', ProjectMaterialDispatchController::class)->only(['index', 'store']);
+
+            Route::apiResource('{project}/site-reports', ProjectSiteReportController::class)->only(['index', 'store', 'show']);
+
+            Route::get('{project}/net-metering', [NetMeteringTrackerController::class, 'show'])->name('net-metering.show');
+            Route::match(['put', 'patch'], '{project}/net-metering', [NetMeteringTrackerController::class, 'update'])->name('net-metering.update');
+
+            Route::get('{project}/documents', [ProjectDocumentController::class, 'index'])->name('documents.index');
+            Route::post('{project}/documents', [ProjectDocumentController::class, 'upload'])->name('documents.upload');
+            Route::get('{project}/documents/{document}', [ProjectDocumentController::class, 'show'])->name('documents.show');
+            Route::get('{project}/documents/{document}/download', [ProjectDocumentController::class, 'download'])->name('documents.download');
+            Route::get('{project}/documents/{document}/preview', [ProjectDocumentController::class, 'preview'])->name('documents.preview');
+            Route::post('{project}/documents/{document}/archive', [ProjectDocumentController::class, 'archive'])->name('documents.archive');
+            Route::post('{project}/documents/{document}/restore', [ProjectDocumentController::class, 'restore'])->name('documents.restore');
+            Route::delete('{project}/documents/{document}', [ProjectDocumentController::class, 'destroy'])->name('documents.destroy');
+
+            Route::get('{project}/document-folders', [DocumentFolderController::class, 'index'])->name('document-folders.index');
+            Route::post('{project}/document-folders', [DocumentFolderController::class, 'store'])->name('document-folders.store');
+
+            Route::get('{project}/documents/{document}/versions', [DocumentVersionController::class, 'index'])->name('documents.versions.index');
+            Route::post('{project}/documents/{document}/versions', [DocumentVersionController::class, 'store'])->name('documents.versions.store');
+            Route::post('{project}/documents/{document}/versions/{version}/restore', [DocumentVersionController::class, 'restore'])->name('documents.versions.restore');
+
+            Route::get('{project}/documents/{document}/comments', [DocumentCommentController::class, 'index'])->name('documents.comments.index');
+            Route::post('{project}/documents/{document}/comments', [DocumentCommentController::class, 'store'])->name('documents.comments.store');
+
+            Route::get('{project}/checklists/net-metering', [DocumentChecklistController::class, 'netMetering'])->name('checklists.net-metering');
+            Route::match(['put', 'patch'], '{project}/checklists/{checklist}', [DocumentChecklistController::class, 'updateItem'])->name('checklists.update');
+
+            Route::get('{project}/media-albums', [MediaAlbumController::class, 'index'])->name('media-albums.index');
+            Route::post('{project}/media-albums', [MediaAlbumController::class, 'store'])->name('media-albums.store');
+            Route::get('{project}/media-albums/{album}', [MediaAlbumController::class, 'show'])->name('media-albums.show');
+            Route::post('{project}/media-albums/{album}/items', [MediaAlbumController::class, 'addItems'])->name('media-albums.items');
+
+            Route::post('{project}/document-bundles/generate', [DocumentBundleController::class, 'generate'])->name('document-bundles.generate');
+            Route::get('{project}/document-bundles/jobs/{jobToken}', [DocumentBundleController::class, 'status'])->name('document-bundles.status');
+            Route::get('{project}/document-bundles/{token}/download', [DocumentBundleController::class, 'download'])->name('document-bundles.download');
+
+            Route::get('{project}', [ProjectController::class, 'show'])->name('show');
+            Route::match(['put', 'patch'], '{project}', [ProjectController::class, 'update'])->name('update');
+            Route::delete('{project}', [ProjectController::class, 'destroy'])->name('destroy');
+        });
+
+        Route::prefix('documents')->name('documents.')->group(function () {
+            Route::get('search', [DocumentSearchController::class, 'index'])->name('search');
+        });
+
+        Route::prefix('solar')->name('solar.')->group(function () {
+            Route::post('calculators/roi', [CalculatorController::class, 'roi'])->name('calculators.roi');
+        });
+
+        Route::get('dashboard/overview', [DashboardController::class, 'overview'])->name('reporting.dashboard.overview');
+    });
+});

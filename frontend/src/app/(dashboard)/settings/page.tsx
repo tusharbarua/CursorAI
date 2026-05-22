@@ -1,0 +1,210 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { Building2, FileText, Shield, Users } from "lucide-react";
+import { toast } from "sonner";
+import { PageHeader } from "@/components/shared/page-header";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import api from "@/lib/api";
+import type { ApiSuccessResponse, Organization } from "@/types/api";
+
+interface CompanyPayload {
+  organization: Organization;
+  settings: Record<string, Record<string, string>>;
+}
+
+export default function SettingsPage() {
+  const queryClient = useQueryClient();
+  const [org, setOrg] = useState<Partial<Organization>>({});
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["company-settings"],
+    queryFn: async () => {
+      const { data: res } = await api.get<ApiSuccessResponse<CompanyPayload>>("/core/company");
+      return res.data;
+    },
+  });
+
+  useEffect(() => {
+    if (data?.organization) {
+      setOrg(data.organization);
+    }
+  }, [data]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      await api.put("/core/company/organization", org);
+      await api.put("/core/company/settings", {
+        group: "accounting",
+        settings: {
+          default_vat_rate: String(org.default_vat_rate ?? 15),
+          vat_inclusive_pricing: "false",
+        },
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["company-settings"] });
+      toast.success("Company settings saved");
+    },
+    onError: () => toast.error("Failed to save settings"),
+  });
+
+  if (isLoading) {
+    return <div className="p-6 text-muted-foreground">Loading settings…</div>;
+  }
+
+  return (
+    <div className="flex flex-1 flex-col gap-6 p-6">
+      <PageHeader
+        title="Settings"
+        description="Organization profile, VAT configuration, users, and roles"
+      />
+
+      <Tabs defaultValue="company">
+        <TabsList>
+          <TabsTrigger value="company">Company</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="company" className="mt-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Building2 className="h-5 w-5" />
+                Company profile
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-6 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Company name</Label>
+                <Input
+                  value={org.name ?? ""}
+                  onChange={(e) => setOrg({ ...org, name: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Legal name</Label>
+                <Input
+                  value={org.legal_name ?? ""}
+                  onChange={(e) => setOrg({ ...org, legal_name: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>TIN</Label>
+                <Input
+                  value={org.tin_number ?? ""}
+                  onChange={(e) => setOrg({ ...org, tin_number: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>BIN</Label>
+                <Input
+                  value={org.bin_number ?? ""}
+                  onChange={(e) => setOrg({ ...org, bin_number: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Email</Label>
+                <Input
+                  type="email"
+                  value={org.email ?? ""}
+                  onChange={(e) => setOrg({ ...org, email: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Phone</Label>
+                <Input
+                  value={org.phone ?? ""}
+                  onChange={(e) => setOrg({ ...org, phone: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2 md:col-span-2">
+                <Label>Address</Label>
+                <Input
+                  value={org.address ?? ""}
+                  onChange={(e) => setOrg({ ...org, address: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Default VAT rate (%)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={org.default_vat_rate ?? 15}
+                  onChange={(e) =>
+                    setOrg({ ...org, default_vat_rate: parseFloat(e.target.value) })
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Currency</Label>
+                <Input value={org.currency ?? "BDT"} disabled />
+              </div>
+              <div className="md:col-span-2">
+                <Button
+                  onClick={() => saveMutation.mutate()}
+                  disabled={saveMutation.isPending}
+                  className="bg-emerald-600 hover:bg-emerald-500"
+                >
+                  Save company settings
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <Link href="/settings/users">
+          <Card className="hover:border-emerald-500/50">
+            <CardHeader>
+              <Users className="h-6 w-6 text-emerald-600" />
+              <CardTitle>Users</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">
+              Manage team members and role assignment
+            </CardContent>
+          </Card>
+        </Link>
+        <Link href="/settings/roles">
+          <Card className="hover:border-emerald-500/50">
+            <CardHeader>
+              <Shield className="h-6 w-6 text-emerald-600" />
+              <CardTitle>Roles & permissions</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">
+              Permission matrix for ERP modules
+            </CardContent>
+          </Card>
+        </Link>
+        <Link href="/settings/quotation-template">
+          <Card className="hover:border-emerald-500/50">
+            <CardHeader>
+              <FileText className="h-6 w-6 text-emerald-600" />
+              <CardTitle>Quotation template</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">
+              PDF header, footer, logo, and banking details
+            </CardContent>
+          </Card>
+        </Link>
+        <Link href="/settings/quotation-terms">
+          <Card className="hover:border-emerald-500/50">
+            <CardHeader>
+              <FileText className="h-6 w-6 text-emerald-600" />
+              <CardTitle>Terms &amp; conditions</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">
+              Solar EPC clause library for proposals
+            </CardContent>
+          </Card>
+        </Link>
+      </div>
+    </div>
+  );
+}

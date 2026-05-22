@@ -1,0 +1,159 @@
+<?php
+
+namespace App\Modules\Sales\Models;
+
+use App\Modules\Accounting\Models\JournalEntry;
+use App\Modules\Core\Models\User;
+use App\Modules\Projects\Models\Project;
+use App\Traits\BelongsToOrganization;
+use App\Traits\HasMoneyAttributes;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Invoice extends Model
+{
+    use BelongsToOrganization;
+    use HasMoneyAttributes;
+    use SoftDeletes;
+
+    protected $fillable = [
+        'organization_id', 'invoice_number', 'revision_number', 'invoice_type',
+        'billing_milestone', 'mushak_challan_no', 'customer_id', 'sales_order_id',
+        'quotation_id', 'parent_invoice_id', 'project_id', 'quotation_template_id',
+        'invoice_date', 'due_date', 'status', 'payment_type', 'subtotal',
+        'discount_amount', 'vat_rate', 'vat_amount', 'ait_amount', 'vat_type',
+        'vat_inclusive', 'total_amount', 'paid_amount', 'balance_amount', 'currency',
+        'journal_entry_id', 'verification_code', 'posted_at', 'sent_at',
+        'delivery_challan_id', 'credit_note_id', 'debit_note_id', 'notes', 'created_by',
+    ];
+
+    protected function casts(): array
+    {
+        return array_merge($this->moneyCasts(), [
+            'invoice_date' => 'date',
+            'due_date' => 'date',
+            'vat_rate' => 'decimal:4',
+            'vat_inclusive' => 'boolean',
+            'posted_at' => 'datetime',
+            'sent_at' => 'datetime',
+        ]);
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function quotation(): BelongsTo
+    {
+        return $this->belongsTo(Quotation::class);
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    public function parentInvoice(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_invoice_id');
+    }
+
+    public function template(): BelongsTo
+    {
+        return $this->belongsTo(QuotationTemplate::class, 'quotation_template_id');
+    }
+
+    public function journalEntry(): BelongsTo
+    {
+        return $this->belongsTo(JournalEntry::class);
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function lines(): HasMany
+    {
+        return $this->hasMany(InvoiceLine::class)->orderBy('line_number');
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(InvoicePayment::class);
+    }
+
+    public function versions(): HasMany
+    {
+        return $this->hasMany(InvoiceVersion::class)->orderByDesc('version_number');
+    }
+
+    public function creditNotes(): HasMany
+    {
+        return $this->hasMany(CreditNote::class);
+    }
+
+    public function debitNotes(): HasMany
+    {
+        return $this->hasMany(DebitNote::class);
+    }
+
+    public function deliveryChallan(): BelongsTo
+    {
+        return $this->belongsTo(DeliveryChallan::class, 'delivery_challan_id');
+    }
+
+    public function isEditable(): bool
+    {
+        return $this->status === 'draft';
+    }
+
+    public function isOpen(): bool
+    {
+        return in_array($this->status, ['unpaid', 'posted', 'partial', 'overdue'], true)
+            && (float) $this->balance_amount > 0;
+    }
+
+    public function daysOverdue(): int
+    {
+        if (! $this->due_date || ! $this->isOpen()) {
+            return 0;
+        }
+
+        return max(0, now()->startOfDay()->diffInDays($this->due_date, false) * -1);
+    }
+
+    public function refreshStatus(): self
+    {
+        $paid = (float) $this->paid_amount;
+        $total = (float) $this->total_amount;
+        $balance = max(0, round($total - $paid, 4));
+
+        if (in_array($this->status, ['draft', 'cancelled', 'refunded'], true)) {
+            return $this;
+        }
+
+        if ($balance <= 0 && $paid > 0) {
+            $status = 'paid';
+        } elseif ($paid > 0 && $balance > 0) {
+            $status = 'partial';
+        } elseif ($this->due_date && $this->due_date->lt(now()->startOfDay()) && $balance > 0) {
+            $status = 'overdue';
+        } elseif ($this->journal_entry_id) {
+            $status = 'unpaid';
+        } else {
+            $status = $this->status;
+        }
+
+        $this->update([
+            'paid_amount' => $paid,
+            'balance_amount' => $balance,
+            'status' => $status,
+        ]);
+
+        return $this->fresh();
+    }
+}

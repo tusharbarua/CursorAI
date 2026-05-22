@@ -1,0 +1,236 @@
+<?php
+
+namespace App\Modules\Sales\Controllers\Api\V1;
+
+use App\Http\Controllers\Api\V1\ApiController;
+use App\Http\Resources\InvoiceResource;
+use App\Http\Resources\QuotationResource;
+use App\Modules\Sales\Models\Quotation;
+use App\Modules\Sales\Requests\StoreQuotationRequest;
+use App\Modules\Sales\Requests\UpdateQuotationRequest;
+use App\Modules\Sales\Services\QuotationMailService;
+use App\Modules\Sales\Services\QuotationPdfService;
+use App\Modules\Sales\Services\QuotationService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use InvalidArgumentException;
+
+class QuotationController extends ApiController
+{
+    public function __construct(
+        protected QuotationService $quotations,
+        protected QuotationPdfService $pdf,
+        protected QuotationMailService $mail
+    ) {}
+
+    public function index(Request $request): JsonResponse
+    {
+        $paginator = $this->quotations->paginate(
+            $request->user()->organization_id,
+            $request->only(['search', 'status', 'customer_id', 'sort']),
+            $request->integer('per_page', 25)
+        );
+
+        return $this->paginated(
+            $paginator->through(fn ($q) => new QuotationResource($q))
+        );
+    }
+
+    public function store(StoreQuotationRequest $request): JsonResponse
+    {
+        try {
+            $quotation = $this->quotations->create(
+                $request->user()->organization_id,
+                $request->user()->id,
+                $request->validated()
+            );
+
+            return $this->created(new QuotationResource($quotation));
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function show(Quotation $quotation): JsonResponse
+    {
+        return $this->success(new QuotationResource(
+            $this->quotations->loadFull($quotation)
+        ));
+    }
+
+    public function update(UpdateQuotationRequest $request, Quotation $quotation): JsonResponse
+    {
+        try {
+            $quotation = $this->quotations->update($quotation, $request->validated());
+
+            return $this->success(new QuotationResource($quotation));
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function destroy(Quotation $quotation): JsonResponse
+    {
+        try {
+            $this->quotations->delete($quotation);
+
+            return $this->success(null, 'Quotation deleted');
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function pdf(Quotation $quotation)
+    {
+        return $this->pdf->download($quotation);
+    }
+
+    public function preview(Quotation $quotation)
+    {
+        return $this->pdf->stream($quotation);
+    }
+
+    public function email(Request $request, Quotation $quotation): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => ['required', 'email'],
+            'subject' => ['nullable', 'string', 'max:255'],
+            'message' => ['nullable', 'string'],
+            'mark_sent' => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $this->mail->send(
+                $quotation,
+                $validated['email'],
+                $validated['subject'] ?? null,
+                $validated['message'] ?? null,
+                ($validated['mark_sent'] ?? true) ? $request->user()->id : null
+            );
+
+            return $this->success(null, 'Quotation email sent');
+        } catch (\Throwable $e) {
+            return $this->error('Failed to send email: ' . $e->getMessage(), 500);
+        }
+    }
+
+    public function submit(Request $request, Quotation $quotation): JsonResponse
+    {
+        try {
+            $quotation = $this->quotations->submitForReview(
+                $quotation,
+                $request->user()->id,
+                $request->input('comments')
+            );
+
+            return $this->success(new QuotationResource($quotation), 'Quotation submitted for review');
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function approve(Request $request, Quotation $quotation): JsonResponse
+    {
+        try {
+            $quotation = $this->quotations->approve(
+                $quotation,
+                $request->user()->id,
+                $request->input('comments'),
+                $request->input('approval_level', 'internal')
+            );
+
+            return $this->success(new QuotationResource($quotation), 'Quotation approved');
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function reject(Request $request, Quotation $quotation): JsonResponse
+    {
+        try {
+            $quotation = $this->quotations->reject(
+                $quotation,
+                $request->user()->id,
+                $request->input('comments')
+            );
+
+            return $this->success(new QuotationResource($quotation), 'Quotation rejected');
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function revision(Request $request, Quotation $quotation): JsonResponse
+    {
+        try {
+            if ($request->boolean('create_snapshot', true)) {
+                $version = $this->quotations->createRevision(
+                    $quotation,
+                    $request->user()->id,
+                    $request->input('change_summary')
+                );
+            }
+
+            if ($request->boolean('request_changes', false)) {
+                $quotation = $this->quotations->requestRevision(
+                    $quotation,
+                    $request->user()->id,
+                    $request->input('comments')
+                );
+            } else {
+                $quotation = $this->quotations->loadFull($quotation->fresh());
+            }
+
+            return $this->success([
+                'quotation' => new QuotationResource($quotation),
+                'version' => isset($version) ? $version : null,
+            ], 'Revision created');
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function convertInvoice(Request $request, Quotation $quotation): JsonResponse
+    {
+        try {
+            $invoice = $this->quotations->convertToInvoice(
+                $quotation,
+                $request->user()->id,
+                $request->boolean('post_journal', false),
+                $request->input('due_date')
+            );
+
+            return $this->created([
+                'invoice' => new InvoiceResource($invoice),
+                'quotation' => new QuotationResource($this->quotations->loadFull($quotation->fresh())),
+            ], 'Quotation converted to invoice');
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function convertProject(Request $request, Quotation $quotation): JsonResponse
+    {
+        try {
+            $project = $this->quotations->convertToProject(
+                $quotation,
+                $request->user()->id,
+                $request->only(['name', 'capacity_kw', 'contract_value', 'project_type', 'site_address', 'district', 'project_manager_id'])
+            );
+
+            return $this->created([
+                'project' => $project,
+                'quotation' => new QuotationResource($this->quotations->loadFull($quotation->fresh())),
+            ], 'Quotation converted to project');
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function versions(Quotation $quotation): JsonResponse
+    {
+        return $this->success(
+            $quotation->versions()->with('creator')->orderByDesc('version_number')->get()
+        );
+    }
+}

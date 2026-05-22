@@ -1,0 +1,327 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, RotateCcw, Send } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { PageHeader } from "@/components/shared/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import api from "@/lib/api";
+import { formatBdt, formatDate } from "@/lib/format";
+import type {
+  ApiSuccessResponse,
+  ChartOfAccount,
+  JournalEntry,
+  PaginatedResponse,
+} from "@/types/api";
+
+interface JournalLineForm {
+  account_id: string;
+  debit: string;
+  credit: string;
+  description: string;
+}
+
+export default function JournalEntriesPage() {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [entryDate, setEntryDate] = useState(new Date().toISOString().slice(0, 10));
+  const [narration, setNarration] = useState("");
+  const [lines, setLines] = useState<JournalLineForm[]>([
+    { account_id: "", debit: "", credit: "", description: "" },
+    { account_id: "", debit: "", credit: "", description: "" },
+  ]);
+
+  const { data: entries, isLoading } = useQuery({
+    queryKey: ["journal-entries"],
+    queryFn: async () => {
+      const { data } = await api.get<PaginatedResponse<JournalEntry>>(
+        "/accounting/journal-entries",
+        { params: { per_page: 50, sort: "-entry_date" } }
+      );
+      return data.data;
+    },
+  });
+
+  const { data: accounts } = useQuery({
+    queryKey: ["chart-of-accounts", "flat"],
+    queryFn: async () => {
+      const { data } = await api.get<ApiSuccessResponse<ChartOfAccount[]>>(
+        "/accounting/chart-of-accounts",
+        { params: { flat: true } }
+      );
+      return data.data;
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      await api.post("/accounting/journal-entries", {
+        entry_date: entryDate,
+        narration,
+        lines: lines.map((l, i) => ({
+          account_id: Number(l.account_id),
+          debit: parseFloat(l.debit) || 0,
+          credit: parseFloat(l.credit) || 0,
+          description: l.description || `Line ${i + 1}`,
+        })),
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["journal-entries"] });
+      toast.success("Journal entry saved as draft");
+      setOpen(false);
+    },
+    onError: (err: { response?: { data?: { message?: string } } }) => {
+      toast.error(err.response?.data?.message ?? "Failed to save journal");
+    },
+  });
+
+  const postMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await api.post(`/accounting/journal-entries/${id}/post`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["journal-entries"] });
+      toast.success("Journal posted to ledger");
+    },
+    onError: (err: { response?: { data?: { message?: string } } }) => {
+      toast.error(err.response?.data?.message ?? "Post failed");
+    },
+  });
+
+  const reverseMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await api.post(`/accounting/journal-entries/${id}/reverse`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["journal-entries"] });
+      toast.success("Entry reversed");
+    },
+  });
+
+  const addLine = () =>
+    setLines([...lines, { account_id: "", debit: "", credit: "", description: "" }]);
+
+  const totalDebit = lines.reduce((s, l) => s + (parseFloat(l.debit) || 0), 0);
+  const totalCredit = lines.reduce((s, l) => s + (parseFloat(l.credit) || 0), 0);
+  const balanced = Math.abs(totalDebit - totalCredit) < 0.0001;
+
+  return (
+    <div className="flex flex-1 flex-col gap-6 p-6">
+      <PageHeader
+        title="Journal Entries"
+        description="Double-entry journals — debits must equal credits before posting"
+      >
+        <Button onClick={() => setOpen(true)} className="bg-emerald-600 hover:bg-emerald-500">
+          <Plus className="mr-2 h-4 w-4" />
+          New journal
+        </Button>
+      </PageHeader>
+
+      <div className="rounded-lg border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Entry #</TableHead>
+              <TableHead>Date</TableHead>
+              <TableHead>Narration</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Debit</TableHead>
+              <TableHead className="text-right">Credit</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading && (
+              <TableRow>
+                <TableCell colSpan={7} className="text-center text-muted-foreground">
+                  Loading…
+                </TableCell>
+              </TableRow>
+            )}
+            {entries?.map((entry) => (
+              <TableRow key={entry.id}>
+                <TableCell className="font-mono">{entry.entry_number}</TableCell>
+                <TableCell>{formatDate(entry.entry_date)}</TableCell>
+                <TableCell className="max-w-xs truncate">{entry.narration}</TableCell>
+                <TableCell>
+                  <Badge
+                    variant={
+                      entry.status === "posted"
+                        ? "default"
+                        : entry.status === "reversed"
+                          ? "secondary"
+                          : "outline"
+                    }
+                  >
+                    {entry.status}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatBdt(entry.total_debit)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatBdt(entry.total_credit)}
+                </TableCell>
+                <TableCell className="text-right">
+                  {entry.status === "draft" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => postMutation.mutate(entry.id)}
+                    >
+                      <Send className="mr-1 h-3 w-3" />
+                      Post
+                    </Button>
+                  )}
+                  {entry.status === "posted" && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => reverseMutation.mutate(entry.id)}
+                    >
+                      <RotateCcw className="mr-1 h-3 w-3" />
+                      Reverse
+                    </Button>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Manual journal entry</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Entry date</Label>
+                <Input
+                  type="date"
+                  value={entryDate}
+                  onChange={(e) => setEntryDate(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Narration</Label>
+              <Textarea value={narration} onChange={(e) => setNarration(e.target.value)} />
+            </div>
+            <div className="space-y-3">
+              <Label>Lines</Label>
+              {lines.map((line, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-end">
+                  <div className="col-span-5">
+                    <Select
+                      value={line.account_id}
+                      onValueChange={(v) => {
+                        const next = [...lines];
+                        next[idx].account_id = v;
+                        setLines(next);
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Account" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {accounts?.map((a) => (
+                          <SelectItem key={a.id} value={String(a.id)}>
+                            {a.code} — {a.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="col-span-2">
+                    <Input
+                      placeholder="Debit"
+                      type="number"
+                      value={line.debit}
+                      onChange={(e) => {
+                        const next = [...lines];
+                        next[idx].debit = e.target.value;
+                        setLines(next);
+                      }}
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <Input
+                      placeholder="Credit"
+                      type="number"
+                      value={line.credit}
+                      onChange={(e) => {
+                        const next = [...lines];
+                        next[idx].credit = e.target.value;
+                        setLines(next);
+                      }}
+                    />
+                  </div>
+                  <div className="col-span-3">
+                    <Input
+                      placeholder="Description"
+                      value={line.description}
+                      onChange={(e) => {
+                        const next = [...lines];
+                        next[idx].description = e.target.value;
+                        setLines(next);
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+              <Button type="button" variant="outline" size="sm" onClick={addLine}>
+                Add line
+              </Button>
+              <p className={`text-sm ${balanced ? "text-emerald-600" : "text-red-500"}`}>
+                Debit {formatBdt(totalDebit)} / Credit {formatBdt(totalCredit)}
+                {!balanced && " — must balance"}
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!balanced || createMutation.isPending}
+              onClick={() => createMutation.mutate()}
+            >
+              Save draft
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
