@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Plus } from "lucide-react";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PoStatusBadge } from "@/components/procurement/po-status-badge";
 import { ProcurementDashboard } from "@/components/procurement/procurement-dashboard";
 import { PageHeader } from "@/components/shared/page-header";
@@ -27,6 +28,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
 import type { ProcurementDashboardStats, PurchaseOrder, PurchaseOrderStatus } from "@/types/procurement";
@@ -72,13 +74,15 @@ export default function PurchaseOrdersPage() {
         title="Purchase orders"
         description="Solar EPC procurement — PO approval, GRN intake, and vendor AP"
       >
-        <Button
-          className="bg-emerald-600 hover:bg-emerald-500"
-          onClick={() => router.push("/procurement/purchase-orders/new")}
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          New PO
-        </Button>
+        <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.submit}>
+          <Button
+            className="bg-emerald-600 hover:bg-emerald-500"
+            onClick={() => router.push("/procurement/purchase-orders/new")}
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            New PO
+          </Button>
+        </PermissionGate>
       </PageHeader>
 
       <ProcurementDashboard stats={stats} />

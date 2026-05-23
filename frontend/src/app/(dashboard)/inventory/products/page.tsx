@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import {
   EntityFormDialog,
   type FormFieldDef,
@@ -30,6 +31,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
 import type { CreateProductPayload, Product, ProductCategory } from "@/types/inventory";
@@ -124,13 +126,15 @@ export default function ProductsPage() {
         title="Products"
         description="Solar panels, inverters, batteries, and EPC materials"
       >
-        <Button
-          onClick={() => setDialogOpen(true)}
-          className="bg-emerald-600 hover:bg-emerald-500"
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          New product
-        </Button>
+        <PermissionGate action={ACTION_PERMISSIONS.inventory.productCreate}>
+          <Button
+            onClick={() => setDialogOpen(true)}
+            className="bg-emerald-600 hover:bg-emerald-500"
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            New product
+          </Button>
+        </PermissionGate>
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -230,22 +234,24 @@ export default function ProductsPage() {
         <PaginationBar meta={data?.meta} page={page} onPageChange={setPage} />
       </div>
 
-      <EntityFormDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        title="New product"
-        fields={productFields}
-        initialValues={{
-          unit: "pcs",
-          vat_rate: 15,
-          is_active: true,
-          track_serial: false,
-          track_batch: false,
-        }}
-        onSubmit={createMutation.mutate}
-        isSubmitting={createMutation.isPending}
-        submitLabel="Create"
-      />
+      <PermissionGate action={ACTION_PERMISSIONS.inventory.productCreate}>
+        <EntityFormDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          title="New product"
+          fields={productFields}
+          initialValues={{
+            unit: "pcs",
+            vat_rate: 15,
+            is_active: true,
+            track_serial: false,
+            track_batch: false,
+          }}
+          onSubmit={createMutation.mutate}
+          isSubmitting={createMutation.isPending}
+          submitLabel="Create"
+        />
+      </PermissionGate>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Download, Plus, Truck } from "lucide-react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { SearchInput } from "@/components/shared/search-input";
@@ -36,6 +37,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { fetchChallanPdfBlob, openPdfBlob } from "@/lib/invoice-api";
 import { formatDate } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
@@ -142,13 +144,15 @@ export default function DeliveryChallansPage() {
         title="Delivery challans"
         description="Material dispatch tracking linked to invoices and projects"
       >
-        <Button
-          className="bg-emerald-600 hover:bg-emerald-500"
-          onClick={() => setCreateOpen(true)}
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          New challan
-        </Button>
+        <PermissionGate action={ACTION_PERMISSIONS.deliveryChallan.create}>
+          <Button
+            className="bg-emerald-600 hover:bg-emerald-500"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            New challan
+          </Button>
+        </PermissionGate>
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -216,23 +220,27 @@ export default function DeliveryChallansPage() {
                     <Download className="h-4 w-4" />
                   </Button>
                   {ch.status === "draft" && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => dispatchMutation.mutate(ch.id)}
-                    >
-                      <Truck className="mr-1 h-4 w-4" />
-                      Dispatch
-                    </Button>
+                    <PermissionGate action={ACTION_PERMISSIONS.deliveryChallan.dispatch}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => dispatchMutation.mutate(ch.id)}
+                      >
+                        <Truck className="mr-1 h-4 w-4" />
+                        Dispatch
+                      </Button>
+                    </PermissionGate>
                   )}
                   {ch.status === "dispatched" && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => deliverMutation.mutate(ch.id)}
-                    >
-                      Confirm delivery
-                    </Button>
+                    <PermissionGate action={ACTION_PERMISSIONS.deliveryChallan.deliver}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => deliverMutation.mutate(ch.id)}
+                      >
+                        Confirm delivery
+                      </Button>
+                    </PermissionGate>
                   )}
                 </TableCell>
               </TableRow>

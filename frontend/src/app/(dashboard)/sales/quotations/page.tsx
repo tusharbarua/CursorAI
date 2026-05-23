@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FileText, Plus } from "lucide-react";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { QuotationStatusBadge } from "@/components/quotations/quotation-status-badge";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaginationBar } from "@/components/shared/pagination-bar";
@@ -26,10 +27,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
 import type { Quotation, QuotationStatus } from "@/types/quotations";
-import { useState } from "react";
 
 export default function QuotationsPage() {
   const router = useRouter();
@@ -59,13 +60,15 @@ export default function QuotationsPage() {
         title="Quotations"
         description="Solar EPC proposals with PDF export, approval workflow, and conversion"
       >
-        <Button
-          className="bg-emerald-600 hover:bg-emerald-500"
-          onClick={() => router.push("/sales/quotations/new")}
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          New quotation
-        </Button>
+        <PermissionGate action={ACTION_PERMISSIONS.quotation.create}>
+          <Button
+            className="bg-emerald-600 hover:bg-emerald-500"
+            onClick={() => router.push("/sales/quotations/new")}
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            New quotation
+          </Button>
+        </PermissionGate>
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-3">

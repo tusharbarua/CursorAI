@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { PoApprovalTimeline } from "@/components/procurement/po-approval-timeline";
 import { PoPdfPreview } from "@/components/procurement/po-pdf-preview";
 import { PoStatusBadge } from "@/components/procurement/po-status-badge";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,6 +40,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { fetchPurchaseOrderPdfBlob, openPdfBlob } from "@/lib/procurement-api";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
@@ -194,35 +196,47 @@ export default function PurchaseOrderDetailPage() {
           <PoStatusBadge status={po.status} />
           {isDraft && (
             <>
-              <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
-                Save
-              </Button>
-              <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => submitMutation.mutate()}>
-                Submit for approval
-              </Button>
+              <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.update}>
+                <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
+                  Save
+                </Button>
+              </PermissionGate>
+              <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.submit}>
+                <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => submitMutation.mutate()}>
+                  Submit for approval
+                </Button>
+              </PermissionGate>
             </>
           )}
           {po.status === "pending_approval" && (
-            <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => setApproveOpen(true)}>
-              Approve / reject
-            </Button>
+            <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.approve}>
+              <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => setApproveOpen(true)}>
+                Approve / reject
+              </Button>
+            </PermissionGate>
           )}
           {po.status === "approved" && (
-            <Button variant="outline" onClick={() => sendMutation.mutate()}>
-              <Send className="mr-2 h-4 w-4" /> Mark sent
-            </Button>
+            <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.send}>
+              <Button variant="outline" onClick={() => sendMutation.mutate()}>
+                <Send className="mr-2 h-4 w-4" /> Mark sent
+              </Button>
+            </PermissionGate>
           )}
           {canReceive && (
-            <Button variant="outline" onClick={() => setGrnOpen(true)}>
-              <Package className="mr-2 h-4 w-4" /> Receive goods (GRN)
-            </Button>
+            <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.grnPost}>
+              <Button variant="outline" onClick={() => setGrnOpen(true)}>
+                <Package className="mr-2 h-4 w-4" /> Receive goods (GRN)
+              </Button>
+            </PermissionGate>
           )}
           <Button variant="outline" onClick={downloadPdf}>
             <Download className="mr-2 h-4 w-4" /> PDF
           </Button>
-          <Button variant="outline" onClick={() => setEmailOpen(true)}>
-            <Mail className="mr-2 h-4 w-4" /> Email
-          </Button>
+          <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.send}>
+            <Button variant="outline" onClick={() => setEmailOpen(true)}>
+              <Mail className="mr-2 h-4 w-4" /> Email
+            </Button>
+          </PermissionGate>
         </div>
       </PageHeader>
 
@@ -302,9 +316,11 @@ export default function PurchaseOrderDetailPage() {
                   </div>
                   <div className="flex gap-2">
                     {!grn.vendor_bill_id && grn.status === "posted" && (
-                      <Button size="sm" onClick={() => vendorBillMutation.mutate(grn.id)}>
-                        Create vendor bill
-                      </Button>
+                      <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.vendorBill}>
+                        <Button size="sm" onClick={() => vendorBillMutation.mutate(grn.id)}>
+                          Create vendor bill
+                        </Button>
+                      </PermissionGate>
                     )}
                     {grn.vendor_bill_id && (
                       <Button size="sm" variant="outline" asChild>

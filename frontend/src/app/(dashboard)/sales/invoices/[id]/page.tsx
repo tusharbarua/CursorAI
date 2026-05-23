@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { InvoicePdfPreview } from "@/components/invoices/invoice-pdf-preview";
 import { InvoiceStatusBadge } from "@/components/invoices/invoice-status-badge";
 import { PaymentReceiveModal } from "@/components/invoices/payment-receive-modal";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,6 +41,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
 import { fetchInvoicePdfBlob, openPdfBlob } from "@/lib/invoice-api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
+import { useCanPerformAction } from "@/hooks/use-can-action";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
 import type { Invoice, InvoiceLine, RecordPaymentPayload } from "@/types/invoices";
@@ -54,6 +57,7 @@ export default function InvoiceDetailPage() {
   const [emailTo, setEmailTo] = useState("");
   const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [notes, setNotes] = useState("");
+  const canEditDraft = useCanPerformAction(ACTION_PERMISSIONS.invoice.update);
 
   const { data: invoice, isLoading } = useQuery({
     queryKey: ["invoice", id],
@@ -167,38 +171,46 @@ export default function InvoiceDetailPage() {
       >
         <div className="flex flex-wrap gap-2">
           <InvoiceStatusBadge status={invoice.status} />
-          {isDraft && (
-            <Button
-              className="bg-emerald-600 hover:bg-emerald-500"
-              onClick={() => postMutation.mutate()}
-              disabled={postMutation.isPending}
-            >
-              <Send className="mr-2 h-4 w-4" />
-              Post invoice
-            </Button>
-          )}
-          {canPay && invoice.balance_amount > 0 && (
-            <Button variant="outline" onClick={() => setPaymentOpen(true)}>
-              Receive payment
-            </Button>
-          )}
+          <PermissionGate action={ACTION_PERMISSIONS.invoice.post}>
+            {isDraft && (
+              <Button
+                className="bg-emerald-600 hover:bg-emerald-500"
+                onClick={() => postMutation.mutate()}
+                disabled={postMutation.isPending}
+              >
+                <Send className="mr-2 h-4 w-4" />
+                Post invoice
+              </Button>
+            )}
+          </PermissionGate>
+          <PermissionGate action={ACTION_PERMISSIONS.invoice.payment}>
+            {canPay && invoice.balance_amount > 0 && (
+              <Button variant="outline" onClick={() => setPaymentOpen(true)}>
+                Receive payment
+              </Button>
+            )}
+          </PermissionGate>
           <Button variant="outline" onClick={downloadPdf}>
             <Download className="mr-2 h-4 w-4" />
             PDF
           </Button>
-          <Button variant="outline" onClick={() => setEmailOpen(true)}>
-            <Mail className="mr-2 h-4 w-4" />
-            Email
-          </Button>
-          {isDraft && (
-            <Button
-              variant="outline"
-              onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending}
-            >
-              Save
+          <PermissionGate action={ACTION_PERMISSIONS.invoice.email}>
+            <Button variant="outline" onClick={() => setEmailOpen(true)}>
+              <Mail className="mr-2 h-4 w-4" />
+              Email
             </Button>
-          )}
+          </PermissionGate>
+          <PermissionGate action={ACTION_PERMISSIONS.invoice.update}>
+            {isDraft && (
+              <Button
+                variant="outline"
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending}
+              >
+                Save
+              </Button>
+            )}
+          </PermissionGate>
         </div>
       </PageHeader>
 
@@ -268,7 +280,7 @@ export default function InvoiceDetailPage() {
                   <TableHead className="text-right">Rate</TableHead>
                   <TableHead className="text-right">VAT</TableHead>
                   <TableHead className="text-right">Total</TableHead>
-                  {isDraft && <TableHead />}
+                  {isDraft && canEditDraft && <TableHead />}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -276,7 +288,8 @@ export default function InvoiceDetailPage() {
                   <TableRow key={idx}>
                     <TableCell>
                       {isDraft ? (
-                        <Input
+                        canEditDraft ? (
+                          <Input
                           value={line.description}
                           onChange={(e) => {
                             const next = [...lines];
@@ -284,6 +297,9 @@ export default function InvoiceDetailPage() {
                             setLines(next);
                           }}
                         />
+                        ) : (
+                          line.description
+                        )
                       ) : (
                         line.description
                       )}
@@ -299,7 +315,7 @@ export default function InvoiceDetailPage() {
                     <TableCell className="text-right tabular-nums font-medium">
                       {formatBdt(line.line_total ?? 0)}
                     </TableCell>
-                    {isDraft && (
+                    {isDraft && canEditDraft && (
                       <TableCell>
                         <Button
                           variant="ghost"
@@ -315,7 +331,7 @@ export default function InvoiceDetailPage() {
               </TableBody>
             </Table>
           </div>
-          {isDraft && (
+          {isDraft && canEditDraft && (
             <Button variant="outline" size="sm" onClick={addLine}>
               <Plus className="mr-2 h-4 w-4" />
               Add line
@@ -326,7 +342,7 @@ export default function InvoiceDetailPage() {
             <Textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              disabled={!isDraft}
+              disabled={!isDraft || !canEditDraft}
               rows={3}
             />
           </div>
@@ -384,9 +400,11 @@ export default function InvoiceDetailPage() {
               <CardTitle className="text-base">Invoice actions</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => revisionMutation.mutate()}>
-                Create revision snapshot
-              </Button>
+              <PermissionGate action={ACTION_PERMISSIONS.invoice.revision}>
+                <Button variant="outline" onClick={() => revisionMutation.mutate()}>
+                  Create revision snapshot
+                </Button>
+              </PermissionGate>
               {invoice.quotation_id && (
                 <Button variant="outline" asChild>
                   <Link href={`/sales/quotations/${invoice.quotation_id}`}>View quotation</Link>
@@ -395,30 +413,34 @@ export default function InvoiceDetailPage() {
               <Button variant="outline" asChild>
                 <Link href="/sales/delivery-challans">Delivery challans</Link>
               </Button>
-              {!["cancelled", "paid"].includes(invoice.status) && (
-                <Button
-                  variant="destructive"
-                  onClick={() => cancelMutation.mutate()}
-                  disabled={cancelMutation.isPending}
-                >
-                  <XCircle className="mr-2 h-4 w-4" />
-                  Cancel invoice
-                </Button>
-              )}
+              <PermissionGate action={ACTION_PERMISSIONS.invoice.cancel}>
+                {!["cancelled", "paid"].includes(invoice.status) && (
+                  <Button
+                    variant="destructive"
+                    onClick={() => cancelMutation.mutate()}
+                    disabled={cancelMutation.isPending}
+                  >
+                    <XCircle className="mr-2 h-4 w-4" />
+                    Cancel invoice
+                  </Button>
+                )}
+              </PermissionGate>
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
 
-      <PaymentReceiveModal
-        invoice={invoice}
-        open={paymentOpen}
-        onOpenChange={setPaymentOpen}
-        onSubmit={async (payload) => {
-          await paymentMutation.mutateAsync(payload);
-        }}
-        loading={paymentMutation.isPending}
-      />
+      <PermissionGate action={ACTION_PERMISSIONS.invoice.payment}>
+        <PaymentReceiveModal
+          invoice={invoice}
+          open={paymentOpen}
+          onOpenChange={setPaymentOpen}
+          onSubmit={async (payload) => {
+            await paymentMutation.mutateAsync(payload);
+          }}
+          loading={paymentMutation.isPending}
+        />
+      </PermissionGate>
 
       <Dialog open={emailOpen} onOpenChange={setEmailOpen}>
         <DialogContent>

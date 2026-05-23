@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt } from "@/lib/format";
 import type { ApiSuccessResponse, ChartOfAccount } from "@/types/api";
 
@@ -104,10 +106,12 @@ export default function ChartOfAccountsPage() {
         title="Chart of Accounts"
         description="Bangladesh solar EPC account structure — AR, VAT Payable, Inventory, Revenue"
       >
-        <Button onClick={() => setOpen(true)} className="bg-emerald-600 hover:bg-emerald-500">
-          <Plus className="mr-2 h-4 w-4" />
-          New account
-        </Button>
+        <PermissionGate action={ACTION_PERMISSIONS.accounting.coaCreate}>
+          <Button onClick={() => setOpen(true)} className="bg-emerald-600 hover:bg-emerald-500">
+            <Plus className="mr-2 h-4 w-4" />
+            New account
+          </Button>
+        </PermissionGate>
       </PageHeader>
 
       <div className="rounded-lg border">

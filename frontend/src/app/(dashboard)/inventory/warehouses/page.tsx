@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import {
   EntityFormDialog,
   type FormFieldDef,
@@ -22,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import type { PaginatedResponse } from "@/types/api";
 import type { CreateWarehousePayload, Warehouse } from "@/types/inventory";
 
@@ -104,10 +106,12 @@ export default function WarehousesPage() {
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
       <PageHeader title="Warehouses" description="Storage locations across sites and projects">
-        <Button onClick={openCreate} className="bg-emerald-600 hover:bg-emerald-500">
-          <Plus className="mr-2 h-4 w-4" />
-          New warehouse
-        </Button>
+        <PermissionGate action={ACTION_PERMISSIONS.inventory.warehouseCreate}>
+          <Button onClick={openCreate} className="bg-emerald-600 hover:bg-emerald-500">
+            <Plus className="mr-2 h-4 w-4" />
+            New warehouse
+          </Button>
+        </PermissionGate>
       </PageHeader>
 
       <SearchInput
@@ -162,16 +166,20 @@ export default function WarehousesPage() {
                 </TableCell>
                 <TableCell>
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="icon" onClick={() => openEdit(wh)}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => deleteMutation.mutate(wh.id)}
-                    >
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
+                    <PermissionGate action={ACTION_PERMISSIONS.inventory.warehouseUpdate}>
+                      <Button variant="ghost" size="icon" onClick={() => openEdit(wh)}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    </PermissionGate>
+                    <PermissionGate action={ACTION_PERMISSIONS.inventory.warehouseDelete}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => deleteMutation.mutate(wh.id)}
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </PermissionGate>
                   </div>
                 </TableCell>
               </TableRow>

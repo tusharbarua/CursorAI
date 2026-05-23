@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
+import { useCanPerformAction } from "@/hooks/use-can-action";
 import type { ApiSuccessResponse, Organization } from "@/types/api";
 
 interface CompanyPayload {
@@ -22,6 +24,8 @@ interface CompanyPayload {
 export default function SettingsPage() {
   const queryClient = useQueryClient();
   const [org, setOrg] = useState<Partial<Organization>>({});
+  const canUpdateOrganization = useCanPerformAction(ACTION_PERMISSIONS.settings.organization);
+  const canUpdateFinancialSettings = useCanPerformAction(ACTION_PERMISSIONS.settings.financial);
 
   const { data, isLoading } = useQuery({
     queryKey: ["company-settings"],
@@ -39,14 +43,18 @@ export default function SettingsPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      await api.put("/core/company/organization", org);
-      await api.put("/core/company/settings", {
-        group: "accounting",
-        settings: {
-          default_vat_rate: String(org.default_vat_rate ?? 15),
-          vat_inclusive_pricing: "false",
-        },
-      });
+      if (canUpdateOrganization) {
+        await api.put("/core/company/organization", org);
+      }
+      if (canUpdateFinancialSettings) {
+        await api.put("/core/company/settings", {
+          group: "accounting",
+          settings: {
+            default_vat_rate: String(org.default_vat_rate ?? 15),
+            vat_inclusive_pricing: "false",
+          },
+        });
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["company-settings"] });
@@ -84,6 +92,7 @@ export default function SettingsPage() {
                 <Label>Company name</Label>
                 <Input
                   value={org.name ?? ""}
+                  disabled={!canUpdateOrganization}
                   onChange={(e) => setOrg({ ...org, name: e.target.value })}
                 />
               </div>
@@ -91,6 +100,7 @@ export default function SettingsPage() {
                 <Label>Legal name</Label>
                 <Input
                   value={org.legal_name ?? ""}
+                  disabled={!canUpdateOrganization}
                   onChange={(e) => setOrg({ ...org, legal_name: e.target.value })}
                 />
               </div>
@@ -98,6 +108,7 @@ export default function SettingsPage() {
                 <Label>TIN</Label>
                 <Input
                   value={org.tin_number ?? ""}
+                  disabled={!canUpdateOrganization}
                   onChange={(e) => setOrg({ ...org, tin_number: e.target.value })}
                 />
               </div>
@@ -105,6 +116,7 @@ export default function SettingsPage() {
                 <Label>BIN</Label>
                 <Input
                   value={org.bin_number ?? ""}
+                  disabled={!canUpdateOrganization}
                   onChange={(e) => setOrg({ ...org, bin_number: e.target.value })}
                 />
               </div>
@@ -113,6 +125,7 @@ export default function SettingsPage() {
                 <Input
                   type="email"
                   value={org.email ?? ""}
+                  disabled={!canUpdateOrganization}
                   onChange={(e) => setOrg({ ...org, email: e.target.value })}
                 />
               </div>
@@ -120,6 +133,7 @@ export default function SettingsPage() {
                 <Label>Phone</Label>
                 <Input
                   value={org.phone ?? ""}
+                  disabled={!canUpdateOrganization}
                   onChange={(e) => setOrg({ ...org, phone: e.target.value })}
                 />
               </div>
@@ -127,6 +141,7 @@ export default function SettingsPage() {
                 <Label>Address</Label>
                 <Input
                   value={org.address ?? ""}
+                  disabled={!canUpdateOrganization}
                   onChange={(e) => setOrg({ ...org, address: e.target.value })}
                 />
               </div>
@@ -136,6 +151,7 @@ export default function SettingsPage() {
                   type="number"
                   step="0.01"
                   value={org.default_vat_rate ?? 15}
+                  disabled={!canUpdateFinancialSettings}
                   onChange={(e) =>
                     setOrg({ ...org, default_vat_rate: parseFloat(e.target.value) })
                   }
@@ -146,13 +162,19 @@ export default function SettingsPage() {
                 <Input value={org.currency ?? "BDT"} disabled />
               </div>
               <div className="md:col-span-2">
-                <Button
-                  onClick={() => saveMutation.mutate()}
-                  disabled={saveMutation.isPending}
-                  className="bg-emerald-600 hover:bg-emerald-500"
-                >
-                  Save company settings
-                </Button>
+                {(canUpdateOrganization || canUpdateFinancialSettings) ? (
+                  <Button
+                    onClick={() => saveMutation.mutate()}
+                    disabled={saveMutation.isPending}
+                    className="bg-emerald-600 hover:bg-emerald-500"
+                  >
+                    Save company settings
+                  </Button>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    You have read-only access to company settings.
+                  </p>
+                )}
               </div>
             </CardContent>
           </Card>

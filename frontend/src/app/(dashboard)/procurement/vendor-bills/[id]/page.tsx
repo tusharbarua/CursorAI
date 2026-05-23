@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { VendorPaymentModal } from "@/components/procurement/vendor-payment-modal";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
 import type { RecordVendorPaymentPayload, VendorBill } from "@/types/procurement";
@@ -58,9 +60,11 @@ export default function VendorBillDetailPage() {
     <div className="flex flex-1 flex-col gap-6 p-6">
       <PageHeader title={bill.bill_number} description={bill.supplier?.name ?? "Vendor bill"}>
         {canPay && (
-          <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => setPaymentOpen(true)}>
-            Pay supplier
-          </Button>
+          <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.vendorPay}>
+            <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => setPaymentOpen(true)}>
+              Pay supplier
+            </Button>
+          </PermissionGate>
         )}
       </PageHeader>
 
@@ -127,13 +131,15 @@ export default function VendorBillDetailPage() {
         </Link>
       )}
 
-      <VendorPaymentModal
-        bill={bill}
-        open={paymentOpen}
-        onOpenChange={setPaymentOpen}
-        onSubmit={async (payload) => { await paymentMutation.mutateAsync(payload); }}
-        loading={paymentMutation.isPending}
-      />
+      <PermissionGate action={ACTION_PERMISSIONS.purchaseOrder.vendorPay}>
+        <VendorPaymentModal
+          bill={bill}
+          open={paymentOpen}
+          onOpenChange={setPaymentOpen}
+          onSubmit={async (payload) => { await paymentMutation.mutateAsync(payload); }}
+          loading={paymentMutation.isPending}
+        />
+      </PermissionGate>
     </div>
   );
 }

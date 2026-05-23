@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
+import { useCanPerformAction, useIsViewer } from "@/hooks/use-can-action";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
 import type { SupplierQuotation, SupplierQuotationComparison } from "@/types/procurement";
@@ -29,6 +32,9 @@ export default function SupplierQuotationsPage() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number[]>([]);
   const [comparison, setComparison] = useState<SupplierQuotationComparison[] | null>(null);
+  const isViewer = useIsViewer();
+  const canSelectQuotation = useCanPerformAction(ACTION_PERMISSIONS.supplierQuotation.select);
+  const canCreatePoFromQuotation = useCanPerformAction(ACTION_PERMISSIONS.supplierQuotation.createPo);
 
   const { data, isLoading } = useQuery({
     queryKey: ["supplier-quotations", page],
@@ -74,6 +80,7 @@ export default function SupplierQuotationsPage() {
   });
 
   const toggleSelect = (id: number) => {
+    if (isViewer) return;
     setSelected((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
@@ -125,12 +132,16 @@ export default function SupplierQuotationsPage() {
                         {row.scores.total.toFixed(1)}
                       </TableCell>
                       <TableCell className="text-right space-x-1">
-                        <Button size="sm" variant="outline" onClick={() => selectMutation.mutate(row.quotation.id)}>
-                          <Check className="mr-1 h-3 w-3" /> Select
-                        </Button>
-                        <Button size="sm" onClick={() => createPoMutation.mutate(row.quotation.id)}>
-                          Create PO
-                        </Button>
+                        <PermissionGate action={ACTION_PERMISSIONS.supplierQuotation.select}>
+                          <Button size="sm" variant="outline" onClick={() => selectMutation.mutate(row.quotation.id)}>
+                            <Check className="mr-1 h-3 w-3" /> Select
+                          </Button>
+                        </PermissionGate>
+                        <PermissionGate action={ACTION_PERMISSIONS.supplierQuotation.createPo}>
+                          <Button size="sm" onClick={() => createPoMutation.mutate(row.quotation.id)}>
+                            Create PO
+                          </Button>
+                        </PermissionGate>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -163,7 +174,13 @@ export default function SupplierQuotationsPage() {
             {data?.data?.map((q) => (
               <TableRow key={q.id}>
                 <TableCell>
-                  <Checkbox checked={selected.includes(q.id)} onCheckedChange={() => toggleSelect(q.id)} />
+                  {!isViewer && (
+                    <Checkbox
+                      checked={selected.includes(q.id)}
+                      onCheckedChange={() => toggleSelect(q.id)}
+                      disabled={!canSelectQuotation && !canCreatePoFromQuotation}
+                    />
+                  )}
                 </TableCell>
                 <TableCell className="font-mono text-sm">{q.quotation_number}</TableCell>
                 <TableCell>{q.supplier?.name ?? "—"}</TableCell>

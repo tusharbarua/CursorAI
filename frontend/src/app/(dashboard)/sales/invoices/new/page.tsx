@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PermissionGuard } from "@/components/auth/permission-guard";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -95,7 +96,8 @@ export default function NewInvoicePage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
+    <PermissionGuard permission="sales.invoices.create" requireFinancial>
+      <div className="flex flex-1 flex-col gap-6 p-6">
       <PageHeader
         title="New invoice"
         description="Manual invoice — standard, progress, advance, or final settlement"
@@ -177,6 +179,7 @@ export default function NewInvoicePage() {
           </Button>
         </CardContent>
       </Card>
-    </div>
+      </div>
+    </PermissionGuard>
   );
 }

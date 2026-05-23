@@ -11,12 +11,14 @@ import { ProjectBomManager } from "@/components/projects/project-bom-manager";
 import { ProjectFinancialWidgets } from "@/components/projects/project-financial-widgets";
 import { ProjectKanbanBoard } from "@/components/projects/project-kanban-board";
 import { ProjectStageTimeline } from "@/components/projects/project-stage-timeline";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
 import type { KanbanBoard, Project, ProjectFinancialSummary } from "@/types/projects";
@@ -87,9 +89,11 @@ export default function ProjectDetailPage() {
           <Badge variant="outline" className="capitalize">{project.status}</Badge>
           <Badge className="bg-emerald-600 capitalize">{project.current_stage.replace(/_/g, " ")}</Badge>
           {project.status === "active" && (
-            <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => advanceMutation.mutate()}>
-              Advance stage <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
+            <PermissionGate action={ACTION_PERMISSIONS.project.advanceStage}>
+              <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => advanceMutation.mutate()}>
+                Advance stage <ArrowRight className="ml-2 h-4 w-4" />
+              </Button>
+            </PermissionGate>
           )}
         </div>
       </PageHeader>
@@ -168,9 +172,11 @@ export default function ProjectDetailPage() {
         <TabsContent value="bom" className="space-y-4">
           <ProjectBomManager boms={project.boms ?? []} />
           {bom && bom.status === "approved" && (
-            <Button variant="outline" onClick={() => reserveBomMutation.mutate(bom.id)}>
-              <Package className="mr-2 h-4 w-4" /> Reserve inventory
-            </Button>
+            <PermissionGate action={ACTION_PERMISSIONS.project.bomReserve}>
+              <Button variant="outline" onClick={() => reserveBomMutation.mutate(bom.id)}>
+                <Package className="mr-2 h-4 w-4" /> Reserve inventory
+              </Button>
+            </PermissionGate>
           )}
         </TabsContent>
 

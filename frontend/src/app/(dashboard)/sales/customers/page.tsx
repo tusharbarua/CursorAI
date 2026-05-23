@@ -5,6 +5,7 @@ import { Download, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import {
   EntityFormDialog,
   type FormFieldDef,
@@ -30,6 +31,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
 import type { CreateCustomerPayload, Customer } from "@/types/crm";
@@ -143,21 +145,25 @@ export default function CustomersPage() {
         title="Customers"
         description="Customer master data, credit limits, and receivables"
       >
-        <Button
-          variant="outline"
-          onClick={() => exportMutation.mutate()}
-          disabled={exportMutation.isPending}
-        >
-          <Download className="mr-2 h-4 w-4" />
-          Export
-        </Button>
-        <Button
-          onClick={() => setDialogOpen(true)}
-          className="bg-emerald-600 hover:bg-emerald-500"
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          New customer
-        </Button>
+        <PermissionGate action={ACTION_PERMISSIONS.customer.export}>
+          <Button
+            variant="outline"
+            onClick={() => exportMutation.mutate()}
+            disabled={exportMutation.isPending}
+          >
+            <Download className="mr-2 h-4 w-4" />
+            Export
+          </Button>
+        </PermissionGate>
+        <PermissionGate action={ACTION_PERMISSIONS.customer.create}>
+          <Button
+            onClick={() => setDialogOpen(true)}
+            className="bg-emerald-600 hover:bg-emerald-500"
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            New customer
+          </Button>
+        </PermissionGate>
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-3">

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PermissionGuard } from "@/components/auth/permission-guard";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -89,7 +90,8 @@ export default function NewPurchaseOrderPage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
+    <PermissionGuard permission="procurement.purchase-orders.create">
+      <div className="flex flex-1 flex-col gap-6 p-6">
       <PageHeader title="New purchase order" description="Create a draft PO for supplier approval" />
       <Card className="max-w-lg">
         <CardHeader>
@@ -139,6 +141,7 @@ export default function NewPurchaseOrderPage() {
           </Button>
         </CardContent>
       </Card>
-    </div>
+      </div>
+    </PermissionGuard>
   );
 }

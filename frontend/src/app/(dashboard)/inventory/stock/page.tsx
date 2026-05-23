@@ -3,7 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
+import { useCanPerformAction } from "@/hooks/use-can-action";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,6 +29,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
 import type {
@@ -48,6 +51,7 @@ const ACTIONS: { value: StockAction; label: string }[] = [
 export default function StockMovementsPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const canRecordMovement = useCanPerformAction(ACTION_PERMISSIONS.inventory.stockMovement);
   const [form, setForm] = useState<StockMovementPayload>({
     action: "stock_in",
     warehouse_id: 0,
@@ -142,6 +146,11 @@ export default function StockMovementsPage() {
           <CardTitle className="text-base">New movement</CardTitle>
         </CardHeader>
         <CardContent>
+          {!canRecordMovement ? (
+            <p className="text-sm text-muted-foreground">
+              You do not have permission to record stock movements or adjustments.
+            </p>
+          ) : (
           <form onSubmit={handleSubmit} className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-2">
               <Label>Action</Label>
@@ -260,15 +269,18 @@ export default function StockMovementsPage() {
             </div>
 
             <div className="md:col-span-2 lg:col-span-3">
-              <Button
-                type="submit"
-                disabled={createMutation.isPending}
-                className="bg-emerald-600 hover:bg-emerald-500"
-              >
-                {createMutation.isPending ? "Saving…" : "Record movement"}
-              </Button>
+              <PermissionGate action={ACTION_PERMISSIONS.inventory.stockMovement}>
+                <Button
+                  type="submit"
+                  disabled={createMutation.isPending}
+                  className="bg-emerald-600 hover:bg-emerald-500"
+                >
+                  {createMutation.isPending ? "Saving…" : "Record movement"}
+                </Button>
+              </PermissionGate>
             </div>
           </form>
+          )}
         </CardContent>
       </Card>
 

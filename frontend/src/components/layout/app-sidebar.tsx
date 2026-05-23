@@ -15,10 +15,20 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { useFinancialAccess } from "@/hooks/use-permission";
 import { mainNavItems } from "@/lib/navigation";
+import { useAuthStore } from "@/stores/auth-store";
 
 export function AppSidebar() {
   const pathname = usePathname();
+  const hasFinancial = useFinancialAccess();
+  const user = useAuthStore((s) => s.user);
+
+  const visibleItems = mainNavItems.filter((item) => {
+    if (item.requireFinancial && !hasFinancial) return false;
+    if (user?.roles?.includes("super-admin")) return true;
+    return Boolean(user?.permissions?.includes(item.permission));
+  });
 
   return (
     <Sidebar collapsible="icon">
@@ -46,11 +56,12 @@ export function AppSidebar() {
           <SidebarGroupLabel>Modules</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {mainNavItems.map((item) => {
+              {visibleItems.map((item) => {
                 const isActive =
                   item.href === "/"
                     ? pathname === "/"
                     : pathname.startsWith(item.href);
+
                 return (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton

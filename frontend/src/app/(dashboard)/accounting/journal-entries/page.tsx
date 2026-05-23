@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RotateCcw, Send } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import type {
   ApiSuccessResponse,
@@ -139,10 +141,12 @@ export default function JournalEntriesPage() {
         title="Journal Entries"
         description="Double-entry journals — debits must equal credits before posting"
       >
-        <Button onClick={() => setOpen(true)} className="bg-emerald-600 hover:bg-emerald-500">
-          <Plus className="mr-2 h-4 w-4" />
-          New journal
-        </Button>
+        <PermissionGate action={ACTION_PERMISSIONS.accounting.journalCreate}>
+          <Button onClick={() => setOpen(true)} className="bg-emerald-600 hover:bg-emerald-500">
+            <Plus className="mr-2 h-4 w-4" />
+            New journal
+          </Button>
+        </PermissionGate>
       </PageHeader>
 
       <div className="rounded-lg border">
@@ -192,24 +196,28 @@ export default function JournalEntriesPage() {
                 </TableCell>
                 <TableCell className="text-right">
                   {entry.status === "draft" && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => postMutation.mutate(entry.id)}
-                    >
-                      <Send className="mr-1 h-3 w-3" />
-                      Post
-                    </Button>
+                    <PermissionGate action={ACTION_PERMISSIONS.accounting.journalPost}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => postMutation.mutate(entry.id)}
+                      >
+                        <Send className="mr-1 h-3 w-3" />
+                        Post
+                      </Button>
+                    </PermissionGate>
                   )}
                   {entry.status === "posted" && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => reverseMutation.mutate(entry.id)}
-                    >
-                      <RotateCcw className="mr-1 h-3 w-3" />
-                      Reverse
-                    </Button>
+                    <PermissionGate action={ACTION_PERMISSIONS.accounting.journalReverse}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => reverseMutation.mutate(entry.id)}
+                      >
+                        <RotateCcw className="mr-1 h-3 w-3" />
+                        Reverse
+                      </Button>
+                    </PermissionGate>
                   )}
                 </TableCell>
               </TableRow>

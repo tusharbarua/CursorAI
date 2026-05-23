@@ -1,6 +1,8 @@
 import { AuthGuard } from "@/components/auth/auth-guard";
+import { RoutePermissionGuard } from "@/components/auth/route-permission-guard";
 import { AppHeader } from "@/components/layout/app-header";
 import { AppSidebar } from "@/components/layout/app-sidebar";
+import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 
 export default function DashboardLayout({
@@ -14,7 +16,9 @@ export default function DashboardLayout({
         <AppSidebar />
         <SidebarInset>
           <AppHeader />
-          <div className="flex flex-1 flex-col">{children}</div>
+          <ErrorBoundary>
+            <RoutePermissionGuard>{children}</RoutePermissionGuard>
+          </ErrorBoundary>
         </SidebarInset>
       </SidebarProvider>
     </AuthGuard>

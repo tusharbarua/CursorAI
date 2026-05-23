@@ -2,6 +2,33 @@ export type DrawingStatus = "draft" | "under_review" | "approved" | "superseded"
 
 export type ChecklistStatus = "missing" | "uploaded" | "submitted" | "approved" | "rejected" | "expired";
 
+export interface SignedUrlResponse {
+  url: string;
+  expires_at: string;
+  filename?: string;
+  inline?: boolean;
+}
+
+export interface BundleGenerateResponse {
+  job_token: string;
+  status: "queued" | "completed";
+  bundle_type: BundleType;
+  token?: string;
+  filename?: string;
+  document_count?: number;
+}
+
+export interface BundleJobStatus {
+  status: "queued" | "completed" | "failed";
+  project_id?: number;
+  bundle_type?: BundleType;
+  token?: string;
+  filename?: string;
+  document_count?: number;
+  error?: string;
+  completed_at?: string;
+}
+
 export interface ProjectDocument {
   id: number;
   project_id: number;
@@ -18,7 +45,6 @@ export interface ProjectDocument {
   is_archived: boolean;
   download_count: number;
   tags?: string[];
-  download_url?: string | null;
   created_at?: string;
 }
 

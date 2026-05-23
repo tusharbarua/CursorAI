@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Plus } from "lucide-react";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { AgingDashboard } from "@/components/invoices/aging-dashboard";
 import { DueWidgets } from "@/components/invoices/due-widgets";
 import { InvoiceStatusBadge } from "@/components/invoices/invoice-status-badge";
@@ -28,6 +29,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
 import type { Invoice, InvoiceAgingSummary, InvoiceStatus, InvoiceType } from "@/types/invoices";
@@ -72,13 +74,15 @@ export default function InvoicesPage() {
         title="Sales invoices"
         description="VAT-compliant Mushak invoices, progress billing, payments, and AR tracking"
       >
-        <Button
-          className="bg-emerald-600 hover:bg-emerald-500"
-          onClick={() => router.push("/sales/invoices/new")}
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          New invoice
-        </Button>
+        <PermissionGate action={ACTION_PERMISSIONS.invoice.create}>
+          <Button
+            className="bg-emerald-600 hover:bg-emerald-500"
+            onClick={() => router.push("/sales/invoices/new")}
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            New invoice
+          </Button>
+        </PermissionGate>
       </PageHeader>
 
       <DueWidgets summary={aging} />

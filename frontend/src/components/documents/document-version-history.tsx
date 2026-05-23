@@ -2,7 +2,9 @@
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { formatDate } from "@/lib/format";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import type { DocumentVersion } from "@/types/documents";
 
 export function DocumentVersionHistory({
@@ -37,10 +39,12 @@ export function DocumentVersionHistory({
                 {v.uploader?.name ?? "Unknown"} · {v.created_at ? formatDate(v.created_at.slice(0, 10)) : ""}
               </p>
             </div>
-            {!v.is_current && (
-              <Button size="sm" variant="outline" disabled={restoring} onClick={() => onRestore(v.id)}>
-                Restore
-              </Button>
+            {!v.is_current && onRestore && (
+              <PermissionGate action={ACTION_PERMISSIONS.document.restore}>
+                <Button size="sm" variant="outline" disabled={restoring} onClick={() => onRestore(v.id)}>
+                  Restore
+                </Button>
+              </PermissionGate>
             )}
           </li>
         ))}

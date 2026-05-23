@@ -1,0 +1,102 @@
+/**
+ * Action-level permissions aligned with backend config/route_permissions.php
+ */
+export const ACTION_PERMISSIONS = {
+  invoice: {
+    post: { permission: "sales.invoices.approve", requireFinancial: true },
+    payment: { permission: "sales.invoices.create", requireFinancial: true },
+    reverse: { permission: "sales.invoices.approve", requireFinancial: true },
+    cancel: { permission: "sales.invoices.cancel", requireFinancial: true },
+    update: { permission: "sales.invoices.update", requireFinancial: true },
+    create: { permission: "sales.invoices.create", requireFinancial: true },
+    email: { permission: "sales.invoices.create", requireFinancial: true },
+    revision: { permission: "sales.invoices.create", requireFinancial: true },
+  },
+  quotation: {
+    approve: { permission: "sales.quotations.approve" },
+    reject: { permission: "sales.quotations.reject" },
+    submit: { permission: "sales.quotations.create" },
+    update: { permission: "sales.quotations.update" },
+    create: { permission: "sales.quotations.create" },
+    convert: { permission: "sales.quotations.create" },
+    email: { permission: "sales.quotations.create" },
+  },
+  purchaseOrder: {
+    approve: { permission: "procurement.purchase-orders.approve" },
+    reject: { permission: "procurement.purchase-orders.reject" },
+    submit: { permission: "procurement.purchase-orders.create" },
+    update: { permission: "procurement.purchase-orders.update" },
+    grnPost: { permission: "procurement.purchase-orders.approve" },
+    vendorBill: { permission: "procurement.vendor-bills.create", requireFinancial: true },
+    vendorPay: { permission: "procurement.vendor-bills.create", requireFinancial: true },
+    send: { permission: "procurement.purchase-orders.update" },
+  },
+  document: {
+    upload: { permission: "projects.documents.create" },
+    delete: { permission: "projects.documents.delete" },
+    archive: { permission: "projects.documents.delete" },
+    bundle: { permission: "projects.documents.create" },
+    bundleDownload: { permission: "projects.documents.create" },
+    restore: { permission: "projects.documents.update" },
+  },
+  accounting: {
+    journalCreate: { permission: "accounting.journal-entries.create", requireFinancial: true },
+    journalUpdate: { permission: "accounting.journal-entries.update", requireFinancial: true },
+    journalPost: { permission: "accounting.journal-entries.approve", requireFinancial: true },
+    journalReverse: { permission: "accounting.journal-entries.approve", requireFinancial: true },
+    coaCreate: { permission: "accounting.chart-of-accounts.create", requireFinancial: true },
+    reportExport: { permission: "accounting.reports.export", requireFinancial: true },
+  },
+  customer: {
+    create: { permission: "sales.customers.create" },
+    export: { permission: "sales.customers.export" },
+  },
+  deliveryChallan: {
+    create: { permission: "sales.delivery-challans.create" },
+    dispatch: { permission: "sales.delivery-challans.update" },
+    deliver: { permission: "sales.delivery-challans.update" },
+  },
+  inventory: {
+    stockMovement: { permission: "inventory.stock-movements.create" },
+    stockAdjust: { permission: "inventory.stock-movements.create" },
+    warehouseCreate: { permission: "inventory.warehouses.create" },
+    warehouseUpdate: { permission: "inventory.warehouses.update" },
+    warehouseDelete: { permission: "inventory.warehouses.delete" },
+    productCreate: { permission: "inventory.products.create" },
+    productUpdate: { permission: "inventory.products.update" },
+    productDelete: { permission: "inventory.products.delete" },
+  },
+  project: {
+    advanceStage: { permission: "projects.projects.update" },
+    bomReserve: { permission: "projects.project-boms.update" },
+  },
+  supplierQuotation: {
+    select: { permission: "procurement.purchase-orders.update" },
+    createPo: { permission: "procurement.purchase-orders.create" },
+  },
+  settings: {
+    organization: { permission: "core.settings.update" },
+    financial: { permission: "core.settings.update", requireFinancial: true },
+    quotationTemplate: { permission: "sales.quotations.update" },
+    quotationLogo: { permission: "sales.quotations.update" },
+  },
+  creditNote: {
+    create: { permission: "sales.invoices.create", requireFinancial: true },
+    approve: { permission: "sales.invoices.approve", requireFinancial: true },
+    reverse: { permission: "sales.invoices.approve", requireFinancial: true },
+  },
+} as const;
+
+export type ActionPermissionSpec = {
+  permission: string;
+  requireFinancial?: boolean;
+};
+
+export function getActionPermission(
+  spec: ActionPermissionSpec
+): { permission: string; requireFinancial: boolean } {
+  return {
+    permission: spec.permission,
+    requireFinancial: Boolean(spec.requireFinancial),
+  };
+}

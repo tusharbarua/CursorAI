@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { ApprovalTimeline } from "@/components/quotations/approval-timeline";
 import { PdfPreview } from "@/components/quotations/pdf-preview";
 import { QuotationStatusBadge } from "@/components/quotations/quotation-status-badge";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +42,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
+import { useCanPerformAction } from "@/hooks/use-can-action";
 import { fetchQuotationPdfBlob, openPdfBlob } from "@/lib/quotation-api";
 import { formatBdt } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
@@ -64,6 +67,7 @@ export default function QuotationDetailPage() {
   const [approveOpen, setApproveOpen] = useState(false);
   const [approveComment, setApproveComment] = useState("");
   const [approveLevel, setApproveLevel] = useState("internal");
+  const canUpdateQuotation = useCanPerformAction(ACTION_PERMISSIONS.quotation.update);
 
   const { data: quotation, isLoading } = useQuery({
     queryKey: ["quotation", id],
@@ -220,7 +224,8 @@ export default function QuotationDetailPage() {
 
   const removeLine = (index: number) => setLines(lines.filter((_, i) => i !== index));
 
-  const editable = quotation?.status === "draft" || quotation?.status === "rejected";
+  const editable =
+    (quotation?.status === "draft" || quotation?.status === "rejected") && canUpdateQuotation;
 
   if (isLoading || !quotation) {
     return <div className="p-6 text-muted-foreground">Loading quotation…</div>;
@@ -243,36 +248,48 @@ export default function QuotationDetailPage() {
             <Download className="mr-2 h-4 w-4" />
             PDF
           </Button>
-          <Button variant="outline" onClick={() => setEmailOpen(true)}>
-            <Mail className="mr-2 h-4 w-4" />
-            Email
-          </Button>
-          {quotation.status === "draft" && (
-            <Button variant="outline" onClick={() => submitMutation.mutate()}>
-              <Send className="mr-2 h-4 w-4" />
-              Submit
+          <PermissionGate action={ACTION_PERMISSIONS.quotation.email}>
+            <Button variant="outline" onClick={() => setEmailOpen(true)}>
+              <Mail className="mr-2 h-4 w-4" />
+              Email
             </Button>
-          )}
+          </PermissionGate>
+          <PermissionGate action={ACTION_PERMISSIONS.quotation.submit}>
+            {quotation.status === "draft" && (
+              <Button variant="outline" onClick={() => submitMutation.mutate()}>
+                <Send className="mr-2 h-4 w-4" />
+                Submit
+              </Button>
+            )}
+          </PermissionGate>
           {quotation.status === "under_review" && (
             <>
-              <Button className="bg-emerald-600" onClick={() => setApproveOpen(true)}>
-                <Check className="mr-2 h-4 w-4" />
-                Approve
-              </Button>
-              <Button variant="destructive" onClick={() => rejectMutation.mutate()}>
-                <X className="mr-2 h-4 w-4" />
-                Reject
-              </Button>
+              <PermissionGate action={ACTION_PERMISSIONS.quotation.approve}>
+                <Button className="bg-emerald-600" onClick={() => setApproveOpen(true)}>
+                  <Check className="mr-2 h-4 w-4" />
+                  Approve
+                </Button>
+              </PermissionGate>
+              <PermissionGate action={ACTION_PERMISSIONS.quotation.reject}>
+                <Button variant="destructive" onClick={() => rejectMutation.mutate()}>
+                  <X className="mr-2 h-4 w-4" />
+                  Reject
+                </Button>
+              </PermissionGate>
             </>
           )}
           {quotation.status === "approved" && (
             <>
-              <Button variant="outline" onClick={() => convertInvoiceMutation.mutate()}>
-                To invoice
-              </Button>
-              <Button variant="outline" onClick={() => convertProjectMutation.mutate()}>
-                To project
-              </Button>
+              <PermissionGate action={ACTION_PERMISSIONS.quotation.convert}>
+                <Button variant="outline" onClick={() => convertInvoiceMutation.mutate()}>
+                  To invoice
+                </Button>
+              </PermissionGate>
+              <PermissionGate action={ACTION_PERMISSIONS.quotation.convert}>
+                <Button variant="outline" onClick={() => convertProjectMutation.mutate()}>
+                  To project
+                </Button>
+              </PermissionGate>
             </>
           )}
         </div>
