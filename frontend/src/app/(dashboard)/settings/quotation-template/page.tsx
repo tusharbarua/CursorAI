@@ -21,12 +21,11 @@ import { useEffect, useState } from "react";
 
 const BANK_FIELDS: { key: string; label: string }[] = [
   { key: "bank_name", label: "Bank name" },
-  { key: "branch", label: "Branch" },
+  { key: "branch", label: "Branch name" },
   { key: "account_name", label: "Account name" },
   { key: "account_number", label: "Account number" },
-  { key: "routing_number", label: "Routing number" },
-  { key: "swift_code", label: "SWIFT code" },
-  { key: "mobile_banking", label: "Mobile banking" },
+  { key: "routing_number", label: "Routing number (optional)" },
+  { key: "swift_code", label: "SWIFT code (optional)" },
 ];
 
 function ImagePreview({ url, label }: { url?: string | null; label: string }) {

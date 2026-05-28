@@ -26,7 +26,7 @@ class User extends Authenticatable
     protected $guard_name = 'web';
 
     protected $fillable = [
-        'organization_id', 'employee_code', 'name', 'email', 'phone', 'password',
+        'organization_id', 'employee_code', 'name', 'email', 'phone', 'designation', 'department', 'password',
         'avatar_path', 'locale', 'timezone', 'is_active', 'has_financial_access',
         'last_login_at', 'last_login_ip',
     ];
@@ -46,7 +46,9 @@ class User extends Authenticatable
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->logOnly(['name', 'email', 'is_active'])->logOnlyDirty();
+        return LogOptions::defaults()
+            ->logOnly(['name', 'email', 'phone', 'designation', 'department', 'is_active', 'has_financial_access'])
+            ->logOnlyDirty();
     }
 
     public function organization(): BelongsTo

@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthBootstrap } from "@/hooks/use-auth-bootstrap";
-import { useIsSuperAdmin } from "@/hooks/use-can-action";
+import { useAuthStore } from "@/stores/auth-store";
 import api from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { previewTermsText } from "@/lib/quotation-terms-preview";
@@ -21,6 +21,23 @@ import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
 import type { QuotationTermClause, QuotationTerms } from "@/types/quotations";
 
 const PREVIEW_VALIDITY_DAYS = 30;
+
+function normalizeRoles(roles: unknown): string[] {
+  if (!roles) return [];
+  if (Array.isArray(roles)) return roles.map((role) => String(role).toLowerCase());
+  if (typeof roles === "object") {
+    return Object.values(roles as Record<string, unknown>).map((role) => String(role).toLowerCase());
+  }
+  return [];
+}
+
+function canUserEditTerms(user: { roles?: unknown } | null | undefined): boolean {
+  return normalizeRoles(user?.roles).includes("super-admin");
+}
+
+function isViewerUser(user: { roles?: unknown } | null | undefined): boolean {
+  return normalizeRoles(user?.roles).includes("viewer");
+}
 
 function emptyClause(sortOrder: number): QuotationTermClause {
   return {
@@ -313,9 +330,12 @@ function TermsEditor({ terms, canEdit }: TermsEditorProps) {
 }
 
 export default function QuotationTermsSettingsPage() {
-  const { isLoading: authLoading } = useAuthBootstrap();
-  const isSuperAdmin = useIsSuperAdmin();
-  const isViewer = !authLoading && !isSuperAdmin;
+  const { isLoading: authLoading, user: bootstrappedUser } = useAuthBootstrap();
+  const storeUser = useAuthStore((s) => s.user);
+  const currentUser = bootstrappedUser ?? storeUser;
+
+  const canEdit = !authLoading && canUserEditTerms(currentUser);
+  const isViewer = !authLoading && !canEdit && isViewerUser(currentUser);
 
   const { data: termsList, isLoading, isError, error } = useQuery({
     queryKey: ["quotation-terms-full"],
@@ -353,7 +373,7 @@ export default function QuotationTermsSettingsPage() {
         description="Manage proposal Terms & Conditions, PDF inclusion, and dynamic validity placeholders."
       />
 
-      {isSuperAdmin && (
+      {canEdit && (
         <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           Super Admin access: use <strong>Edit</strong> to modify clauses, toggle PDF inclusion, then <strong>Save changes</strong>.
         </div>
@@ -366,7 +386,7 @@ export default function QuotationTermsSettingsPage() {
       )}
 
       {termsList?.length ? (
-        termsList.map((terms) => <TermsEditor key={terms.id} terms={terms} canEdit={isSuperAdmin} />)
+        termsList.map((terms) => <TermsEditor key={terms.id} terms={terms} canEdit={canEdit} />)
       ) : (
         <Card>
           <CardContent className="py-8 text-center text-sm text-muted-foreground">

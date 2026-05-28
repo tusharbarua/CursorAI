@@ -45,6 +45,10 @@ class CompanySettingsController extends ApiController
             'settings' => 'required|array',
         ]);
 
+        if ($validated['group'] === 'banking') {
+            $validated['settings'] = \App\Support\CompanyBankDetails::sanitize($validated['settings']);
+        }
+
         $settings->upsert(
             $request->user()->organization_id,
             $validated['group'],

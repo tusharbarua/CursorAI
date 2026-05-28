@@ -218,5 +218,7 @@ return [
         'sales.quotations.products.categories' => 'sales.quotations.view',
         'core.sessions.index' => 'core.audit-logs.view',
         'core.fiscal-periods.closePeriod' => 'accounting.fiscal-periods.update',
+        'core.users.reactivate' => 'core.users.update',
+        'core.users.reset-password' => 'core.users.update',
     ],
 ];

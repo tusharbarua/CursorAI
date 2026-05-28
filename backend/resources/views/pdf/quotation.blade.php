@@ -326,16 +326,7 @@
                     <p>{{ $template->payment_instructions }}</p>
                 @endif
                 @if(!empty($bankDetails))
-                    <table class="bank-grid">
-                        @foreach($bankDetails as $label => $value)
-                            @if($value)
-                                <tr>
-                                    <td class="label">{{ ucwords(str_replace('_', ' ', $label)) }}</td>
-                                    <td class="value">{{ $value }}</td>
-                                </tr>
-                            @endif
-                        @endforeach
-                    </table>
+                    @include('pdf.partials.bank-details', ['bankDetails' => $bankDetails])
                 @endif
             </div>
         </div>

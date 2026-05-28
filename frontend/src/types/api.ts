@@ -29,6 +29,10 @@ export interface User {
   id: number;
   name: string;
   email: string;
+  phone?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  employee_code?: string | null;
   is_active?: boolean;
   avatar_url?: string | null;
   role?: Role;
@@ -37,6 +41,7 @@ export interface User {
   has_financial_access?: boolean;
   organization_id?: number;
   organization?: Organization;
+  last_login_at?: string | null;
   created_at?: string;
 }
 

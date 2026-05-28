@@ -86,6 +86,8 @@ Route::prefix('v1')->group(function () {
             Route::put('company/organization', [CompanySettingsController::class, 'updateOrganization'])->name('company.updateOrganization');
             Route::put('company/settings', [CompanySettingsController::class, 'updateSettings'])->name('company.updateSettings');
             Route::apiResource('users', UserController::class);
+            Route::post('users/{user}/reactivate', [UserController::class, 'reactivate'])->name('users.reactivate');
+            Route::post('users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
             Route::get('roles', [RoleController::class, 'index'])->name('roles.index');
             Route::get('roles/permission-matrix', [RoleController::class, 'permissionMatrix'])->name('roles.permission-matrix');
             Route::put('roles/{role}/permissions', [RoleController::class, 'syncPermissions'])->name('roles.sync');

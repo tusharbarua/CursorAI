@@ -67,6 +67,12 @@ class DatabaseSeeder extends Seeder
             ['group' => 'accounting', 'key' => 'currency', 'value' => 'BDT'],
             ['group' => 'sales', 'key' => 'quotation_validity_days', 'value' => '30'],
             ['group' => 'projects', 'key' => 'default_project_stages', 'value' => '15'],
+            ['group' => 'banking', 'key' => 'bank_name', 'value' => 'Dutch-Bangla Bank PLC'],
+            ['group' => 'banking', 'key' => 'branch', 'value' => 'Dhanmondi Branch, Dhaka'],
+            ['group' => 'banking', 'key' => 'account_name', 'value' => 'Alektra Renewable Ltd.'],
+            ['group' => 'banking', 'key' => 'account_number', 'value' => '123-4567890123'],
+            ['group' => 'banking', 'key' => 'routing_number', 'value' => '090260123'],
+            ['group' => 'banking', 'key' => 'swift_code', 'value' => 'DBBLBDDH'],
         ];
 
         foreach ($settings as $setting) {

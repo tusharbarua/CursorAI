@@ -15,6 +15,8 @@ class UserResource extends BaseApiResource
             'name' => $this->name,
             'email' => $this->email,
             'phone' => $this->phone,
+            'designation' => $this->designation,
+            'department' => $this->department,
             'is_active' => $this->is_active,
             'has_financial_access' => $this->has_financial_access,
             'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('name')->values()->all()),

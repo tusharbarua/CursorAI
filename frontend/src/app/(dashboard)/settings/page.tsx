@@ -186,10 +186,10 @@ export default function SettingsPage() {
           <Card className="hover:border-emerald-500/50">
             <CardHeader>
               <Users className="h-6 w-6 text-emerald-600" />
-              <CardTitle>Users</CardTitle>
+              <CardTitle>User Management</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              Manage team members and role assignment
+              Create users, assign roles, reset passwords, and manage team access
             </CardContent>
           </Card>
         </Link>

@@ -51,6 +51,9 @@
         .vat-summary { background: #f0fdf4; border: 1px solid #bbf7d0; padding: 10px; }
         .vat-summary table { width: 100%; }
         .vat-summary td { padding: 3px 6px; }
+        .bank-grid { width: 100%; border-collapse: collapse; margin-top: 6px; }
+        .bank-grid td { padding: 3px 6px; font-size: 9px; vertical-align: top; }
+        .bank-grid .label { width: 28%; color: #64748b; font-size: 8px; text-transform: uppercase; }
         .qr-box { text-align: center; }
         .qr-box img { width: 80px; height: 80px; }
         .verify-code { font-family: monospace; font-size: 8px; color: #059669; font-weight: bold; }
@@ -198,6 +201,16 @@
             </table>
         </div>
     </div>
+
+    @if($template?->payment_instructions || !empty($bankDetails))
+    <div class="section">
+        <div class="section-title">Payment Information</div>
+        @if($template?->payment_instructions)
+            <p style="font-size:9px;margin-bottom:6px;">{{ $template->payment_instructions }}</p>
+        @endif
+        @include('pdf.partials.bank-details', ['bankDetails' => $bankDetails ?? []])
+    </div>
+    @endif
 
     @if($invoice->notes)
     <div class="section">

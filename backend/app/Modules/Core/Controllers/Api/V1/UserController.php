@@ -5,27 +5,24 @@ namespace App\Modules\Core\Controllers\Api\V1;
 use App\Http\Controllers\Api\V1\ApiController;
 use App\Http\Resources\UserResource;
 use App\Modules\Core\Models\User;
+use App\Modules\Core\Services\UserManagementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Spatie\Permission\Models\Role;
+use InvalidArgumentException;
 
 class UserController extends ApiController
 {
+    public function __construct(
+        protected UserManagementService $users
+    ) {}
+
     public function index(Request $request): JsonResponse
     {
-        $query = User::query()
-            ->where('organization_id', $request->user()->organization_id)
-            ->with('roles');
-
-        if ($search = $request->query('search')) {
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'ilike', "%{$search}%")
-                    ->orWhere('email', 'ilike', "%{$search}%");
-            });
-        }
-
-        $paginator = $query->orderBy('name')->paginate($request->integer('per_page', 25));
+        $paginator = $this->users->paginate(
+            $request->user()->organization_id,
+            $request->only(['search', 'role', 'is_active']),
+            $request->integer('per_page', 25)
+        );
 
         return response()->json([
             'success' => true,
@@ -43,31 +40,29 @@ class UserController extends ApiController
 
     public function store(Request $request): JsonResponse
     {
+        $this->users->ensureSuperAdmin($request->user());
+
         $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email',
-            'password' => 'required|string|min:8',
-            'phone' => 'nullable|string|max:20',
-            'employee_code' => 'nullable|string|max:30',
-            'roles' => 'required|array|min:1',
-            'roles.*' => 'string|exists:roles,name',
-            'has_financial_access' => 'boolean',
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:8', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:20'],
+            'designation' => ['nullable', 'string', 'max:120'],
+            'department' => ['nullable', 'string', 'max:120'],
+            'employee_code' => ['nullable', 'string', 'max:30'],
+            'roles' => ['required', 'array', 'min:1'],
+            'roles.*' => ['string', 'in:'.implode(',', UserManagementService::ASSIGNABLE_ROLES)],
+            'has_financial_access' => ['nullable', 'boolean'],
+            'is_active' => ['nullable', 'boolean'],
         ]);
 
-        $user = User::create([
-            'organization_id' => $request->user()->organization_id,
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => $validated['password'],
-            'phone' => $validated['phone'] ?? null,
-            'employee_code' => $validated['employee_code'] ?? null,
-            'has_financial_access' => $validated['has_financial_access'] ?? false,
-            'is_active' => true,
-        ]);
+        try {
+            $user = $this->users->create($request->user()->organization_id, $validated, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
 
-        $user->syncRoles($validated['roles']);
-
-        return $this->success(new UserResource($user->load('roles')), 'User created', 201);
+        return $this->success(new UserResource($user), 'User created', 201);
     }
 
     public function show(User $user): JsonResponse
@@ -77,32 +72,69 @@ class UserController extends ApiController
 
     public function update(Request $request, User $user): JsonResponse
     {
+        $this->users->ensureSuperAdmin($request->user());
+
         $validated = $request->validate([
-            'name' => 'sometimes|string|max:255',
-            'phone' => 'nullable|string|max:20',
-            'is_active' => 'boolean',
-            'has_financial_access' => 'boolean',
-            'roles' => 'sometimes|array|min:1',
-            'roles.*' => 'string|exists:roles,name',
+            'name' => ['sometimes', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:20'],
+            'designation' => ['nullable', 'string', 'max:120'],
+            'department' => ['nullable', 'string', 'max:120'],
+            'employee_code' => ['nullable', 'string', 'max:30'],
+            'is_active' => ['nullable', 'boolean'],
+            'has_financial_access' => ['nullable', 'boolean'],
+            'roles' => ['sometimes', 'array', 'min:1'],
+            'roles.*' => ['string', 'in:'.implode(',', UserManagementService::ASSIGNABLE_ROLES)],
         ]);
 
-        $user->update(collect($validated)->except('roles')->all());
-
-        if (isset($validated['roles'])) {
-            $user->syncRoles($validated['roles']);
+        try {
+            $updated = $this->users->update($user, $validated, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
         }
 
-        return $this->success(new UserResource($user->fresh(['roles'])));
+        return $this->success(new UserResource($updated));
     }
 
-    public function destroy(User $user): JsonResponse
+    public function destroy(Request $request, User $user): JsonResponse
     {
-        if ($user->id === auth()->id()) {
-            return $this->error('You cannot delete your own account', 422);
+        $this->users->ensureSuperAdmin($request->user());
+
+        try {
+            $this->users->deactivate($user, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
         }
 
-        $user->delete();
-
         return $this->success(null, 'User deactivated');
+    }
+
+    public function reactivate(Request $request, User $user): JsonResponse
+    {
+        $this->users->ensureSuperAdmin($request->user());
+
+        try {
+            $updated = $this->users->reactivate($user, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success(new UserResource($updated), 'User reactivated');
+    }
+
+    public function resetPassword(Request $request, User $user): JsonResponse
+    {
+        $this->users->ensureSuperAdmin($request->user());
+
+        $validated = $request->validate([
+            'password' => ['required', 'string', 'min:8', 'max:255', 'confirmed'],
+        ]);
+
+        try {
+            $this->users->resetPassword($user, $validated['password'], $request->user());
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success(null, 'Password reset successfully');
     }
 }

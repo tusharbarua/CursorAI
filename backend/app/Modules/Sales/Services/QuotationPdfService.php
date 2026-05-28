@@ -4,6 +4,7 @@ namespace App\Modules\Sales\Services;
 
 use App\Modules\Sales\Models\Quotation;
 use App\Modules\Sales\Models\QuotationTemplate;
+use App\Support\CompanyBankDetails;
 use App\Support\EnvironmentalImpactCalculator;
 use App\Support\PdfRenderer;
 use App\Support\QuotationTermsRenderer;
@@ -33,7 +34,10 @@ class QuotationPdfService
         $customer = $quotation->customer;
         $styling = $template?->styling ?? [];
         $primaryColor = $styling['primary_color'] ?? '#059669';
-        $bankDetails = array_filter($template?->bank_details ?? [], fn ($v) => filled($v));
+        $bankDetails = CompanyBankDetails::resolveForPdf(
+            $quotation->organization_id,
+            $template?->bank_details
+        );
 
         $verificationUrl = $quotation->verification_code
             ? url("/verify/quotation/{$quotation->verification_code}")

@@ -5,6 +5,7 @@ namespace App\Modules\Sales\Services;
 use App\Modules\Sales\Models\Invoice;
 use App\Modules\Sales\Models\InvoicePayment;
 use App\Modules\Sales\Models\QuotationTemplate;
+use App\Support\CompanyBankDetails;
 use App\Support\PdfRenderer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
@@ -25,6 +26,11 @@ class InvoicePdfService
         $verificationUrl = url("/verify/invoice/{$invoice->verification_code}");
         $qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=' . urlencode($verificationUrl);
 
+        $bankDetails = CompanyBankDetails::resolveForPdf(
+            $invoice->organization_id,
+            $template?->bank_details
+        );
+
         return PdfRenderer::configure(Pdf::loadView('pdf.invoice', [
             'invoice' => $invoice,
             'template' => $template,
@@ -33,6 +39,7 @@ class InvoicePdfService
             'verificationCode' => $invoice->verification_code,
             'verificationUrl' => $verificationUrl,
             'qrUrl' => $qrUrl,
+            'bankDetails' => $bankDetails,
         ]));
     }
 
