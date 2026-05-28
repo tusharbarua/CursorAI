@@ -1,23 +1,37 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { EntityFormDialog } from "@/components/shared/entity-form-dialog";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCanManageProducts } from "@/hooks/use-can-action";
+import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/api";
 import { formatBdt } from "@/lib/format";
-import type { ApiSuccessResponse } from "@/types/api";
-import type { Product } from "@/types/inventory";
+import {
+  buildProductFormFields,
+  formValuesToProductPayload,
+  productToFormValues,
+} from "@/lib/product-form";
+import type { ApiSuccessResponse, ChartOfAccount, PaginatedResponse } from "@/types/api";
+import type { Supplier } from "@/types/crm";
+import type { Product, ProductCategory } from "@/types/inventory";
 
 export default function ProductDetailPage() {
   const params = useParams();
   const id = params.id as string;
+  const queryClient = useQueryClient();
+  const [editOpen, setEditOpen] = useState(false);
+  const canManageProducts = useCanManageProducts();
 
   const { data: product, isLoading } = useQuery({
     queryKey: ["product", id],
@@ -28,6 +42,68 @@ export default function ProductDetailPage() {
       return res.data;
     },
   });
+
+  const { data: categories } = useQuery({
+    queryKey: ["product-categories"],
+    queryFn: async () => {
+      const { data: res } = await api.get<PaginatedResponse<ProductCategory>>(
+        "/inventory/product-categories",
+        { params: { per_page: 100 } }
+      );
+      return res.data;
+    },
+    enabled: editOpen,
+  });
+
+  const { data: suppliers } = useQuery({
+    queryKey: ["suppliers", "product-edit"],
+    queryFn: async () => {
+      const { data: res } = await api.get<PaginatedResponse<Supplier>>(
+        "/procurement/suppliers",
+        { params: { per_page: 100, is_active: true } }
+      );
+      return res.data;
+    },
+    enabled: editOpen,
+  });
+
+  const { data: inventoryAccounts } = useQuery({
+    queryKey: ["chart-of-accounts", "product-edit"],
+    queryFn: async () => {
+      const { data: res } = await api.get<ApiSuccessResponse<ChartOfAccount[]>>(
+        "/accounting/chart-of-accounts"
+      );
+      return res.data.filter((account) => account.is_active !== false);
+    },
+    enabled: editOpen,
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async (values: Record<string, unknown>) => {
+      const payload = formValuesToProductPayload(values);
+      await api.put(`/inventory/products/${id}`, payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["product", id] });
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      toast.success("Product updated");
+      setEditOpen(false);
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Failed to update product")),
+  });
+
+  const editFields = useMemo(
+    () =>
+      buildProductFormFields(
+        {
+          categories: categories ?? [],
+          suppliers: suppliers ?? [],
+          inventoryAccounts: inventoryAccounts ?? [],
+        },
+        { full: true }
+      ),
+    [categories, suppliers, inventoryAccounts]
+  );
 
   if (isLoading) {
     return (
@@ -53,7 +129,7 @@ export default function ProductDetailPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <Button variant="ghost" size="icon" asChild>
           <Link href="/inventory/products">
             <ArrowLeft className="h-4 w-4" />
@@ -62,10 +138,21 @@ export default function ProductDetailPage() {
         <PageHeader
           title={product.name}
           description={`${product.sku ?? "No SKU"} · ${product.category?.name ?? "Uncategorized"}`}
-          className="flex-1 border-0 pb-0"
+          className="min-w-0 flex-1 border-0 pb-0"
         >
           <StatusBadge status={product.is_active ? "active" : "inactive"} />
         </PageHeader>
+        {canManageProducts && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={() => setEditOpen(true)}
+          >
+            <Pencil className="mr-2 h-4 w-4" />
+            Edit product
+          </Button>
+        )}
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -124,7 +211,20 @@ export default function ProductDetailPage() {
             <p>Brand: {product.brand ?? "—"}</p>
             <p>Model: {product.model ?? "—"}</p>
             <p>Barcode: {product.barcode ?? "—"}</p>
+            <p>QR code: {product.qr_code ?? "—"}</p>
             <p>Tax category: {product.tax_category ?? "—"}</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              Links
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1 text-sm">
+            <p>Default supplier: {product.default_supplier?.name ?? "—"}</p>
+            <p>Inventory account ID: {product.inventory_account_id ?? "—"}</p>
           </CardContent>
         </Card>
 
@@ -163,6 +263,20 @@ export default function ProductDetailPage() {
           </Card>
         )}
       </div>
+
+      {canManageProducts && (
+        <EntityFormDialog
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          title="Edit product"
+          fields={editFields}
+          initialValues={productToFormValues(product)}
+          onSubmit={updateMutation.mutate}
+          isSubmitting={updateMutation.isPending}
+          submitLabel="Save changes"
+          dialogClassName="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+        />
+      )}
     </div>
   );
 }

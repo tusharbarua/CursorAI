@@ -9,7 +9,13 @@ class UpdateQuotationRequest extends BaseFormRequest
     public function rules(): array
     {
         return [
-            'customer_id' => ['sometimes', 'exists:customers,id'],
+            'customer_id' => ['nullable', 'exists:customers,id'],
+            'guest_name' => ['nullable', 'string', 'max:255'],
+            'guest_email' => ['nullable', 'email', 'max:255'],
+            'guest_phone' => ['nullable', 'string', 'max:30'],
+            'guest_address' => ['nullable', 'string'],
+            'is_guest_customer' => ['nullable', 'boolean'],
+            'save_to_crm' => ['nullable', 'boolean'],
             'lead_id' => ['nullable', 'exists:leads,id'],
             'project_id' => ['nullable', 'exists:projects,id'],
             'quotation_template_id' => ['nullable', 'exists:quotation_templates,id'],
@@ -19,10 +25,12 @@ class UpdateQuotationRequest extends BaseFormRequest
             'project_location' => ['nullable', 'string'],
             'quotation_date' => ['sometimes', 'date'],
             'valid_until' => ['nullable', 'date'],
+            'validity_days' => ['nullable', 'integer', 'min:1', 'max:365'],
             'discount_amount' => ['nullable', 'numeric', 'min:0'],
             'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'vat_type' => ['nullable', 'in:standard,reduced,zero,exempt'],
             'vat_inclusive' => ['nullable', 'boolean'],
+            'vat_enabled' => ['nullable', 'boolean'],
             'currency' => ['nullable', 'string', 'size:3'],
             'capacity_kw' => ['nullable', 'numeric', 'min:0'],
             'terms' => ['nullable', 'string'],

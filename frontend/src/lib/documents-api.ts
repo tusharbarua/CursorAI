@@ -108,10 +108,3 @@ export async function deleteProjectDocument(
 ): Promise<void> {
   await api.delete(`/projects/${projectId}/documents/${documentId}`);
 }
-
-export async function deleteProjectDocument(
-  projectId: number,
-  documentId: number
-): Promise<void> {
-  await api.delete(`/projects/${projectId}/documents/${documentId}`);
-}

@@ -112,4 +112,26 @@ class QuotationTemplateController extends ApiController
 
         return $this->success(new QuotationTemplateResource($template), 'Logo uploaded');
     }
+
+    public function uploadCover(Request $request, QuotationTemplate $quotationTemplate): JsonResponse
+    {
+        $request->validate([
+            'cover' => ['required', 'file', 'image', 'max:8192'],
+        ]);
+
+        $template = $this->templates->uploadCover($quotationTemplate, $request->file('cover'));
+
+        return $this->success(new QuotationTemplateResource($template), 'Cover image uploaded');
+    }
+
+    public function uploadWatermark(Request $request, QuotationTemplate $quotationTemplate): JsonResponse
+    {
+        $request->validate([
+            'watermark' => ['required', 'file', 'image', 'max:5120'],
+        ]);
+
+        $template = $this->templates->uploadWatermark($quotationTemplate, $request->file('watermark'));
+
+        return $this->success(new QuotationTemplateResource($template), 'Watermark uploaded');
+    }
 }

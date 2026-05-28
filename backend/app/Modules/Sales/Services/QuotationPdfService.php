@@ -4,17 +4,25 @@ namespace App\Modules\Sales\Services;
 
 use App\Modules\Sales\Models\Quotation;
 use App\Modules\Sales\Models\QuotationTemplate;
+use App\Support\EnvironmentalImpactCalculator;
+use App\Support\PdfRenderer;
+use App\Support\QuotationTermsRenderer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
 
 class QuotationPdfService
 {
+    public function __construct(
+        protected EnvironmentalImpactCalculator $environmentalImpact,
+        protected QuotationTermsRenderer $termsRenderer
+    ) {}
+
     public function generate(Quotation $quotation): \Barryvdh\DomPDF\PDF
     {
         $quotation->load([
             'customer', 'template', 'termsSet.clauses',
             'lines' => fn ($q) => $q->where('is_optional', false)->orderBy('sort_order'),
-            'itemGroups.lines',
+            'itemGroups.lines' => fn ($q) => $q->where('is_optional', false)->orderBy('sort_order'),
         ]);
 
         $template = $quotation->template ?? QuotationTemplate::query()
@@ -22,24 +30,73 @@ class QuotationPdfService
             ->where('is_default', true)
             ->first();
 
-        $verificationUrl = url("/verify/quotation/{$quotation->verification_code}");
-        $qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=' . urlencode($verificationUrl);
+        $customer = $quotation->customer;
+        $styling = $template?->styling ?? [];
+        $primaryColor = $styling['primary_color'] ?? '#059669';
+        $bankDetails = array_filter($template?->bank_details ?? [], fn ($v) => filled($v));
 
-        return Pdf::loadView('pdf.quotation', [
+        $verificationUrl = $quotation->verification_code
+            ? url("/verify/quotation/{$quotation->verification_code}")
+            : null;
+        $qrUrl = $verificationUrl
+            ? 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=' . urlencode($verificationUrl)
+            : null;
+
+        $environmentalImpact = $this->environmentalImpact->forQuotation($quotation);
+
+        $termsIntro = null;
+        $termsClauses = [];
+        $customTermsHtml = null;
+        $plainTerms = null;
+        $includeTermsInPdf = true;
+
+        if ($quotation->termsSet) {
+            $includeTermsInPdf = (bool) ($quotation->termsSet->include_in_pdf ?? true);
+
+            if ($includeTermsInPdf) {
+                $termsIntro = $this->termsRenderer->render($quotation->termsSet->intro, $quotation);
+                $termsClauses = $quotation->termsSet->clauses
+                    ->where('is_enabled', true)
+                    ->sortBy('sort_order')
+                    ->map(fn ($clause) => [
+                        'title' => $clause->title,
+                        'content' => $this->termsRenderer->render($clause->content, $quotation),
+                    ])
+                    ->values()
+                    ->all();
+            }
+        } elseif ($quotation->custom_terms_html) {
+            $customTermsHtml = $this->termsRenderer->renderHtml($quotation->custom_terms_html, $quotation);
+        } elseif ($quotation->terms) {
+            $plainTerms = $this->termsRenderer->render($quotation->terms, $quotation);
+        }
+
+        $warrantyNotes = $this->termsRenderer->render($template?->warranty_notes, $quotation);
+        $termsDisclaimer = $this->termsRenderer->render($template?->disclaimer, $quotation);
+
+        return PdfRenderer::configure(Pdf::loadView('pdf.quotation', [
             'quotation' => $quotation,
             'template' => $template,
-            'customer' => $quotation->customer,
+            'customerName' => $customer?->name ?? $quotation->guest_name ?? 'Valued Customer',
+            'contactPerson' => $quotation->contact_person ?? $customer?->contact_person,
+            'phone' => $customer?->phone ?? $quotation->guest_phone,
+            'email' => $customer?->email ?? $quotation->guest_email,
+            'address' => $quotation->guest_address ?? $customer?->billing_address ?? $customer?->site_address,
             'lines' => $quotation->lines,
             'groups' => $quotation->itemGroups,
-            'terms' => $quotation->termsSet,
-            'solarSummary' => $quotation->solar_summary ?? [],
-            'verificationCode' => $quotation->verification_code,
-            'verificationUrl' => $verificationUrl,
+            'vatEnabled' => (bool) $quotation->vat_enabled,
+            'bankDetails' => $bankDetails,
+            'primaryColor' => $primaryColor,
             'qrUrl' => $qrUrl,
-        ])
-            ->setPaper('a4')
-            ->setOption('isRemoteEnabled', true)
-            ->setOption('isHtml5ParserEnabled', true);
+            'environmentalImpact' => $environmentalImpact,
+            'termsIntro' => $termsIntro,
+            'termsClauses' => $termsClauses,
+            'customTermsHtml' => $customTermsHtml,
+            'plainTerms' => $plainTerms,
+            'warrantyNotes' => $warrantyNotes,
+            'termsDisclaimer' => $termsDisclaimer,
+            'includeTermsInPdf' => $includeTermsInPdf,
+        ]));
     }
 
     public function download(Quotation $quotation): Response

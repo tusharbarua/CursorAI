@@ -26,6 +26,16 @@ frontend/next-env.d.ts
 backend/storage/*.key
 backend/storage/logs/*
 !backend/storage/logs/.gitkeep
+backend/bootstrap/cache/*
+!backend/bootstrap/cache/.gitkeep
+backend/public/storage
+backend/storage/framework/views/*
+!backend/storage/framework/views/.gitkeep
+backend/storage/framework/cache/data/*
+!backend/storage/framework/cache/data/.gitkeep
+backend/storage/app/*.pdf
+backend/storage/app/public/quotation-templates/*
+!backend/storage/app/public/quotation-templates/default/
 
 # Misc
 **/*.pem

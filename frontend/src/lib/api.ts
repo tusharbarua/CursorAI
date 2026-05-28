@@ -1,8 +1,8 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { isRetryableError } from "@/lib/api-retry";
 
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+// Relative URL routes through nginx on the same host/port (local Docker and production).
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 
 export const api = axios.create({
   baseURL: API_URL,
@@ -34,8 +34,9 @@ api.interceptors.response.use(
       isRetryableError(error) &&
       (config._retryCount ?? 0) < 2
     ) {
-      config._retryCount = (config._retryCount ?? 0) + 1;
-      await new Promise((resolve) => setTimeout(resolve, 600 * config._retryCount));
+      const retryCount = (config._retryCount ?? 0) + 1;
+      config._retryCount = retryCount;
+      await new Promise((resolve) => setTimeout(resolve, 600 * retryCount));
       return api.request(config);
     }
 

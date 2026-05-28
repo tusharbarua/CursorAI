@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <title>{{ $payment->receipt_number }} - Payment Receipt</title>
     <style>
-        @page { margin: 80px 40px 60px 40px; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+        @include('pdf.partials.page-margins')
+
         body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #1e293b; line-height: 1.5; }
         .header { text-align: center; border-bottom: 3px solid #059669; padding-bottom: 12px; margin-bottom: 20px; }
         .company-name { font-size: 18px; font-weight: bold; color: #059669; }

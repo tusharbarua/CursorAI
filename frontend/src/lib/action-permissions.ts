@@ -64,6 +64,7 @@ export const ACTION_PERMISSIONS = {
     warehouseDelete: { permission: "inventory.warehouses.delete" },
     productCreate: { permission: "inventory.products.create" },
     productUpdate: { permission: "inventory.products.update" },
+    productManage: { permission: "inventory.products.manage" },
     productDelete: { permission: "inventory.products.delete" },
   },
   project: {

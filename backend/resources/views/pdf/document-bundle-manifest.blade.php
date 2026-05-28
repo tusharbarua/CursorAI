@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <title>Document Bundle Manifest</title>
     <style>
+        @include('pdf.partials.page-margins')
+
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1e293b; }
         h1 { font-size: 18px; color: #059669; margin-bottom: 4px; }
         h2 { font-size: 13px; margin: 16px 0 8px; color: #0f172a; }

@@ -51,6 +51,13 @@ class RolePermissionSeeder extends Seeder
             }
         }
 
+        Permission::firstOrCreate(
+            ['name' => 'inventory.products.manage', 'guard_name' => 'web'],
+            ['module' => 'inventory']
+        );
+
+        $all = Permission::all();
+
         $all = Permission::all();
 
         $rolePermissions = [

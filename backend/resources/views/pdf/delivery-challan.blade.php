@@ -4,11 +4,29 @@
     <meta charset="UTF-8">
     <title>{{ $challan->challan_number }} - Delivery Challan</title>
     <style>
-        @page { margin: 100px 40px 80px 40px; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+        @include('pdf.partials.page-margins-fixed-header')
+
         body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #1e293b; line-height: 1.45; }
-        .header { position: fixed; top: -85px; left: 0; right: 0; height: 75px; border-bottom: 3px solid #059669; padding-bottom: 8px; }
-        .footer { position: fixed; bottom: -60px; left: 0; right: 0; height: 50px; border-top: 1px solid #cbd5e1; padding-top: 8px; font-size: 8px; color: #64748b; }
+        .header {
+            position: fixed;
+            top: -1.35in;
+            left: 0;
+            right: 0;
+            height: 1.15in;
+            border-bottom: 3px solid #059669;
+            padding-bottom: 8px;
+        }
+        .footer {
+            position: fixed;
+            bottom: -1.35in;
+            left: 0;
+            right: 0;
+            height: 1.1in;
+            border-top: 1px solid #cbd5e1;
+            padding-top: 8px;
+            font-size: 8px;
+            color: #64748b;
+        }
         .company-name { font-size: 16px; font-weight: bold; color: #059669; }
         .doc-title { font-size: 13px; font-weight: bold; color: #0f172a; text-align: right; }
         .section { margin-bottom: 14px; }
@@ -16,7 +34,7 @@
         .info-grid td { padding: 4px 6px; vertical-align: top; }
         .label { color: #64748b; font-size: 8px; text-transform: uppercase; }
         .value { font-weight: bold; color: #0f172a; }
-        .items-table { width: 100%; border-collapse: collapse; }
+        .items-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         .items-table th { background: #059669; color: #fff; padding: 6px 5px; font-size: 8px; text-transform: uppercase; }
         .items-table td { padding: 5px; border-bottom: 1px solid #e2e8f0; }
         .text-center { text-align: center; }

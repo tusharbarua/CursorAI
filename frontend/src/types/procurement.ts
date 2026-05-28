@@ -153,6 +153,7 @@ export interface GoodsReceivedNote {
   purchase_order_id: number;
   purchase_order?: PurchaseOrder;
   supplier_id?: number | null;
+  supplier?: Supplier;
   warehouse_id: number;
   received_date: string;
   status: GrnStatus;

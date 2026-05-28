@@ -43,6 +43,7 @@ interface EntityFormDialogProps {
   onSubmit: (values: Record<string, unknown>) => void;
   isSubmitting?: boolean;
   submitLabel?: string;
+  dialogClassName?: string;
 }
 
 export function EntityFormDialog({
@@ -54,6 +55,7 @@ export function EntityFormDialog({
   onSubmit,
   isSubmitting,
   submitLabel = "Save",
+  dialogClassName,
 }: EntityFormDialogProps) {
   const [values, setValues] = useState<Record<string, unknown>>({});
 
@@ -90,7 +92,7 @@ export function EntityFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className={dialogClassName ?? "max-h-[90vh] overflow-y-auto sm:max-w-lg"}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>

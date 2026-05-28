@@ -4,7 +4,10 @@ namespace App\Modules\Sales\Controllers\Api\V1;
 
 use App\Http\Controllers\Api\V1\ApiController;
 use App\Http\Resources\InvoiceResource;
+use App\Http\Resources\ProductResource;
 use App\Http\Resources\QuotationResource;
+use App\Modules\Inventory\Models\ProductCategory;
+use App\Modules\Inventory\Services\ProductService;
 use App\Modules\Sales\Models\Quotation;
 use App\Modules\Sales\Requests\StoreQuotationRequest;
 use App\Modules\Sales\Requests\UpdateQuotationRequest;
@@ -13,14 +16,17 @@ use App\Modules\Sales\Services\QuotationPdfService;
 use App\Modules\Sales\Services\QuotationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use Throwable;
 
 class QuotationController extends ApiController
 {
     public function __construct(
         protected QuotationService $quotations,
         protected QuotationPdfService $pdf,
-        protected QuotationMailService $mail
+        protected QuotationMailService $mail,
+        protected ProductService $products
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -36,18 +42,76 @@ class QuotationController extends ApiController
         );
     }
 
+    public function productLookup(Request $request): JsonResponse
+    {
+        $paginator = $this->products->paginate(
+            $request->user()->organization_id,
+            array_merge(
+                $request->only(['search', 'category_id', 'sort']),
+                ['is_active' => true]
+            ),
+            min($request->integer('per_page', 50), 100)
+        );
+
+        return $this->paginated(
+            $paginator->through(fn ($p) => new ProductResource($p))
+        );
+    }
+
+    public function productCategories(Request $request): JsonResponse
+    {
+        $categories = ProductCategory::query()
+            ->where('organization_id', $request->user()->organization_id)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->paginate(min($request->integer('per_page', 100), 200));
+
+        return $this->paginated($categories);
+    }
+
     public function store(StoreQuotationRequest $request): JsonResponse
     {
+        $validated = $request->validated();
+
+        Log::info('Quotation create request', [
+            'organization_id' => $request->user()->organization_id,
+            'user_id' => $request->user()->id,
+            'customer_id' => $validated['customer_id'] ?? null,
+            'guest_name' => $validated['guest_name'] ?? null,
+            'line_count' => count($validated['lines'] ?? []),
+        ]);
+
         try {
             $quotation = $this->quotations->create(
                 $request->user()->organization_id,
                 $request->user()->id,
-                $request->validated()
+                $validated
             );
 
             return $this->created(new QuotationResource($quotation));
         } catch (InvalidArgumentException $e) {
+            Log::warning('Quotation create rejected', [
+                'organization_id' => $request->user()->organization_id,
+                'user_id' => $request->user()->id,
+                'message' => $e->getMessage(),
+                'payload' => $request->except(['lines']),
+            ]);
+
             return $this->error($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            Log::error('Quotation create failed', [
+                'organization_id' => $request->user()->organization_id,
+                'user_id' => $request->user()->id,
+                'message' => $e->getMessage(),
+                'payload' => $request->except(['lines']),
+                'exception' => $e::class,
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return $this->error(
+                'Could not create quotation: ' . $e->getMessage(),
+                500
+            );
         }
     }
 

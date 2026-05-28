@@ -4,21 +4,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   Download,
   Mail,
-  Plus,
   Send,
-  Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ApprovalTimeline } from "@/components/quotations/approval-timeline";
 import { PdfPreview } from "@/components/quotations/pdf-preview";
+import { QuotationLineBuilder } from "@/components/quotations/quotation-line-builder";
 import { QuotationStatusBadge } from "@/components/quotations/quotation-status-badge";
+import { VatControls } from "@/components/quotations/vat-controls";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -41,11 +39,13 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/api";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { useCanPerformAction } from "@/hooks/use-can-action";
 import { fetchQuotationPdfBlob, openPdfBlob } from "@/lib/quotation-api";
 import { formatBdt } from "@/lib/format";
+import { computeQuotationPreviewTotals } from "@/lib/quotation-totals";
 import type { ApiSuccessResponse } from "@/types/api";
 import type {
   Quotation,
@@ -90,9 +90,12 @@ export default function QuotationDetailPage() {
         project_location: quotation.project_location,
         quotation_date: quotation.quotation_date,
         valid_until: quotation.valid_until,
+        validity_days: quotation.validity_days ?? 20,
         discount_amount: quotation.discount_amount,
         vat_rate: quotation.vat_rate,
         vat_inclusive: quotation.vat_inclusive,
+        vat_enabled: quotation.vat_enabled ?? true,
+        vat_type: quotation.vat_type,
         capacity_kw: quotation.capacity_kw,
         quotation_template_id: quotation.quotation_template_id,
         quotation_terms_id: quotation.quotation_terms_id,
@@ -102,7 +105,7 @@ export default function QuotationDetailPage() {
       });
       setLines(quotation.lines ?? []);
       setSolar(quotation.solar_summary ?? {});
-      setEmailTo(quotation.customer?.email ?? "");
+      setEmailTo(quotation.customer?.email ?? quotation.guest_email ?? "");
     }
   }, [quotation]);
 
@@ -134,7 +137,7 @@ export default function QuotationDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["quotation", id] });
       toast.success("Quotation saved");
     },
-    onError: () => toast.error("Save failed"),
+    onError: (err) => toast.error(getApiErrorMessage(err, "Save failed")),
   });
 
   const submitMutation = useMutation({
@@ -202,40 +205,38 @@ export default function QuotationDetailPage() {
     openPdfBlob(blob, `${quotation?.quotation_number}.pdf`);
   };
 
-  const addLine = () =>
-    setLines([
-      ...lines,
-      { description: "", quantity: 1, unit: "pcs", unit_price: 0, vat_rate: form.vat_rate ?? 15 },
-    ]);
-
-  const moveLine = (index: number, dir: -1 | 1) => {
-    const next = [...lines];
-    const target = index + dir;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target], next[index]];
-    setLines(next);
-  };
-
-  const updateLine = (index: number, patch: Partial<QuotationLine>) => {
-    const next = [...lines];
-    next[index] = { ...next[index], ...patch };
-    setLines(next);
-  };
-
-  const removeLine = (index: number) => setLines(lines.filter((_, i) => i !== index));
-
   const editable =
     (quotation?.status === "draft" || quotation?.status === "rejected") && canUpdateQuotation;
+
+  const vatEnabled = form.vat_enabled !== false && form.vat_type !== "exempt";
+  const vatLabel = vatEnabled
+    ? `VAT (${form.vat_rate ?? quotation?.vat_rate ?? 15}%)`
+    : "VAT (none)";
+
+  const previewTotals = useMemo(
+    () =>
+      computeQuotationPreviewTotals(lines, {
+        vatEnabled,
+        vatInclusive: form.vat_inclusive === true,
+        defaultVatRate: Number(form.vat_rate ?? quotation?.vat_rate ?? 15),
+        discountAmount: Number(form.discount_amount ?? 0),
+      }),
+    [lines, vatEnabled, form.vat_inclusive, form.vat_rate, form.discount_amount, quotation?.vat_rate]
+  );
 
   if (isLoading || !quotation) {
     return <div className="p-6 text-muted-foreground">Loading quotation…</div>;
   }
 
+  const displaySubtotal = editable ? previewTotals.subtotal : quotation.subtotal;
+  const displayVat = editable ? previewTotals.vatAmount : quotation.vat_amount;
+  const displayTotal = editable ? previewTotals.totalAmount : quotation.total_amount;
+
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
       <PageHeader
         title={quotation.quotation_number}
-        description={quotation.title ?? "Solar EPC quotation"}
+        description={`${quotation.title ?? "Solar EPC quotation"} · ${quotation.display_customer_name ?? quotation.customer?.name ?? quotation.guest_name ?? "Guest customer"}`}
       >
         <div className="flex flex-wrap gap-2">
           <QuotationStatusBadge status={quotation.status} />
@@ -298,11 +299,11 @@ export default function QuotationDetailPage() {
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Subtotal</CardTitle></CardHeader>
-          <CardContent className="text-xl font-semibold">{formatBdt(quotation.subtotal)}</CardContent>
+          <CardContent className="text-xl font-semibold">{formatBdt(displaySubtotal)}</CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">VAT (15%)</CardTitle></CardHeader>
-          <CardContent className="text-xl font-semibold">{formatBdt(quotation.vat_amount)}</CardContent>
+          <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">{vatLabel}</CardTitle></CardHeader>
+          <CardContent className="text-xl font-semibold">{formatBdt(displayVat)}</CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Discount</CardTitle></CardHeader>
@@ -310,7 +311,7 @@ export default function QuotationDetailPage() {
         </Card>
         <Card className="border-emerald-500/30 bg-emerald-500/5">
           <CardHeader className="pb-2"><CardTitle className="text-sm text-emerald-700">Grand total</CardTitle></CardHeader>
-          <CardContent className="text-2xl font-bold text-emerald-700">{formatBdt(quotation.total_amount)}</CardContent>
+          <CardContent className="text-2xl font-bold text-emerald-700">{formatBdt(displayTotal)}</CardContent>
         </Card>
       </div>
 
@@ -341,12 +342,46 @@ export default function QuotationDetailPage() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label>Quotation date</Label>
-                    <Input type="date" value={form.quotation_date ?? ""} disabled={!editable} onChange={(e) => setForm({ ...form, quotation_date: e.target.value })} />
+                    <Input type="date" value={form.quotation_date ?? ""} disabled={!editable} onChange={(e) => {
+                      const date = e.target.value;
+                      const days = form.validity_days ?? 20;
+                      const until = new Date(date);
+                      until.setDate(until.getDate() + days);
+                      setForm({
+                        ...form,
+                        quotation_date: date,
+                        valid_until: until.toISOString().slice(0, 10),
+                      });
+                    }} />
                   </div>
                   <div className="space-y-2">
-                    <Label>Valid until</Label>
-                    <Input type="date" value={form.valid_until ?? ""} disabled={!editable} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} />
+                    <Label>Validity (days)</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={form.validity_days ?? 20}
+                      disabled={!editable}
+                      onChange={(e) => {
+                        const days = parseInt(e.target.value, 10) || 20;
+                        const base = form.quotation_date ?? quotation.quotation_date;
+                        const until = new Date(base);
+                        until.setDate(until.getDate() + days);
+                        setForm({
+                          ...form,
+                          validity_days: days,
+                          valid_until: until.toISOString().slice(0, 10),
+                        });
+                      }}
+                    />
                   </div>
+                </div>
+                <div className="space-y-2">
+                  <Label>Valid until (auto-calculated)</Label>
+                  <Input type="date" value={form.valid_until ?? ""} disabled className="bg-muted/50" />
+                  <p className="text-xs text-muted-foreground">
+                    Terms &amp; Conditions validity clause uses {form.validity_days ?? 20} days in the PDF.
+                  </p>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
@@ -372,10 +407,22 @@ export default function QuotationDetailPage() {
                     </Select>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <input type="checkbox" id="vat_inclusive" checked={form.vat_inclusive ?? false} disabled={!editable} onChange={(e) => setForm({ ...form, vat_inclusive: e.target.checked })} />
-                  <Label htmlFor="vat_inclusive">VAT inclusive pricing</Label>
+                <div className="rounded-md bg-muted/40 px-3 py-2 text-sm">
+                  <span className="text-muted-foreground">Customer: </span>
+                  <span className="font-medium">
+                    {quotation.display_customer_name ??
+                      quotation.customer?.name ??
+                      quotation.guest_name}
+                  </span>
+                  {quotation.is_guest_customer && (
+                    <span className="ml-2 text-xs text-amber-700">(Guest — not in CRM)</span>
+                  )}
                 </div>
+                <VatControls
+                  value={form}
+                  disabled={!editable}
+                  onChange={(patch) => setForm({ ...form, ...patch })}
+                />
               </CardContent>
             </Card>
 
@@ -407,43 +454,18 @@ export default function QuotationDetailPage() {
           </div>
 
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader>
               <CardTitle>Line items</CardTitle>
-              {editable && (
-                <Button size="sm" variant="outline" onClick={addLine}>
-                  <Plus className="mr-1 h-4 w-4" /> Add line
-                </Button>
-              )}
             </CardHeader>
-            <CardContent className="space-y-3">
-              {lines.map((line, index) => (
-                <div key={index} className="grid grid-cols-12 gap-2 rounded-lg border p-3">
-                  <div className="col-span-4">
-                    <Input placeholder="Description" value={line.description} disabled={!editable} onChange={(e) => updateLine(index, { description: e.target.value })} />
-                  </div>
-                  <div className="col-span-1">
-                    <Input type="number" placeholder="Qty" value={line.quantity} disabled={!editable} onChange={(e) => updateLine(index, { quantity: parseFloat(e.target.value) || 0 })} />
-                  </div>
-                  <div className="col-span-1">
-                    <Input placeholder="Unit" value={line.unit} disabled={!editable} onChange={(e) => updateLine(index, { unit: e.target.value })} />
-                  </div>
-                  <div className="col-span-2">
-                    <Input type="number" placeholder="Unit price" value={line.unit_price} disabled={!editable} onChange={(e) => updateLine(index, { unit_price: parseFloat(e.target.value) || 0 })} />
-                  </div>
-                  <div className="col-span-2">
-                    <Input type="number" placeholder="Discount" value={line.discount_amount ?? 0} disabled={!editable} onChange={(e) => updateLine(index, { discount_amount: parseFloat(e.target.value) || 0 })} />
-                  </div>
-                  <div className="col-span-2 flex items-center gap-1">
-                    {editable && (
-                      <>
-                        <Button size="icon" variant="ghost" onClick={() => moveLine(index, -1)}><ArrowUp className="h-4 w-4" /></Button>
-                        <Button size="icon" variant="ghost" onClick={() => moveLine(index, 1)}><ArrowDown className="h-4 w-4" /></Button>
-                        <Button size="icon" variant="ghost" onClick={() => removeLine(index)}><Trash2 className="h-4 w-4 text-red-500" /></Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
+            <CardContent>
+              <QuotationLineBuilder
+                lines={lines}
+                onChange={setLines}
+                editable={!!editable}
+                defaultVatRate={form.vat_rate ?? 15}
+                vatEnabled={vatEnabled}
+                vatInclusive={form.vat_inclusive ?? false}
+              />
             </CardContent>
           </Card>
 
@@ -517,6 +539,8 @@ export default function QuotationDetailPage() {
 
       <p className="text-xs text-muted-foreground">
         Verification code: <span className="font-mono">{quotation.verification_code}</span>
+        {" · "}
+        <Link href="/settings/banking" className="text-emerald-600 hover:underline">Banking details</Link>
         {" · "}
         <Link href="/settings/quotation-template" className="text-emerald-600 hover:underline">Edit PDF template</Link>
         {" · "}

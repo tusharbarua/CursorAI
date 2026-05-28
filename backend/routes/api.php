@@ -115,6 +115,8 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('leads', LeadController::class);
             Route::post('leads/{lead}/convert', [LeadController::class, 'convert'])->name('leads.convert');
 
+            Route::get('quotations/products/lookup', [QuotationController::class, 'productLookup'])->name('quotations.products.lookup');
+            Route::get('quotations/products/categories', [QuotationController::class, 'productCategories'])->name('quotations.products.categories');
             Route::get('quotations/{quotation}/pdf', [QuotationController::class, 'pdf'])->name('quotations.pdf');
             Route::get('quotations/{quotation}/preview', [QuotationController::class, 'preview'])->name('quotations.preview');
             Route::post('quotations/{quotation}/email', [QuotationController::class, 'email'])->name('quotations.email');
@@ -128,6 +130,8 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('quotations', QuotationController::class);
 
             Route::post('quotation-templates/{quotation_template}/logo', [QuotationTemplateController::class, 'uploadLogo'])->name('quotation-templates.logo');
+            Route::post('quotation-templates/{quotation_template}/cover', [QuotationTemplateController::class, 'uploadCover'])->name('quotation-templates.cover');
+            Route::post('quotation-templates/{quotation_template}/watermark', [QuotationTemplateController::class, 'uploadWatermark'])->name('quotation-templates.watermark');
             Route::apiResource('quotation-templates', QuotationTemplateController::class);
 
             Route::put('quotation-terms/{quotation_term}/clauses', [QuotationTermsController::class, 'syncClauses'])->name('quotation-terms.clauses.sync');

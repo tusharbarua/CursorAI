@@ -13,7 +13,7 @@ class QuotationTerm extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'organization_id', 'name', 'category', 'is_default', 'intro', 'is_active',
+        'organization_id', 'name', 'category', 'is_default', 'intro', 'is_active', 'include_in_pdf',
     ];
 
     protected function casts(): array
@@ -21,6 +21,7 @@ class QuotationTerm extends Model
         return [
             'is_default' => 'boolean',
             'is_active' => 'boolean',
+            'include_in_pdf' => 'boolean',
         ];
     }
 

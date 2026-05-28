@@ -18,6 +18,7 @@ class QuotationTermsSeeder extends Seeder
             'category' => 'solar_epc',
             'is_default' => true,
             'is_active' => true,
+            'include_in_pdf' => true,
             'intro' => 'The following terms and conditions apply to this solar EPC quotation. By accepting this proposal, the client agrees to the terms outlined below.',
         ]);
 
@@ -68,7 +69,7 @@ class QuotationTermsSeeder extends Seeder
             ],
             [
                 'title' => 'Validity of Quotation',
-                'content' => 'This quotation is valid for 30 days from the date of issue unless otherwise stated. Alektra Renewable reserves the right to revise pricing if there are significant changes in equipment costs, exchange rates, or government tax policies after quotation date.',
+                'content' => 'This quotation is valid for {{VALIDITY_DAYS}} days from the date of issue unless otherwise stated. Alektra Renewable reserves the right to revise pricing if there are significant changes in equipment costs, exchange rates, or government tax policies after quotation date.',
             ],
         ];
 

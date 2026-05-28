@@ -59,6 +59,7 @@ export interface Product {
   current_rating?: number | null;
   warranty_months?: number | null;
   barcode?: string | null;
+  qr_code?: string | null;
   tax_category?: string | null;
   default_supplier_id?: number | null;
   default_supplier?: Supplier | null;

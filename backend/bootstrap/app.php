@@ -25,10 +25,6 @@ return Application::configure(basePath: dirname(__DIR__))
             'rbac' => EnforceRoutePermission::class,
             'financial.routes' => EnforceFinancialRoutes::class,
         ]);
-
-        $middleware->api(prepend: [
-            \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
-        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (Throwable $e, Request $request) {

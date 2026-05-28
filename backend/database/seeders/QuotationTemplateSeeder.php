@@ -22,6 +22,7 @@ class QuotationTemplateSeeder extends Seeder
             'phone_numbers' => ['+880 1712-345678', '+880 9612-345678'],
             'email' => 'info@alektra.com.bd',
             'website' => 'www.alektra.com.bd',
+            'logo_path' => 'quotation-templates/default/alektra-logo.png',
             'social_links' => [
                 'facebook' => 'https://facebook.com/alektrarenewable',
                 'linkedin' => 'https://linkedin.com/company/alektra-renewable',
@@ -44,6 +45,7 @@ class QuotationTemplateSeeder extends Seeder
                 'primary_color' => '#059669',
                 'secondary_color' => '#1e293b',
                 'accent_color' => '#ecfdf5',
+                'cover_image_path' => 'quotation-templates/default/proposal-cover.png',
             ],
         ]);
     }

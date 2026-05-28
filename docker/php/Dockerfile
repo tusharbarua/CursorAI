@@ -32,7 +32,11 @@ RUN composer install --no-dev --optimize-autoloader --no-interaction --no-script
 
 COPY . .
 
-RUN chown -R www-data:www-data storage bootstrap/cache \
+RUN mkdir -p storage/framework/{sessions,views,cache/data,testing} \
+        storage/logs \
+        storage/app/{public,private,documents,images,uploads-temp,backups/db,backups/documents} \
+        bootstrap/cache \
+    && chown -R www-data:www-data storage bootstrap/cache \
     && chmod -R 775 storage bootstrap/cache
 
 USER www-data

@@ -14,6 +14,12 @@ class QuotationTemplateResource extends BaseApiResource
             'is_default' => $this->is_default,
             'logo_path' => $this->logo_path,
             'logo_url' => $this->logo_path ? asset('storage/' . $this->logo_path) : null,
+            'cover_image_url' => ! empty($this->styling['cover_image_path'])
+                ? asset('storage/' . $this->styling['cover_image_path'])
+                : null,
+            'watermark_url' => ! empty($this->styling['watermark_path'])
+                ? asset('storage/' . $this->styling['watermark_path'])
+                : ($this->logo_path ? asset('storage/' . $this->logo_path) : null),
             'header_title' => $this->header_title,
             'header_text' => $this->header_text,
             'office_address' => $this->office_address,

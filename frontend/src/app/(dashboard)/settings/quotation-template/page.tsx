@@ -1,6 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { ImageIcon } from "lucide-react";
 import { toast } from "sonner";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
@@ -10,11 +12,38 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { useCanPerformAction } from "@/hooks/use-can-action";
 import type { ApiSuccessResponse } from "@/types/api";
 import type { QuotationTemplate } from "@/types/quotations";
 import { useEffect, useState } from "react";
+
+const BANK_FIELDS: { key: string; label: string }[] = [
+  { key: "bank_name", label: "Bank name" },
+  { key: "branch", label: "Branch" },
+  { key: "account_name", label: "Account name" },
+  { key: "account_number", label: "Account number" },
+  { key: "routing_number", label: "Routing number" },
+  { key: "swift_code", label: "SWIFT code" },
+  { key: "mobile_banking", label: "Mobile banking" },
+];
+
+function ImagePreview({ url, label }: { url?: string | null; label: string }) {
+  if (!url) {
+    return (
+      <div className="flex h-28 items-center justify-center rounded-lg border border-dashed bg-muted/30 text-xs text-muted-foreground">
+        <ImageIcon className="mr-2 h-4 w-4" /> No {label} uploaded
+      </div>
+    );
+  }
+  return (
+    <div className="overflow-hidden rounded-lg border bg-white p-2">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt={label} className="mx-auto max-h-28 object-contain" />
+    </div>
+  );
+}
 
 export default function QuotationTemplateSettingsPage() {
   const queryClient = useQueryClient();
@@ -25,7 +54,9 @@ export default function QuotationTemplateSettingsPage() {
   const { data: templates, isLoading } = useQuery({
     queryKey: ["quotation-templates"],
     queryFn: async () => {
-      const { data } = await api.get<ApiSuccessResponse<QuotationTemplate[]>>("/sales/quotation-templates");
+      const { data } = await api.get<ApiSuccessResponse<QuotationTemplate[]>>("/sales/quotation-templates", {
+        params: { per_page: 10, is_active: true },
+      });
       return data.data;
     },
   });
@@ -43,53 +74,114 @@ export default function QuotationTemplateSettingsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["quotation-templates"] });
-      toast.success("Template saved");
+      toast.success("Quotation template saved");
     },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to save template")),
   });
 
-  const uploadLogo = async (file: File) => {
+  const uploadFile = async (endpoint: "logo" | "cover" | "watermark", file: File, field: string) => {
     if (!defaultTemplate || !canUploadLogo) return;
     const fd = new FormData();
-    fd.append("logo", file);
-    await api.post(`/sales/quotation-templates/${defaultTemplate.id}/logo`, fd, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
-    queryClient.invalidateQueries({ queryKey: ["quotation-templates"] });
-    toast.success("Logo uploaded");
+    fd.append(field, file);
+    try {
+      await api.post(`/sales/quotation-templates/${defaultTemplate.id}/${endpoint}`, fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      queryClient.invalidateQueries({ queryKey: ["quotation-templates"] });
+      toast.success(`${field} uploaded`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, `Failed to upload ${field}`));
+    }
   };
 
-  if (isLoading) return <div className="p-6">Loading…</div>;
+  const styling = form.styling ?? {};
+
+  if (isLoading) return <div className="p-6">Loading quotation template…</div>;
+
+  if (!defaultTemplate) {
+    return (
+      <div className="p-6">
+        <p className="text-muted-foreground">No quotation template found. Run database seeders first.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
       <PageHeader
-        title="Quotation PDF template"
-        description="Header, footer, banking, and branding for all quotation PDFs"
+        title="Quotation template"
+        description="Branding, cover image, watermark, proposal text, and banking for PDF proposals"
       />
 
-      {!canEditTemplate && !canUploadLogo && (
-        <p className="text-sm text-muted-foreground">
-          You have read-only access to quotation template settings.
-        </p>
-      )}
-
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 xl:grid-cols-3">
         <Card>
-          <CardHeader><CardTitle>Header</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
+          <CardHeader><CardTitle>Branding &amp; images</CardTitle></CardHeader>
+          <CardContent className="space-y-5">
             <div className="space-y-2">
-              <Label>Logo</Label>
+              <Label>Company logo</Label>
+              <ImagePreview url={(form as QuotationTemplate & { logo_url?: string }).logo_url} label="logo" />
               <PermissionGate action={ACTION_PERMISSIONS.settings.quotationLogo}>
-                <Input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])} />
+                <Input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && uploadFile("logo", e.target.files[0], "logo")} />
               </PermissionGate>
             </div>
             <div className="space-y-2">
-              <Label>Document title</Label>
+              <Label>Watermark logo</Label>
+              <ImagePreview url={(form as QuotationTemplate & { watermark_url?: string }).watermark_url} label="watermark" />
+              <PermissionGate action={ACTION_PERMISSIONS.settings.quotationLogo}>
+                <Input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && uploadFile("watermark", e.target.files[0], "watermark")} />
+              </PermissionGate>
+              <p className="text-xs text-muted-foreground">Faint background watermark on all PDF pages. Defaults to company logo.</p>
+            </div>
+            <div className="space-y-2">
+              <Label>Proposal cover image</Label>
+              <ImagePreview url={(form as QuotationTemplate & { cover_image_url?: string }).cover_image_url} label="cover" />
+              <PermissionGate action={ACTION_PERMISSIONS.settings.quotationLogo}>
+                <Input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && uploadFile("cover", e.target.files[0], "cover")} />
+              </PermissionGate>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Proposal content</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>Proposal title</Label>
               <Input value={form.header_title ?? ""} disabled={!canEditTemplate} onChange={(e) => setForm({ ...form, header_title: e.target.value })} />
             </div>
             <div className="space-y-2">
               <Label>Header tagline</Label>
               <Input value={form.header_text ?? ""} disabled={!canEditTemplate} onChange={(e) => setForm({ ...form, header_text: e.target.value })} />
+            </div>
+            <div className="space-y-2">
+              <Label>Welcome message (cover page)</Label>
+              <Textarea
+                rows={6}
+                disabled={!canEditTemplate}
+                value={styling.welcome_message ?? ""}
+                placeholder="Optional custom welcome letter body. Leave blank to use the standard Alektra proposal letter."
+                onChange={(e) => setForm({ ...form, styling: { ...styling, welcome_message: e.target.value } })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Default validity (days)</Label>
+              <Input
+                type="number"
+                min={1}
+                max={365}
+                disabled={!canEditTemplate}
+                value={styling.default_validity_days ?? 20}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    styling: { ...styling, default_validity_days: parseInt(e.target.value, 10) || 20 },
+                  })
+                }
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Footer thank-you text</Label>
+              <Textarea rows={2} value={form.footer_thank_you ?? ""} disabled={!canEditTemplate} onChange={(e) => setForm({ ...form, footer_thank_you: e.target.value })} />
             </div>
             <div className="space-y-2">
               <Label>Office address</Label>
@@ -109,31 +201,26 @@ export default function QuotationTemplateSettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Footer</CardTitle></CardHeader>
+          <CardHeader><CardTitle>Banking &amp; legal</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label>Thank you message</Label>
-              <Textarea rows={2} value={form.footer_thank_you ?? ""} disabled={!canEditTemplate} onChange={(e) => setForm({ ...form, footer_thank_you: e.target.value })} />
-            </div>
+            {BANK_FIELDS.map(({ key, label }) => (
+              <div key={key} className="space-y-2">
+                <Label>{label}</Label>
+                <Input
+                  value={(form.bank_details as Record<string, string>)?.[key] ?? ""}
+                  disabled={!canEditTemplate}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      bank_details: { ...(form.bank_details as object), [key]: e.target.value },
+                    })
+                  }
+                />
+              </div>
+            ))}
             <div className="space-y-2">
               <Label>Payment instructions</Label>
               <Textarea rows={3} value={form.payment_instructions ?? ""} disabled={!canEditTemplate} onChange={(e) => setForm({ ...form, payment_instructions: e.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label>Bank name</Label>
-              <Input value={(form.bank_details as Record<string, string>)?.bank_name ?? ""} disabled={!canEditTemplate} onChange={(e) => setForm({ ...form, bank_details: { ...(form.bank_details as object), bank_name: e.target.value } })} />
-            </div>
-            <div className="space-y-2">
-              <Label>Account number</Label>
-              <Input value={(form.bank_details as Record<string, string>)?.account_number ?? ""} disabled={!canEditTemplate} onChange={(e) => setForm({ ...form, bank_details: { ...(form.bank_details as object), account_number: e.target.value } })} />
-            </div>
-            <div className="space-y-2">
-              <Label>Signature block</Label>
-              <Textarea rows={2} value={form.signature_block ?? ""} disabled={!canEditTemplate} onChange={(e) => setForm({ ...form, signature_block: e.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label>Warranty notes</Label>
-              <Textarea rows={2} value={form.warranty_notes ?? ""} disabled={!canEditTemplate} onChange={(e) => setForm({ ...form, warranty_notes: e.target.value })} />
             </div>
             <div className="space-y-2">
               <Label>Disclaimer</Label>
@@ -143,11 +230,19 @@ export default function QuotationTemplateSettingsPage() {
         </Card>
       </div>
 
-      <PermissionGate action={ACTION_PERMISSIONS.settings.quotationTemplate}>
-        <Button className="w-fit bg-emerald-600" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
-          Save template
-        </Button>
-      </PermissionGate>
+      <div className="flex flex-wrap items-center gap-3">
+        <PermissionGate action={ACTION_PERMISSIONS.settings.quotationTemplate}>
+          <Button className="bg-emerald-600" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
+            Save template settings
+          </Button>
+        </PermissionGate>
+        <Link href="/settings/banking" className="text-sm text-emerald-600 hover:underline">
+          Extended banking settings
+        </Link>
+        <Link href="/settings" className="text-sm text-muted-foreground hover:underline">
+          Back to settings
+        </Link>
+      </div>
     </div>
   );
 }

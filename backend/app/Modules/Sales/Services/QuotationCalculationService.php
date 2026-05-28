@@ -44,7 +44,8 @@ class QuotationCalculationService
         array $lines,
         float $quotationDiscount = 0,
         bool $vatInclusive = false,
-        ?float $defaultVatRate = null
+        ?float $defaultVatRate = null,
+        bool $vatEnabled = true
     ): array {
         $subtotal = 0;
         $vatTotal = 0;
@@ -59,7 +60,9 @@ class QuotationCalculationService
             $quantity = (float) ($line['quantity'] ?? 1);
             $unitPrice = (float) ($line['unit_price'] ?? 0);
             $discount = (float) ($line['discount_amount'] ?? 0);
-            $vatRate = (float) ($line['vat_rate'] ?? $defaultVatRate ?? 15);
+            $vatRate = $vatEnabled
+                ? (float) ($line['vat_rate'] ?? $defaultVatRate ?? 15)
+                : 0.0;
             $lineVatInclusive = (bool) ($line['vat_inclusive'] ?? $vatInclusive);
 
             $amounts = $this->calculateLine($quantity, $unitPrice, $discount, $vatRate, $lineVatInclusive);

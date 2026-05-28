@@ -4,11 +4,29 @@
     <meta charset="UTF-8">
     <title>{{ $invoice->invoice_number }} - Tax Invoice</title>
     <style>
-        @page { margin: 120px 40px 100px 40px; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+        @include('pdf.partials.page-margins-fixed-header')
+
         body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #1e293b; line-height: 1.45; }
-        .header { position: fixed; top: -100px; left: 0; right: 0; height: 90px; border-bottom: 3px solid #059669; padding-bottom: 8px; }
-        .footer { position: fixed; bottom: -80px; left: 0; right: 0; height: 70px; border-top: 1px solid #cbd5e1; padding-top: 8px; font-size: 8px; color: #64748b; }
+        .header {
+            position: fixed;
+            top: -1.35in;
+            left: 0;
+            right: 0;
+            height: 1.15in;
+            border-bottom: 3px solid #059669;
+            padding-bottom: 8px;
+        }
+        .footer {
+            position: fixed;
+            bottom: -1.35in;
+            left: 0;
+            right: 0;
+            height: 1.1in;
+            border-top: 1px solid #cbd5e1;
+            padding-top: 8px;
+            font-size: 8px;
+            color: #64748b;
+        }
         .brand-row td { vertical-align: middle; }
         .logo { max-height: 50px; max-width: 140px; }
         .company-name { font-size: 16px; font-weight: bold; color: #059669; }
@@ -21,13 +39,13 @@
         .info-grid td { padding: 4px 6px; vertical-align: top; }
         .label { color: #64748b; font-size: 8px; text-transform: uppercase; }
         .value { font-weight: bold; color: #0f172a; }
-        .items-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+        .items-table { width: 100%; border-collapse: collapse; margin-top: 6px; table-layout: fixed; }
         .items-table th { background: #059669; color: #fff; padding: 6px 5px; font-size: 8px; text-transform: uppercase; text-align: left; }
         .items-table td { padding: 5px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
         .items-table tr:nth-child(even) td { background: #f8fafc; }
         .text-right { text-align: right; }
         .text-center { text-align: center; }
-        .totals-box { width: 280px; margin-left: auto; margin-top: 10px; border: 1px solid #cbd5e1; }
+        .totals-box { width: 55%; max-width: 280px; margin-left: auto; margin-top: 10px; border: 1px solid #cbd5e1; table-layout: fixed; }
         .totals-box td { padding: 5px 8px; }
         .totals-box .grand { background: #059669; color: #fff; font-weight: bold; font-size: 11px; }
         .vat-summary { background: #f0fdf4; border: 1px solid #bbf7d0; padding: 10px; }

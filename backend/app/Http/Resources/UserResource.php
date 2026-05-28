@@ -17,7 +17,7 @@ class UserResource extends BaseApiResource
             'phone' => $this->phone,
             'is_active' => $this->is_active,
             'has_financial_access' => $this->has_financial_access,
-            'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('name')),
+            'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('name')->values()->all()),
             'permissions' => $this->whenLoaded('permissions', fn () => $this->getAllPermissions()->pluck('name')),
             'organization' => $this->whenLoaded('organization'),
             'last_login_at' => $this->last_login_at?->toIso8601String(),

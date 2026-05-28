@@ -2,288 +2,404 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>{{ $quotation->quotation_number }} - Quotation</title>
+    <title>{{ $quotation->quotation_number }} — Quotation</title>
     <style>
-        @page { margin: 120px 40px 100px 40px; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #1e293b; line-height: 1.45; }
-        .header { position: fixed; top: -100px; left: 0; right: 0; height: 90px; border-bottom: 3px solid #059669; padding-bottom: 8px; }
-        .footer { position: fixed; bottom: -80px; left: 0; right: 0; height: 70px; border-top: 1px solid #cbd5e1; padding-top: 8px; font-size: 8px; color: #64748b; }
-        .brand-row { width: 100%; }
-        .brand-row td { vertical-align: middle; }
-        .logo { max-height: 50px; max-width: 140px; }
-        .company-name { font-size: 16px; font-weight: bold; color: #059669; }
+        @include('pdf.partials.page-margins')
+
+        body {
+            font-family: DejaVu Sans, sans-serif;
+            font-size: 10px;
+            color: #1e293b;
+            line-height: 1.45;
+        }
+
+        .brand-row td { vertical-align: top; }
+        .brand-header { width: 100%; margin-bottom: 16px; }
+        .brand-header:after { content: ""; display: table; clear: both; }
+        .brand-left { float: left; width: 55%; }
+        .brand-right { float: right; width: 42%; text-align: right; }
+        .logo { max-height: 48px; max-width: 130px; }
+        .company-name { font-size: 15px; font-weight: bold; color: {{ $primaryColor }}; }
         .doc-title { font-size: 13px; font-weight: bold; color: #0f172a; text-align: right; }
-        .doc-meta { font-size: 9px; color: #64748b; text-align: right; }
-        .section { margin-bottom: 14px; }
-        .section-title { font-size: 11px; font-weight: bold; color: #059669; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #d1fae5; padding-bottom: 4px; margin-bottom: 8px; }
+        .doc-meta { font-size: 9px; color: #64748b; text-align: right; margin-top: 4px; line-height: 1.5; }
+
+        .section { margin-bottom: 12px; page-break-inside: auto; }
+        .section--compact { margin-bottom: 8px; }
+        .section-title {
+            font-size: 11px;
+            font-weight: bold;
+            color: {{ $primaryColor }};
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #d1fae5;
+            padding-bottom: 4px;
+            margin-bottom: 8px;
+            page-break-after: avoid;
+        }
+
         .info-grid { width: 100%; border-collapse: collapse; }
         .info-grid td { padding: 4px 6px; vertical-align: top; }
         .label { color: #64748b; font-size: 8px; text-transform: uppercase; }
-        .value { font-weight: bold; color: #0f172a; }
-        .items-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-        .items-table th { background: #059669; color: #fff; padding: 6px 5px; font-size: 8px; text-transform: uppercase; text-align: left; }
-        .items-table td { padding: 5px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
-        .items-table tr:nth-child(even) td { background: #f8fafc; }
+        .value { font-weight: bold; color: #0f172a; font-size: 10px; }
+        .info-block { margin-bottom: 6px; }
+
+        .items-table { width: 100%; border-collapse: collapse; margin-top: 4px; table-layout: fixed; page-break-inside: auto; }
+        .items-table thead { display: table-header-group; }
+        .items-table thead tr { page-break-inside: avoid; page-break-after: avoid; }
+        .items-table th {
+            background: {{ $primaryColor }};
+            color: #fff;
+            padding: 6px 5px;
+            font-size: 8px;
+            text-transform: uppercase;
+            text-align: left;
+        }
+        .items-table td {
+            padding: 5px;
+            border-bottom: 1px solid #e2e8f0;
+            vertical-align: top;
+            font-size: 9px;
+        }
+        .items-table tbody tr:nth-child(even) td { background: #f8fafc; }
+        .items-table tbody tr { page-break-inside: auto; }
+        .items-table tbody td { orphans: 2; widows: 2; }
         .text-right { text-align: right; }
         .text-center { text-align: center; }
-        .group-header td { background: #ecfdf5 !important; font-weight: bold; color: #047857; padding: 6px 5px; }
-        .totals-box { width: 260px; margin-left: auto; margin-top: 10px; border: 1px solid #cbd5e1; }
-        .totals-box td { padding: 5px 8px; }
-        .totals-box .grand { background: #059669; color: #fff; font-weight: bold; font-size: 11px; }
-        .solar-summary { background: #f0fdf4; border: 1px solid #bbf7d0; padding: 10px; border-radius: 4px; }
-        .solar-summary table { width: 100%; }
-        .solar-summary td { padding: 3px 6px; }
-        .terms ol { padding-left: 16px; }
-        .terms li { margin-bottom: 6px; }
-        .terms h4 { font-size: 9px; color: #047857; margin-bottom: 2px; }
-        .bank-box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 8px; margin-top: 8px; }
-        .signature-area { margin-top: 24px; }
-        .signature-area table { width: 100%; }
-        .sig-line { border-top: 1px solid #94a3b8; margin-top: 40px; padding-top: 4px; font-size: 9px; }
+        .line-spec { font-size: 8px; color: #64748b; line-height: 1.45; margin-top: 3px; }
+        .line-spec-item { white-space: nowrap; }
+        .line-spec-item--long { white-space: normal; }
+        .line-spec-label { font-weight: bold; color: #475569; }
+        .line-spec-sep { white-space: normal; }
+
+        .totals-box { width: 55%; max-width: 280px; margin-left: auto; margin-top: 10px; border: 1px solid #cbd5e1; border-collapse: collapse; table-layout: fixed; page-break-inside: avoid; }
+        .scope-block { page-break-inside: auto; }
+        .totals-box td { padding: 5px 8px; font-size: 9px; }
+        .totals-box .grand { background: {{ $primaryColor }}; color: #fff; font-weight: bold; font-size: 11px; }
+
+        .content-block { font-size: 9px; line-height: 1.5; color: #334155; }
+        .content-block p { margin-bottom: 6px; }
+        .bank-grid { width: 100%; border-collapse: collapse; margin-top: 6px; }
+        .bank-grid td { padding: 3px 6px; font-size: 9px; vertical-align: top; }
+        .bank-grid .label { width: 28%; }
+
+        .signature-row td { vertical-align: bottom; padding-top: 16px; }
         .qr-box { text-align: center; }
         .qr-box img { width: 80px; height: 80px; }
-        .verify-code { font-family: monospace; font-size: 8px; color: #059669; font-weight: bold; }
-        .page-num:after { content: counter(page); }
-        .badge { display: inline-block; background: #ecfdf5; color: #047857; padding: 2px 6px; border-radius: 3px; font-size: 8px; font-weight: bold; }
-        .optional { color: #94a3b8; font-style: italic; }
+        .verify-code { font-family: monospace; font-size: 8px; color: {{ $primaryColor }}; font-weight: bold; margin-top: 4px; }
+
+        .environmental-section {
+            margin-top: 12px;
+            margin-bottom: 12px;
+            padding: 13px 12px 12px;
+            background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%);
+            border: 1px solid #bbf7d0;
+            border-radius: 7px;
+            page-break-inside: auto;
+        }
+        .environmental-header { text-align: center; margin-bottom: 12px; }
+        .environmental-title {
+            font-size: 12px;
+            font-weight: bold;
+            color: #065f46;
+            letter-spacing: 0.3px;
+            margin-bottom: 4px;
+        }
+        .environmental-subtitle {
+            font-size: 10px;
+            color: #047857;
+            margin-bottom: 7px;
+        }
+        .environmental-system-badge {
+            display: inline-block;
+            font-size: 8px;
+            color: #334155;
+            background: #ecfdf5;
+            border: 1px solid #a7f3d0;
+            border-radius: 999px;
+            padding: 4px 10px;
+        }
+        .impact-grid { border-collapse: separate; border-spacing: 7px; }
+        .impact-cell { vertical-align: top; padding: 0; }
+        .impact-card {
+            background: #ffffff;
+            border: 1px solid #d1fae5;
+            border-radius: 7px;
+            padding: 11px 10px 10px;
+            text-align: center;
+            min-height: 113px;
+            box-shadow: 0 1px 0 #ecfdf5;
+        }
+        .impact-card--energy { border-top: 3px solid #22c55e; }
+        .impact-card--co2 { border-top: 3px solid #16a34a; }
+        .impact-card--trees { border-top: 3px solid #15803d; }
+        .impact-card--flights { border-top: 3px solid #059669; }
+        .impact-icon-table {
+            width: 32px;
+            height: 32px;
+            margin: 0 auto 7px;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        .impact-icon {
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            text-align: center;
+            vertical-align: middle;
+            border-radius: 16px;
+            color: #ffffff;
+            font-weight: bold;
+            line-height: 1;
+        }
+        .impact-icon-glyph {
+            display: inline-block;
+            line-height: 1;
+            vertical-align: middle;
+        }
+        .impact-icon--energy { background: #22c55e; }
+        .impact-icon--energy .impact-icon-glyph { font-size: 17px; padding-top: 1px; }
+        .impact-icon--co2 { background: #16a34a; }
+        .impact-icon--co2 .impact-icon-glyph { font-size: 10px; letter-spacing: -0.2px; padding-top: 0; }
+        .impact-icon--trees { background: #15803d; }
+        .impact-icon--trees .impact-icon-glyph { font-size: 16px; line-height: 1; padding-top: 1px; }
+        .impact-icon--flights { background: #059669; }
+        .impact-icon--flights .impact-icon-glyph { font-size: 14px; padding-top: 1px; }
+        .impact-value {
+            font-size: 17px;
+            font-weight: bold;
+            color: #064e3b;
+            line-height: 1.1;
+            margin-bottom: 2px;
+        }
+        .impact-unit {
+            font-size: 8px;
+            font-weight: bold;
+            color: #059669;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            margin-bottom: 4px;
+        }
+        .impact-secondary {
+            font-size: 8px;
+            color: #047857;
+            margin-bottom: 4px;
+        }
+        .impact-label {
+            font-size: 8px;
+            color: #475569;
+            line-height: 1.35;
+            padding: 0 4px;
+        }
+        .environmental-disclaimer {
+            margin: 10px 0 0;
+            font-size: 8px;
+            color: #64748b;
+            line-height: 1.45;
+            text-align: center;
+        }
     </style>
 </head>
 <body>
-    {{-- Repeating Header --}}
-    <div class="header">
-        <table class="brand-row" width="100%">
-            <tr>
-                <td width="55%">
-                    @if($template?->logo_path)
-                        <img src="{{ public_path('storage/' . $template->logo_path) }}" class="logo" alt="Logo">
-                    @else
-                        <div class="company-name">Alektra Renewable</div>
-                    @endif
-                    <div style="font-size:8px;color:#64748b;margin-top:4px;">{{ $template?->header_text ?? 'Premium Solar EPC Solutions — Bangladesh' }}</div>
-                </td>
-                <td width="45%">
-                    <div class="doc-title">{{ $template?->header_title ?? 'Solar EPC Proposal & Quotation' }}</div>
-                    <div class="doc-meta">
-                        <strong>{{ $quotation->quotation_number }}</strong> &nbsp;|&nbsp; Rev {{ $quotation->revision_number }}<br>
-                        Date: {{ $quotation->quotation_date?->format('d M Y') }}
-                        @if($quotation->valid_until) &nbsp;|&nbsp; Valid Until: {{ $quotation->valid_until->format('d M Y') }} @endif
-                    </div>
-                </td>
-            </tr>
-        </table>
+
+    <div class="brand-header">
+        <div class="brand-left">
+            @if($template?->logo_path && file_exists(public_path('storage/' . $template->logo_path)))
+                <img src="{{ public_path('storage/' . $template->logo_path) }}" class="logo" alt="Logo">
+            @else
+                <div class="company-name">Alektra Renewable</div>
+            @endif
+            <div style="font-size:8px;color:#64748b;margin-top:4px;">{{ $template?->header_text ?? 'Premium Solar EPC Solutions — Bangladesh' }}</div>
+        </div>
+        <div class="brand-right">
+            <div class="doc-title">{{ $template?->header_title ?? 'Solar EPC Proposal & Quotation' }}</div>
+            <div class="doc-meta">
+                <strong>{{ $quotation->quotation_number }}</strong>
+                @if($quotation->revision_number > 1) &nbsp;|&nbsp; Rev {{ $quotation->revision_number }} @endif
+                <br>
+                Date: {{ $quotation->quotation_date?->format('d M Y') }}
+                @if($quotation->valid_until)
+                    <br>Valid Until: {{ $quotation->valid_until->format('d M Y') }}
+                @elseif($quotation->validity_days)
+                    <br>Validity: {{ $quotation->validity_days }} days
+                @endif
+            </div>
+        </div>
     </div>
 
-    {{-- Repeating Footer --}}
-    <div class="footer">
-        <table width="100%">
-            <tr>
-                <td width="70%">
-                    {{ $template?->office_address ?? 'House 12, Road 5, Dhanmondi, Dhaka-1205' }}<br>
-                    @if($template?->phone_numbers)
-                        {{ implode(' | ', $template->phone_numbers) }}
-                    @endif
-                    @if($template?->email) &nbsp;|&nbsp; {{ $template->email }} @endif
-                    @if($template?->website) &nbsp;|&nbsp; {{ $template->website }} @endif
-                </td>
-                <td width="30%" class="text-right">
-                    {{ $template?->footer_thank_you ?? 'Thank you for choosing Alektra Renewable' }}<br>
-                    Page <span class="page-num"></span>
-                </td>
-            </tr>
-        </table>
-    </div>
-
-    {{-- Customer Section --}}
-    <div class="section">
-        <div class="section-title">Customer & Project Details</div>
+    <div class="section section--compact">
+        <div class="section-title">Customer &amp; Project Details</div>
         <table class="info-grid">
             <tr>
                 <td width="50%">
                     <div class="label">Prepared For</div>
-                    <div class="value">{{ $customer?->name ?? 'N/A' }}</div>
-                    @if($quotation->contact_person ?? $customer?->contact_person)
-                        <div style="margin-top:4px;"><span class="label">Contact:</span> {{ $quotation->contact_person ?? $customer?->contact_person }}</div>
+                    <div class="value">{{ $customerName }}</div>
+                    @if($contactPerson)
+                        <div class="info-block" style="margin-top:6px;"><span class="label">Contact:</span> {{ $contactPerson }}</div>
                     @endif
-                    @if($customer?->phone)<div><span class="label">Phone:</span> {{ $customer->phone }}</div>@endif
-                    @if($customer?->email)<div><span class="label">Email:</span> {{ $customer->email }}</div>@endif
-                    @if($customer?->billing_address)<div style="margin-top:4px;font-size:9px;">{{ $customer->billing_address }}</div>@endif
+                    @if($phone)
+                        <div class="info-block"><span class="label">Phone:</span> {{ $phone }}</div>
+                    @endif
+                    @if($email)
+                        <div class="info-block"><span class="label">Email:</span> {{ $email }}</div>
+                    @endif
+                    @if($address)
+                        <div class="info-block" style="font-size:9px;margin-top:4px;">{{ $address }}</div>
+                    @endif
                 </td>
                 <td width="50%">
-                    @if($quotation->title)<div class="label">Project Title</div><div class="value">{{ $quotation->title }}</div>@endif
-                    @if($quotation->project_location)<div style="margin-top:4px;"><span class="label">Site Location</span><br>{{ $quotation->project_location }}</div>@endif
-                    @if($quotation->capacity_kw)<div style="margin-top:4px;"><span class="label">System Capacity</span><br><span class="badge">{{ number_format($quotation->capacity_kw, 2) }} kWp</span></div>@endif
+                    <div class="label">Project Title</div>
+                    <div class="value">{{ $quotation->title ?? 'Solar Energy Proposal' }}</div>
+                    @if($quotation->project_location)
+                        <div class="info-block" style="margin-top:6px;"><span class="label">Location:</span> {{ $quotation->project_location }}</div>
+                    @endif
+                    @if($quotation->capacity_kw)
+                        <div class="info-block"><span class="label">Capacity:</span> {{ number_format($quotation->capacity_kw, 2) }} kW</div>
+                    @endif
                 </td>
             </tr>
         </table>
     </div>
 
-    {{-- Solar Summary --}}
-    @if(!empty($solarSummary))
-    <div class="section">
-        <div class="section-title">Solar System Summary</div>
-        <div class="solar-summary">
-            <table>
-                @foreach($solarSummary as $key => $val)
-                <tr>
-                    <td width="40%" class="label">{{ ucwords(str_replace('_', ' ', $key)) }}</td>
-                    <td class="value">{{ is_array($val) ? json_encode($val) : $val }}</td>
-                </tr>
-                @endforeach
-            </table>
-        </div>
-    </div>
-    @endif
-
-    {{-- Line Items --}}
-    <div class="section">
-        <div class="section-title">Scope of Work & Pricing</div>
+    <div class="section scope-block">
+        <div class="section-title">Scope of Work &amp; Pricing</div>
         <table class="items-table">
             <thead>
                 <tr>
                     <th width="4%">#</th>
-                    <th width="38%">Description</th>
+                    <th width="34%">Description</th>
                     <th width="8%" class="text-center">Qty</th>
                     <th width="8%" class="text-center">Unit</th>
-                    <th width="14%" class="text-right">Unit Price</th>
+                    <th width="12%" class="text-right">Unit Price</th>
                     <th width="10%" class="text-right">VAT</th>
-                    <th width="18%" class="text-right">Amount (BDT)</th>
+                    <th width="14%" class="text-right">Amount (BDT)</th>
                 </tr>
             </thead>
             <tbody>
                 @php $lineNum = 0; @endphp
                 @if($groups->count() > 0)
                     @foreach($groups as $group)
-                        <tr class="group-header"><td colspan="7">{{ $group->name }}</td></tr>
                         @foreach($group->lines->where('is_optional', false) as $line)
                             @php $lineNum++; @endphp
-                            <tr>
-                                <td>{{ $lineNum }}</td>
-                                <td>
-                                    <strong>{{ $line->description }}</strong>
-                                    @if($line->specifications)
-                                        <div style="font-size:8px;color:#64748b;margin-top:2px;">
-                                            @foreach($line->specifications as $sk => $sv)
-                                                {{ ucfirst($sk) }}: {{ $sv }}@if(!$loop->last), @endif
-                                            @endforeach
-                                        </div>
-                                    @endif
-                                </td>
-                                <td class="text-center">{{ number_format($line->quantity, 2) }}</td>
-                                <td class="text-center">{{ $line->unit }}</td>
-                                <td class="text-right">{{ number_format($line->unit_price, 2) }}</td>
-                                <td class="text-right">{{ number_format($line->vat_amount, 2) }}</td>
-                                <td class="text-right">{{ number_format($line->line_total, 2) }}</td>
-                            </tr>
+                            @include('pdf.partials.quotation-line-row', ['line' => $line, 'lineNum' => $lineNum, 'vatEnabled' => $vatEnabled])
                         @endforeach
-                    @endforeach
-                    @foreach($lines->whereNull('group_id')->where('is_optional', false) as $line)
-                        @php $lineNum++; @endphp
-                        <tr>
-                            <td>{{ $lineNum }}</td>
-                            <td><strong>{{ $line->description }}</strong></td>
-                            <td class="text-center">{{ number_format($line->quantity, 2) }}</td>
-                            <td class="text-center">{{ $line->unit }}</td>
-                            <td class="text-right">{{ number_format($line->unit_price, 2) }}</td>
-                            <td class="text-right">{{ number_format($line->vat_amount, 2) }}</td>
-                            <td class="text-right">{{ number_format($line->line_total, 2) }}</td>
-                        </tr>
                     @endforeach
                 @else
                     @foreach($lines as $line)
                         @php $lineNum++; @endphp
-                        <tr>
-                            <td>{{ $lineNum }}</td>
-                            <td>
-                                <strong>{{ $line->description }}</strong>
-                                @if($line->is_optional)<span class="optional"> (Optional)</span>@endif
-                            </td>
-                            <td class="text-center">{{ number_format($line->quantity, 2) }}</td>
-                            <td class="text-center">{{ $line->unit }}</td>
-                            <td class="text-right">{{ number_format($line->unit_price, 2) }}</td>
-                            <td class="text-right">{{ number_format($line->vat_amount, 2) }}</td>
-                            <td class="text-right">{{ number_format($line->line_total, 2) }}</td>
-                        </tr>
+                        @include('pdf.partials.quotation-line-row', ['line' => $line, 'lineNum' => $lineNum, 'vatEnabled' => $vatEnabled])
                     @endforeach
                 @endif
             </tbody>
         </table>
 
         <table class="totals-box">
-            <tr><td>Subtotal</td><td class="text-right">BDT {{ number_format($quotation->subtotal, 2) }}</td></tr>
-            @if($quotation->discount_amount > 0)
-            <tr><td>Discount</td><td class="text-right">- BDT {{ number_format($quotation->discount_amount, 2) }}</td></tr>
+            <tr>
+                <td>Subtotal</td>
+                <td class="text-right">BDT {{ number_format($quotation->subtotal ?? 0, 2) }}</td>
+            </tr>
+            @if(($quotation->discount_amount ?? 0) > 0)
+                <tr>
+                    <td>Discount</td>
+                    <td class="text-right">- BDT {{ number_format($quotation->discount_amount, 2) }}</td>
+                </tr>
             @endif
-            <tr><td>VAT ({{ number_format($quotation->vat_rate, 2) }}%)</td><td class="text-right">BDT {{ number_format($quotation->vat_amount, 2) }}</td></tr>
-            <tr class="grand"><td>Grand Total {{ $quotation->vat_inclusive ? '(VAT Inclusive)' : '' }}</td><td class="text-right">BDT {{ number_format($quotation->total_amount, 2) }}</td></tr>
+            @if($vatEnabled)
+                <tr>
+                    <td>VAT ({{ number_format($quotation->vat_rate ?? 0, 2) }}%)</td>
+                    <td class="text-right">BDT {{ number_format($quotation->vat_amount ?? 0, 2) }}</td>
+                </tr>
+            @endif
+            <tr class="grand">
+                <td>Grand Total {{ $vatEnabled && $quotation->vat_inclusive ? '(VAT Inclusive)' : '' }}</td>
+                <td class="text-right">BDT {{ number_format($quotation->total_amount ?? 0, 2) }}</td>
+            </tr>
         </table>
     </div>
 
-    {{-- Payment & Bank --}}
-    @if($template?->bank_details || $template?->payment_instructions)
-    <div class="section">
-        <div class="section-title">Payment Information</div>
-        @if($template?->payment_instructions)
-            <p style="margin-bottom:6px;">{{ $template->payment_instructions }}</p>
-        @endif
-        @if($template?->bank_details)
-        <div class="bank-box">
-            @foreach($template->bank_details as $key => $val)
-                <strong>{{ ucwords(str_replace('_', ' ', $key)) }}:</strong> {{ $val }}<br>
-            @endforeach
+    @include('pdf.partials.environmental-impact', ['environmentalImpact' => $environmentalImpact ?? null])
+
+    @if($template?->payment_instructions || !empty($bankDetails))
+        <div class="section">
+            <div class="section-title">Payment Information</div>
+            <div class="content-block">
+                @if($template?->payment_instructions)
+                    <p>{{ $template->payment_instructions }}</p>
+                @endif
+                @if(!empty($bankDetails))
+                    <table class="bank-grid">
+                        @foreach($bankDetails as $label => $value)
+                            @if($value)
+                                <tr>
+                                    <td class="label">{{ ucwords(str_replace('_', ' ', $label)) }}</td>
+                                    <td class="value">{{ $value }}</td>
+                                </tr>
+                            @endif
+                        @endforeach
+                    </table>
+                @endif
+            </div>
         </div>
-        @endif
-    </div>
     @endif
 
-    {{-- Terms --}}
-    <div class="section terms">
-        <div class="section-title">Terms & Conditions</div>
-        @if($quotation->custom_terms_html)
-            {!! $quotation->custom_terms_html !!}
-        @elseif($terms)
-            @if($terms->intro)<p style="margin-bottom:8px;">{{ $terms->intro }}</p>@endif
-            <ol>
-                @foreach($terms->clauses->where('is_enabled', true) as $clause)
-                <li>
-                    <h4>{{ $clause->title }}</h4>
-                    <div>{{ $clause->content }}</div>
-                </li>
-                @endforeach
-            </ol>
-        @elseif($quotation->terms)
-            <p>{{ $quotation->terms }}</p>
-        @endif
-    </div>
-
-    @if($template?->warranty_notes)
-    <div class="section">
-        <div class="section-title">Warranty</div>
-        <p>{{ $template->warranty_notes }}</p>
-    </div>
+    @if($includeTermsInPdf ?? true)
+        <div class="section">
+            <div class="section-title">Terms &amp; Conditions</div>
+            <div class="content-block">
+                @if(!empty($termsIntro))
+                    <p>{!! nl2br(e($termsIntro)) !!}</p>
+                @endif
+                @if($template?->warranty_notes)
+                    <p><strong>Warranty</strong><br>{!! nl2br(e($warrantyNotes ?? $template->warranty_notes)) !!}</p>
+                @endif
+                @if(!empty($termsClauses))
+                    @foreach($termsClauses as $clause)
+                        <p><strong>{{ $clause['title'] }}</strong><br>{!! nl2br(e($clause['content'])) !!}</p>
+                    @endforeach
+                @elseif(!empty($customTermsHtml))
+                    {!! $customTermsHtml !!}
+                @elseif(!empty($plainTerms))
+                    <p>{!! nl2br(e($plainTerms)) !!}</p>
+                @endif
+                @if(!empty($termsDisclaimer))
+                    <p style="margin-top:8px;font-size:8px;color:#64748b;">{!! nl2br(e($termsDisclaimer)) !!}</p>
+                @endif
+            </div>
+        </div>
+    @elseif(!empty($customTermsHtml) || !empty($plainTerms))
+        <div class="section">
+            <div class="section-title">Terms &amp; Conditions</div>
+            <div class="content-block">
+                @if(!empty($customTermsHtml))
+                    {!! $customTermsHtml !!}
+                @elseif(!empty($plainTerms))
+                    <p>{!! nl2br(e($plainTerms)) !!}</p>
+                @endif
+            </div>
+        </div>
     @endif
 
-    {{-- Signature & QR --}}
-    <div class="signature-area">
-        <table width="100%">
+    <div class="section section--compact">
+        <table width="100%" class="signature-row">
             <tr>
                 <td width="60%" valign="bottom">
                     @if($template?->signature_block)
                         <p style="font-size:9px;">{!! nl2br(e($template->signature_block)) !!}</p>
                     @else
-                        <div class="sig-line">Authorized Signature — Alektra Renewable Ltd.</div>
-                    @endif
-                    @if($template?->disclaimer)
-                        <p style="font-size:7px;color:#94a3b8;margin-top:8px;">{{ $template->disclaimer }}</p>
+                        <div style="border-top:1px solid #94a3b8;margin-top:40px;padding-top:4px;font-size:9px;">Authorized Signatory — Alektra Renewable Ltd.</div>
                     @endif
                 </td>
                 <td width="40%" class="qr-box" valign="bottom">
-                    <img src="{{ $qrUrl }}" alt="QR Code">
-                    <div class="verify-code">{{ $verificationCode }}</div>
-                    <div style="font-size:7px;color:#64748b;">Scan to verify authenticity</div>
+                    @if($quotation->verification_code)
+                        @if($qrUrl)
+                            <img src="{{ $qrUrl }}" alt="QR Code">
+                        @endif
+                        <div class="verify-code">{{ $quotation->verification_code }}</div>
+                        <div style="font-size:7px;color:#64748b;">Scan to verify authenticity</div>
+                    @endif
                 </td>
             </tr>
         </table>
     </div>
+
 </body>
 </html>

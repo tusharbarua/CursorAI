@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { Building2, FileText, Shield, Users } from "lucide-react";
+import { Building2, CreditCard, FileText, Shield, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -204,6 +204,17 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
         </Link>
+        <Link href="/settings/banking">
+          <Card className="hover:border-emerald-500/50">
+            <CardHeader>
+              <CreditCard className="h-6 w-6 text-emerald-600" />
+              <CardTitle>Banking details</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">
+              Bank accounts for quotations, proposals, and invoices
+            </CardContent>
+          </Card>
+        </Link>
         <Link href="/settings/quotation-template">
           <Card className="hover:border-emerald-500/50">
             <CardHeader>
@@ -211,7 +222,7 @@ export default function SettingsPage() {
               <CardTitle>Quotation template</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              PDF header, footer, logo, and banking details
+              Logo, watermark, cover image, proposal text, and banking
             </CardContent>
           </Card>
         </Link>
@@ -219,10 +230,10 @@ export default function SettingsPage() {
           <Card className="hover:border-emerald-500/50">
             <CardHeader>
               <FileText className="h-6 w-6 text-emerald-600" />
-              <CardTitle>Terms &amp; conditions</CardTitle>
+              <CardTitle>Proposal settings — Terms &amp; conditions</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              Solar EPC clause library for proposals
+              Editable Solar EPC clause library with dynamic validity placeholders
             </CardContent>
           </Card>
         </Link>

@@ -22,6 +22,9 @@ class User extends Authenticatable
     use Notifiable;
     use SoftDeletes;
 
+    /** Spatie permissions are registered on the web guard (Sanctum API tokens). */
+    protected $guard_name = 'web';
+
     protected $fillable = [
         'organization_id', 'employee_code', 'name', 'email', 'phone', 'password',
         'avatar_path', 'locale', 'timezone', 'is_active', 'has_financial_access',

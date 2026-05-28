@@ -48,6 +48,8 @@ const modules = [
     icon: ClipboardList,
   },
 ];
+
+function ProcurementHubContent() {
   const { data: stats } = useQuery({
     queryKey: ["procurement-dashboard"],
     queryFn: async () => {

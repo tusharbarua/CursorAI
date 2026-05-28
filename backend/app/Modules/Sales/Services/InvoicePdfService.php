@@ -5,6 +5,7 @@ namespace App\Modules\Sales\Services;
 use App\Modules\Sales\Models\Invoice;
 use App\Modules\Sales\Models\InvoicePayment;
 use App\Modules\Sales\Models\QuotationTemplate;
+use App\Support\PdfRenderer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
 
@@ -24,7 +25,7 @@ class InvoicePdfService
         $verificationUrl = url("/verify/invoice/{$invoice->verification_code}");
         $qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=' . urlencode($verificationUrl);
 
-        return Pdf::loadView('pdf.invoice', [
+        return PdfRenderer::configure(Pdf::loadView('pdf.invoice', [
             'invoice' => $invoice,
             'template' => $template,
             'customer' => $invoice->customer,
@@ -32,10 +33,7 @@ class InvoicePdfService
             'verificationCode' => $invoice->verification_code,
             'verificationUrl' => $verificationUrl,
             'qrUrl' => $qrUrl,
-        ])
-            ->setPaper('a4')
-            ->setOption('isRemoteEnabled', true)
-            ->setOption('isHtml5ParserEnabled', true);
+        ]));
     }
 
     public function download(Invoice $invoice): Response
@@ -65,15 +63,12 @@ class InvoicePdfService
             ->where('is_default', true)
             ->first();
 
-        return Pdf::loadView('pdf.payment-receipt', [
+        return PdfRenderer::configure(Pdf::loadView('pdf.payment-receipt', [
             'payment' => $payment,
             'invoice' => $invoice,
             'customer' => $invoice->customer,
             'template' => $template,
-        ])
-            ->setPaper('a4')
-            ->setOption('isRemoteEnabled', true)
-            ->setOption('isHtml5ParserEnabled', true);
+        ]));
     }
 
     public function downloadReceipt(InvoicePayment $payment): Response

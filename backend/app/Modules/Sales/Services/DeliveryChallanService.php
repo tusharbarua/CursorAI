@@ -5,6 +5,7 @@ namespace App\Modules\Sales\Services;
 use App\Modules\Sales\Models\DeliveryChallan;
 use App\Modules\Sales\Models\DeliveryChallanLine;
 use App\Modules\Sales\Models\QuotationTemplate;
+use App\Support\PdfRenderer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Response;
@@ -150,15 +151,12 @@ class DeliveryChallanService
             ->where('is_default', true)
             ->first();
 
-        return Pdf::loadView('pdf.delivery-challan', [
+        return PdfRenderer::configure(Pdf::loadView('pdf.delivery-challan', [
             'challan' => $challan,
             'template' => $template,
             'customer' => $challan->customer,
             'lines' => $challan->lines,
-        ])
-            ->setPaper('a4')
-            ->setOption('isRemoteEnabled', true)
-            ->setOption('isHtml5ParserEnabled', true);
+        ]));
     }
 
     public function downloadPdf(DeliveryChallan $challan): Response

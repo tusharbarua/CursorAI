@@ -6,12 +6,14 @@ import type { PaginationMeta } from "@/types/api";
 
 interface PaginationBarProps {
   meta?: PaginationMeta;
-  page: number;
+  page?: number;
   onPageChange: (page: number) => void;
 }
 
 export function PaginationBar({ meta, page, onPageChange }: PaginationBarProps) {
   if (!meta || meta.last_page <= 1) return null;
+
+  const currentPage = page ?? meta.current_page;
 
   return (
     <div className="flex items-center justify-between border-t px-4 py-3">
@@ -22,8 +24,8 @@ export function PaginationBar({ meta, page, onPageChange }: PaginationBarProps) 
         <Button
           variant="outline"
           size="sm"
-          disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
+          disabled={currentPage <= 1}
+          onClick={() => onPageChange(currentPage - 1)}
         >
           <ChevronLeft className="h-4 w-4" />
           Previous
@@ -31,8 +33,8 @@ export function PaginationBar({ meta, page, onPageChange }: PaginationBarProps) 
         <Button
           variant="outline"
           size="sm"
-          disabled={page >= meta.last_page}
-          onClick={() => onPageChange(page + 1)}
+          disabled={currentPage >= meta.last_page}
+          onClick={() => onPageChange(currentPage + 1)}
         >
           Next
           <ChevronRight className="h-4 w-4" />

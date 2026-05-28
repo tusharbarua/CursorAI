@@ -8,8 +8,8 @@ import { toast } from "sonner";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import {
   EntityFormDialog,
-  type FormFieldDef,
 } from "@/components/shared/entity-form-dialog";
+import { buildProductFormFields } from "@/lib/product-form";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { SearchInput } from "@/components/shared/search-input";
@@ -34,37 +34,7 @@ import api from "@/lib/api";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
-import type { CreateProductPayload, Product, ProductCategory } from "@/types/inventory";
-
-function buildProductFields(categories: ProductCategory[]): FormFieldDef[] {
-  return [
-    { name: "name", label: "Product name", type: "text", required: true, colSpan: 2 },
-    { name: "sku", label: "SKU", type: "text" },
-    {
-      name: "category_id",
-      label: "Category",
-      type: "select",
-      options: categories.map((c) => ({ value: String(c.id), label: c.name })),
-    },
-    { name: "brand", label: "Brand", type: "text" },
-    { name: "model", label: "Model", type: "text" },
-    { name: "unit", label: "Unit", type: "text", placeholder: "pcs, kW, m" },
-    { name: "standard_cost", label: "Standard cost", type: "number", step: "0.01" },
-    { name: "selling_price", label: "Selling price", type: "number", step: "0.01" },
-    { name: "vat_rate", label: "VAT rate (%)", type: "number", step: "0.01" },
-    { name: "wattage", label: "Wattage (W)", type: "number", step: "0.01" },
-    { name: "capacity", label: "Capacity (kWh/kW)", type: "number", step: "0.01" },
-    { name: "voltage", label: "Voltage (V)", type: "number", step: "0.01" },
-    { name: "current_rating", label: "Current (A)", type: "number", step: "0.01" },
-    { name: "warranty_months", label: "Warranty (months)", type: "number" },
-    { name: "reorder_level", label: "Reorder level", type: "number", step: "0.01" },
-    { name: "minimum_stock", label: "Minimum stock", type: "number", step: "0.01" },
-    { name: "track_serial", label: "Track serial numbers", type: "checkbox" },
-    { name: "track_batch", label: "Track batches", type: "checkbox" },
-    { name: "is_active", label: "Active", type: "checkbox" },
-    { name: "description", label: "Description", type: "textarea", colSpan: 2 },
-  ];
-}
+import type { Product, ProductCategory } from "@/types/inventory";
 
 export default function ProductsPage() {
   const queryClient = useQueryClient();
@@ -118,7 +88,7 @@ export default function ProductsPage() {
     onError: () => toast.error("Failed to create product"),
   });
 
-  const productFields = buildProductFields(categories ?? []);
+  const productFields = buildProductFormFields({ categories: categories ?? [] });
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">

@@ -2,7 +2,7 @@
 
 import { useAuthStore } from "@/stores/auth-store";
 import { useFinancialAccess, usePermission } from "@/hooks/use-permission";
-import type { ActionPermissionSpec } from "@/lib/action-permissions";
+import { ACTION_PERMISSIONS, type ActionPermissionSpec } from "@/lib/action-permissions";
 
 export function useIsViewer(): boolean {
   const user = useAuthStore((s) => s.user);
@@ -23,4 +23,22 @@ export function useCanAction(permission: string, requireFinancial = false): bool
 
 export function useCanPerformAction(spec: ActionPermissionSpec): boolean {
   return useCanAction(spec.permission, Boolean(spec.requireFinancial));
+}
+
+export function normalizeUserRoles(roles: unknown): string[] {
+  if (!roles) return [];
+  if (Array.isArray(roles)) return roles.map(String);
+  if (typeof roles === "object") return Object.values(roles as Record<string, unknown>).map(String);
+  return [];
+}
+
+export function useIsSuperAdmin(): boolean {
+  const user = useAuthStore((s) => s.user);
+  return normalizeUserRoles(user?.roles).includes("super-admin");
+}
+
+export function useCanManageProducts(): boolean {
+  const isSuperAdmin = useIsSuperAdmin();
+  const hasManagePermission = useCanPerformAction(ACTION_PERMISSIONS.inventory.productManage);
+  return isSuperAdmin || hasManagePermission;
 }

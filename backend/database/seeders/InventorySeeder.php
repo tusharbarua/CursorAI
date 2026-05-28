@@ -6,6 +6,7 @@ use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductCategory;
 use App\Modules\Inventory\Models\Warehouse;
 use App\Modules\Procurement\Models\Supplier;
+use App\Support\PerWattTierPricing;
 use Illuminate\Database\Seeder;
 
 class InventorySeeder extends Seeder
@@ -23,6 +24,7 @@ class InventorySeeder extends Seeder
             ['code' => 'CON', 'name' => 'Connectors & Junction Boxes', 'solar_category' => 'connector'],
             ['code' => 'MTR', 'name' => 'Net Meters', 'solar_category' => 'meter'],
             ['code' => 'ACC', 'name' => 'Accessories', 'solar_category' => 'accessory'],
+            ['code' => 'ITC', 'name' => 'Installation, Testing & Commissioning', 'solar_category' => 'service'],
         ];
 
         $categoryMap = [];
@@ -183,6 +185,22 @@ class InventorySeeder extends Seeder
                     'includes' => ['rails', 'mid clamps', 'end clamps', 'L-feet', 'grounding'],
                 ],
             ],
+            [
+                'sku' => 'ITC-SVC-PERWATT',
+                'name' => 'Installation, Testing & Commissioning',
+                'description' => PerWattTierPricing::SERVICE_DESCRIPTION,
+                'category_id' => $categoryMap['ITC'],
+                'unit' => 'W',
+                'standard_cost' => 0,
+                'selling_price' => 0,
+                'vat_rate' => 15,
+                'reorder_level' => 0,
+                'minimum_stock' => 0,
+                'specifications' => [
+                    'pricing_mode' => PerWattTierPricing::PRICING_MODE,
+                    'watt_price_tiers' => PerWattTierPricing::defaultTiers(),
+                ],
+            ],
         ];
 
         foreach ($products as $productData) {
@@ -192,6 +210,6 @@ class InventorySeeder extends Seeder
             ]));
         }
 
-        $this->command?->info('Inventory seeded: ' . count($categories) . ' categories, 2 warehouses, 5 products, 1 supplier.');
+        $this->command?->info('Inventory seeded: ' . count($categories) . ' categories, 2 warehouses, 6 products, 1 supplier.');
     }
 }

@@ -6,13 +6,16 @@ use App\Modules\Accounting\Services\JournalEntryService;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Projects\Services\ProjectService;
 use App\Modules\Sales\Models\Invoice;
+use App\Modules\Sales\Models\Customer;
 use App\Modules\Sales\Models\Quotation;
 use App\Modules\Sales\Models\QuotationApproval;
 use App\Modules\Sales\Models\QuotationItemGroup;
 use App\Modules\Sales\Models\QuotationLine;
 use App\Modules\Sales\Models\QuotationVersion;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -21,28 +24,32 @@ class QuotationService
     public function __construct(
         protected QuotationCalculationService $calculator,
         protected QuotationTemplateService $templates,
+        protected InstallationPricingService $installationPricing,
         protected JournalEntryService $journalEntries,
         protected InvoiceService $invoices,
-        protected ProjectService $projectService
+        protected ProjectService $projectService,
+        protected CustomerService $customers
     ) {}
 
     public function generateNumber(int $organizationId): string
     {
         $year = now()->format('Y');
-        $prefix = "QT-{$year}-";
+        $prefix = "ALR-SP-{$year}-";
 
-        $last = Quotation::withTrashed()
+        $existing = Quotation::withTrashed()
             ->where('organization_id', $organizationId)
             ->where('quotation_number', 'like', "{$prefix}%")
-            ->orderByDesc('quotation_number')
-            ->value('quotation_number');
+            ->lockForUpdate()
+            ->pluck('quotation_number');
 
         $next = 1;
-        if ($last && preg_match('/-(\d{5})$/', $last, $matches)) {
-            $next = (int) $matches[1] + 1;
+        foreach ($existing as $number) {
+            if (preg_match('/-(\d+)$/', $number, $matches)) {
+                $next = max($next, (int) $matches[1] + 1);
+            }
         }
 
-        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+        return $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
     }
 
     public function paginate(int $organizationId, array $filters = [], int $perPage = 25): LengthAwarePaginator
@@ -55,6 +62,7 @@ class QuotationService
             $query->where(function ($q) use ($search) {
                 $q->where('quotation_number', 'ilike', "%{$search}%")
                     ->orWhere('title', 'ilike', "%{$search}%")
+                    ->orWhere('guest_name', 'ilike', "%{$search}%")
                     ->orWhereHas('customer', fn ($c) => $c->where('name', 'ilike', "%{$search}%"));
             });
         }
@@ -82,9 +90,20 @@ class QuotationService
             $groups = $data['groups'] ?? [];
             unset($data['lines'], $data['groups']);
 
+            $data = $this->resolveCustomerForCreate($organizationId, $data);
+            $data = $this->applyValidityDates($data);
+            $data = $this->prepareQuotationPersistence($organizationId, $data);
+            $data = $this->normalizeVatSettings($data);
+
+            if (($data['vat_enabled'] ?? true) === false || ($data['vat_type'] ?? null) === 'exempt') {
+                $data['vat_enabled'] = false;
+                $data['vat_type'] = 'exempt';
+                $data['vat_rate'] = 0;
+            }
+
             $data['organization_id'] = $organizationId;
             $data['created_by'] = $userId;
-            $data['quotation_number'] = $data['quotation_number'] ?? $this->generateNumber($organizationId);
+            unset($data['quotation_number']);
             $data['verification_code'] = $data['verification_code'] ?? Str::upper(Str::random(12));
             $data['status'] = $data['status'] ?? 'draft';
             $data['revision_number'] = $data['revision_number'] ?? 1;
@@ -94,10 +113,34 @@ class QuotationService
                 $data['quotation_template_id'] = $defaultTemplate?->id;
             }
 
-            $totals = $this->recalculateFromLines($lines, $data);
-            $data = array_merge($data, $totals);
+            $lines = $this->mergeInventoryLines($lines);
+            $lines = $this->installationPricing->applyToLines($lines, $organizationId);
+            $systemWatts = $this->installationPricing->computeSystemWatts($lines, $organizationId);
 
-            $quotation = Quotation::create($data);
+            $totals = $this->recalculateFromLines($lines, $data);
+            unset($totals['lines']);
+            $data = array_merge($data, $totals);
+            if ($systemWatts > 0) {
+                $data['capacity_kw'] = $systemWatts / 1000;
+            }
+
+            $quotation = null;
+            for ($attempt = 0; $attempt < 5; $attempt++) {
+                $data['quotation_number'] = $this->generateNumber($organizationId);
+
+                try {
+                    $quotation = Quotation::create($data);
+                    break;
+                } catch (UniqueConstraintViolationException $e) {
+                    if ($attempt === 4) {
+                        throw $e;
+                    }
+                }
+            }
+
+            if (! $quotation) {
+                throw new InvalidArgumentException('Could not allocate a unique quotation number.');
+            }
 
             $this->syncGroupsAndLines($quotation, $groups, $lines);
 
@@ -116,9 +159,19 @@ class QuotationService
             $groups = $data['groups'] ?? null;
             unset($data['lines'], $data['groups']);
 
+            $data = $this->applyValidityDates(array_merge($quotation->toArray(), $data));
+            $data = $this->normalizeVatSettings($data);
+
             if ($lines !== null) {
-                $totals = $this->recalculateFromLines($lines, array_merge($quotation->toArray(), $data));
+                $lines = $this->mergeInventoryLines($lines);
+                $lines = $this->installationPricing->applyToLines($lines, $quotation->organization_id);
+                $systemWatts = $this->installationPricing->computeSystemWatts($lines, $quotation->organization_id);
+                $totals = $this->recalculateFromLines($lines, $data);
+                unset($totals['lines']);
                 $data = array_merge($data, $totals);
+                if ($systemWatts > 0) {
+                    $data['capacity_kw'] = $systemWatts / 1000;
+                }
             }
 
             $quotation->update($data);
@@ -311,11 +364,15 @@ class QuotationService
         }
 
         $vatInclusive = (bool) $quotation->vat_inclusive;
+        $vatEnabled = (bool) ($quotation->vat_enabled ?? true);
+        $defaultVatRate = $vatEnabled ? (float) $quotation->vat_rate : 0.0;
+
         $totals = $this->calculator->calculateQuotationTotals(
             $lines,
             (float) $quotation->discount_amount,
             $vatInclusive,
-            (float) $quotation->vat_rate
+            $defaultVatRate,
+            $vatEnabled
         );
 
         foreach ($lines as $index => $line) {
@@ -338,11 +395,17 @@ class QuotationService
                 'unit' => $line['unit'] ?? 'pcs',
                 'unit_price' => $line['unit_price'] ?? 0,
                 'discount_amount' => $line['discount_amount'] ?? 0,
-                'vat_rate' => $line['vat_rate'] ?? $quotation->vat_rate,
+                'vat_rate' => $vatEnabled ? ($line['vat_rate'] ?? $quotation->vat_rate) : 0,
                 'vat_amount' => $calculated['vat_amount'] ?? 0,
                 'line_total' => $calculated['line_total'] ?? 0,
             ]);
         }
+
+        $quotation->update([
+            'subtotal' => $totals['subtotal'],
+            'vat_amount' => $totals['vat_amount'],
+            'total_amount' => $totals['total_amount'],
+        ]);
     }
 
     /**
@@ -351,12 +414,193 @@ class QuotationService
      */
     protected function recalculateFromLines(array $lines, array $quotationData): array
     {
+        $vatEnabled = (bool) ($quotationData['vat_enabled'] ?? true);
+        $vatRate = $vatEnabled ? (float) ($quotationData['vat_rate'] ?? 15) : 0.0;
+
         return $this->calculator->calculateQuotationTotals(
             $lines,
             (float) ($quotationData['discount_amount'] ?? 0),
             (bool) ($quotationData['vat_inclusive'] ?? false),
-            (float) ($quotationData['vat_rate'] ?? 15)
+            $vatRate,
+            $vatEnabled
         );
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function resolveCustomerForCreate(int $organizationId, array $data): array
+    {
+        $saveToCrm = $this->shouldSaveGuestToCrm($data);
+        unset($data['save_to_crm']);
+
+        if (! empty($data['customer_id'])) {
+            $customer = Customer::query()
+                ->where('organization_id', $organizationId)
+                ->find($data['customer_id']);
+
+            if (! $customer) {
+                throw new InvalidArgumentException('Selected customer was not found in your organization.');
+            }
+
+            $data['is_guest_customer'] = false;
+
+            return $data;
+        }
+
+        if (empty($data['guest_name'])) {
+            throw new InvalidArgumentException('Select an existing customer or enter a guest customer name.');
+        }
+
+        if ($saveToCrm) {
+            $customer = $this->customers->create($organizationId, [
+                'name' => $data['guest_name'],
+                'contact_person' => $data['contact_person'] ?? $data['guest_name'],
+                'email' => $data['guest_email'] ?? null,
+                'phone' => $data['guest_phone'] ?? null,
+                'billing_address' => $data['guest_address'] ?? null,
+                'customer_type' => 'commercial',
+                'status' => 'prospect',
+            ]);
+            $data['customer_id'] = $customer->id;
+            $data['is_guest_customer'] = false;
+
+            return $data;
+        }
+
+        $data['customer_id'] = null;
+        $data['is_guest_customer'] = true;
+
+        return $data;
+    }
+
+    protected function shouldSaveGuestToCrm(array $data): bool
+    {
+        return filter_var($data['save_to_crm'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function prepareQuotationPersistence(int $organizationId, array $data): array
+    {
+        unset($data['save_to_crm']);
+
+        $data['currency'] = $data['currency'] ?? 'BDT';
+        $data['vat_type'] = $data['vat_type'] ?? 'standard';
+        $data['vat_rate'] = $data['vat_rate'] ?? 15;
+        $data['vat_enabled'] = array_key_exists('vat_enabled', $data)
+            ? filter_var($data['vat_enabled'], FILTER_VALIDATE_BOOLEAN)
+            : true;
+        $data['vat_inclusive'] = filter_var($data['vat_inclusive'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $data['discount_amount'] = (float) ($data['discount_amount'] ?? 0);
+
+        if (empty($data['quotation_terms_id'])) {
+            $defaultTerms = app(QuotationTermsService::class)->getDefault($organizationId);
+            if ($defaultTerms) {
+                $data['quotation_terms_id'] = $defaultTerms->id;
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function normalizeVatSettings(array $data): array
+    {
+        $vatEnabled = filter_var($data['vat_enabled'] ?? true, FILTER_VALIDATE_BOOLEAN);
+
+        if (! $vatEnabled || ($data['vat_type'] ?? null) === 'exempt') {
+            $data['vat_enabled'] = false;
+            $data['vat_type'] = 'exempt';
+            $data['vat_rate'] = 0;
+
+            return $data;
+        }
+
+        $data['vat_enabled'] = true;
+        $data['vat_type'] = $data['vat_type'] ?? 'standard';
+        $data['vat_rate'] = (float) ($data['vat_rate'] ?? 15);
+
+        return $data;
+    }
+
+    public function displayCustomerName(Quotation $quotation): string
+    {
+        return $quotation->customer?->name
+            ?? $quotation->guest_name
+            ?? 'Valued Customer';
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function applyValidityDates(array $data): array
+    {
+        $days = max(1, min(365, (int) ($data['validity_days'] ?? 20)));
+        $data['validity_days'] = $days;
+
+        if (! empty($data['quotation_date'])) {
+            $data['valid_until'] = \Carbon\Carbon::parse($data['quotation_date'])
+                ->addDays($days)
+                ->format('Y-m-d');
+        }
+
+        return $data;
+    }
+
+    /**
+     * Merge duplicate inventory-linked lines by product_id.
+     * Custom/manual lines without product_id remain separate.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return array<int, array<string, mixed>>
+     */
+    protected function mergeInventoryLines(array $lines): array
+    {
+        $merged = [];
+        $indexByProduct = [];
+
+        foreach ($lines as $line) {
+            $productId = $line['product_id'] ?? null;
+            if (! $productId || ($line['item_type'] ?? 'product') === 'custom') {
+                $merged[] = $line;
+                continue;
+            }
+
+            $specs = $line['specifications'] ?? [];
+            $isPerWatt = is_array($specs)
+                && (($specs['pricing_mode'] ?? null) === 'per_watt_tiered');
+
+            if (isset($indexByProduct[$productId])) {
+                $existingIndex = $indexByProduct[$productId];
+                $existing = $merged[$existingIndex];
+
+                if ($isPerWatt) {
+                    $merged[$existingIndex] = array_merge($existing, $line, [
+                        'quantity' => $existing['quantity'] ?? 1,
+                    ]);
+                } else {
+                    $merged[$existingIndex] = array_merge($existing, [
+                        'quantity' => (float) ($existing['quantity'] ?? 0) + (float) ($line['quantity'] ?? 1),
+                        'discount_amount' => (float) ($existing['discount_amount'] ?? 0) + (float) ($line['discount_amount'] ?? 0),
+                    ]);
+                }
+
+                continue;
+            }
+
+            $indexByProduct[$productId] = count($merged);
+            $merged[] = $line;
+        }
+
+        return $merged;
     }
 
     protected function recordApproval(

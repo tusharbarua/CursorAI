@@ -15,6 +15,7 @@ class QuotationTermsResource extends BaseApiResource
             'is_default' => $this->is_default,
             'intro' => $this->intro,
             'is_active' => $this->is_active,
+            'include_in_pdf' => $this->include_in_pdf ?? true,
             'clauses' => $this->whenLoaded('clauses', fn () => $this->clauses->map(fn ($c) => [
                 'id' => $c->id,
                 'title' => $c->title,

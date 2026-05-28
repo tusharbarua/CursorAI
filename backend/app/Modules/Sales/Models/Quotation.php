@@ -18,11 +18,12 @@ class Quotation extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'organization_id', 'quotation_number', 'customer_id', 'lead_id', 'project_id',
+        'organization_id', 'quotation_number', 'customer_id', 'guest_name', 'guest_email',
+        'guest_phone', 'guest_address', 'is_guest_customer', 'lead_id', 'project_id',
         'quotation_template_id', 'quotation_terms_id', 'parent_quotation_id',
         'revision_number', 'title', 'contact_person', 'project_location',
-        'quotation_date', 'valid_until', 'status',
-        'subtotal', 'discount_amount', 'vat_rate', 'vat_amount', 'vat_type', 'vat_inclusive',
+        'quotation_date', 'valid_until', 'validity_days', 'status',
+        'subtotal', 'discount_amount', 'vat_rate', 'vat_amount', 'vat_type', 'vat_inclusive', 'vat_enabled',
         'total_amount', 'currency', 'capacity_kw', 'terms', 'custom_terms_html',
         'internal_notes', 'customer_notes', 'solar_summary',
         'converted_invoice_id', 'converted_project_id',
@@ -34,8 +35,11 @@ class Quotation extends Model
         return array_merge($this->moneyCasts(), [
             'quotation_date' => 'date',
             'valid_until' => 'date',
+            'validity_days' => 'integer',
             'vat_rate' => 'decimal:4',
             'vat_inclusive' => 'boolean',
+            'vat_enabled' => 'boolean',
+            'is_guest_customer' => 'boolean',
             'capacity_kw' => 'decimal:4',
             'solar_summary' => 'array',
             'sent_at' => 'datetime',

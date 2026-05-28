@@ -113,7 +113,7 @@ export default function QuotationsPage() {
                     <span className="ml-1 text-xs text-muted-foreground">R{q.revision_number}</span>
                   )}
                 </TableCell>
-                <TableCell>{q.customer?.name ?? "—"}</TableCell>
+                <TableCell>{q.display_customer_name ?? q.customer?.name ?? q.guest_name ?? "—"}</TableCell>
                 <TableCell className="max-w-xs truncate">{q.title ?? "Solar proposal"}</TableCell>
                 <TableCell>{formatDate(q.quotation_date)}</TableCell>
                 <TableCell><QuotationStatusBadge status={q.status} /></TableCell>

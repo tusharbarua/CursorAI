@@ -86,6 +86,34 @@ class QuotationTemplateService
         return $template->fresh();
     }
 
+    public function uploadCover(QuotationTemplate $template, UploadedFile $file): QuotationTemplate
+    {
+        $path = $file->store(
+            'quotation-templates/' . $template->organization_id,
+            'public'
+        );
+
+        $styling = $template->styling ?? [];
+        $styling['cover_image_path'] = $path;
+        $template->update(['styling' => $styling]);
+
+        return $template->fresh();
+    }
+
+    public function uploadWatermark(QuotationTemplate $template, UploadedFile $file): QuotationTemplate
+    {
+        $path = $file->store(
+            'quotation-templates/' . $template->organization_id,
+            'public'
+        );
+
+        $styling = $template->styling ?? [];
+        $styling['watermark_path'] = $path;
+        $template->update(['styling' => $styling]);
+
+        return $template->fresh();
+    }
+
     protected function clearDefault(int $organizationId, ?int $exceptId = null): void
     {
         QuotationTemplate::query()

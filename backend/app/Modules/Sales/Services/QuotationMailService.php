@@ -18,8 +18,8 @@ class QuotationMailService
         $pdfContent = $this->pdfService->output($quotation);
         $filename = "{$quotation->quotation_number}-rev{$quotation->revision_number}.pdf";
 
-        $subject = $subject ?? "Quotation {$quotation->quotation_number} from Alektra Renewable";
-        $customerName = $quotation->customer?->name ?? 'Valued Customer';
+        $customerName = $this->quotationService->displayCustomerName($quotation);
+        $subject = $subject ?? "Solar Energy Proposal — {$quotation->quotation_number} | {$customerName}";
 
         Mail::send([], [], function ($mail) use ($toEmail, $subject, $message, $customerName, $quotation, $pdfContent, $filename) {
             $body = $message ?? "Dear {$customerName},\n\nPlease find attached our solar EPC quotation {$quotation->quotation_number} for your review.\n\nVerification Code: {$quotation->verification_code}\n\nBest regards,\nAlektra Renewable Team";

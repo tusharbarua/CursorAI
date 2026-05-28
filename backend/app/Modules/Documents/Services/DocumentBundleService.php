@@ -5,6 +5,7 @@ namespace App\Modules\Documents\Services;
 use App\Modules\Documents\Constants\DocumentCategories;
 use App\Modules\Documents\Models\Document;
 use App\Modules\Projects\Models\Project;
+use App\Support\PdfRenderer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
@@ -118,14 +119,12 @@ class DocumentBundleService
     /** @param  list<array<string, mixed>>  $entries */
     protected function generateManifestPdf(Project $project, string $type, array $entries): string
     {
-        return Pdf::loadView('pdf.document-bundle-manifest', [
+        return PdfRenderer::configure(Pdf::loadView('pdf.document-bundle-manifest', [
             'project' => $project,
             'bundleType' => $type,
             'entries' => $entries,
             'generatedAt' => now(),
-        ])
-            ->setPaper('a4')
-            ->output();
+        ]))->output();
     }
 
     protected function bundleEntryName(Document $document): string
