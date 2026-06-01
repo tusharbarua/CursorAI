@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Download, Mail, Package, Send } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PoApprovalTimeline } from "@/components/procurement/po-approval-timeline";
+import { PoLineBuilder } from "@/components/procurement/po-line-builder";
 import { PoPdfPreview } from "@/components/procurement/po-pdf-preview";
 import { PoStatusBadge } from "@/components/procurement/po-status-badge";
 import { PermissionGate } from "@/components/auth/permission-gate";
@@ -40,10 +41,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { fetchPurchaseOrderPdfBlob, openPdfBlob } from "@/lib/procurement-api";
 import { formatBdt, formatDate } from "@/lib/format";
-import type { ApiSuccessResponse } from "@/types/api";
+import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
 import type { GoodsReceivedNote, PurchaseOrder, PurchaseOrderLine, VendorBill } from "@/types/procurement";
 
 export default function PurchaseOrderDetailPage() {
@@ -58,6 +60,10 @@ export default function PurchaseOrderDetailPage() {
   const [approveComment, setApproveComment] = useState("");
   const [approveLevel, setApproveLevel] = useState("procurement");
   const [lines, setLines] = useState<PurchaseOrderLine[]>([]);
+  const [paymentTerms, setPaymentTerms] = useState("");
+  const [generalTermsOverride, setGeneralTermsOverride] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [expectedDelivery, setExpectedDelivery] = useState("");
   const [grnWarehouse, setGrnWarehouse] = useState("");
   const [grnNotes, setGrnNotes] = useState("");
 
@@ -71,13 +77,33 @@ export default function PurchaseOrderDetailPage() {
     },
   });
 
+  const { data: warehouses } = useQuery({
+    queryKey: ["warehouses-select"],
+    queryFn: async () => {
+      const { data } = await api.get<PaginatedResponse<{ id: number; name: string; code: string }>>(
+        "/inventory/warehouses",
+        { params: { per_page: 50 } }
+      );
+      return data.data;
+    },
+  });
+
   useEffect(() => {
     if (po) {
       setLines(po.lines ?? []);
       setEmailTo(po.supplier?.email ?? "");
       setGrnWarehouse(String(po.warehouse_id ?? ""));
+      setPaymentTerms(po.payment_terms ?? "");
+      setGeneralTermsOverride(po.terms ?? "");
+      setDeliveryAddress(po.delivery_address ?? "");
+      setExpectedDelivery(po.expected_delivery_date ?? "");
     }
   }, [po]);
+
+  const grandTotal = useMemo(
+    () => lines.reduce((sum, line) => sum + (line.quantity ?? 0) * (line.unit_price ?? 0), 0),
+    [lines]
+  );
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["purchase-order", id] });
@@ -87,15 +113,28 @@ export default function PurchaseOrderDetailPage() {
     queryClient.invalidateQueries({ queryKey: ["vendor-bills"] });
   };
 
+  const buildPayload = () => ({
+    payment_terms: paymentTerms || null,
+    terms: generalTermsOverride || null,
+    delivery_address: deliveryAddress || null,
+    expected_delivery_date: expectedDelivery || null,
+    lines: lines.map((l, i) => ({
+      product_id: l.product_id ?? null,
+      description: l.description,
+      quantity: l.quantity,
+      unit: l.unit || "pcs",
+      unit_price: l.unit_price,
+      line_number: i + 1,
+    })),
+  });
+
   const saveMutation = useMutation({
-    mutationFn: () =>
-      api.put(`/procurement/purchase-orders/${id}`, {
-        lines: lines.map((l, i) => ({ ...l, line_number: i + 1 })),
-      }),
+    mutationFn: () => api.put(`/procurement/purchase-orders/${id}`, buildPayload()),
     onSuccess: () => {
       invalidate();
-      toast.success("PO saved");
+      toast.success("Purchase order saved");
     },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to save PO")),
   });
 
   const submitMutation = useMutation({
@@ -191,7 +230,10 @@ export default function PurchaseOrderDetailPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
-      <PageHeader title={po.po_number} description={po.supplier?.name ?? "Supplier"}>
+      <PageHeader
+        title={po.po_number}
+        description={`${po.supplier?.name ?? "Supplier"} · Rev ${po.revision_number}`}
+      >
         <div className="flex flex-wrap gap-2">
           <PoStatusBadge status={po.status} />
           {isDraft && (
@@ -241,66 +283,112 @@ export default function PurchaseOrderDetailPage() {
       </PageHeader>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          { label: "Subtotal", value: po.subtotal },
-          { label: "VAT (15%)", value: po.vat_amount },
-          { label: "Grand total", value: po.total_amount },
-          { label: "Expected delivery", value: po.expected_delivery_date ? formatDate(po.expected_delivery_date) : "—", text: true },
-        ].map((item) => (
-          <Card key={item.label}>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-xs font-medium text-muted-foreground">{item.label}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-lg font-semibold tabular-nums">
-                {item.text ? item.value : formatBdt(item.value as number)}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-medium text-muted-foreground">PO reference</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="font-mono text-lg font-semibold">{po.po_number}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-medium text-muted-foreground">Grand total</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-lg font-semibold tabular-nums">{formatBdt(isDraft ? grandTotal : po.total_amount)}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-medium text-muted-foreground">Expected delivery</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {isDraft ? (
+              <Input type="date" value={expectedDelivery} onChange={(e) => setExpectedDelivery(e.target.value)} />
+            ) : (
+              <div className="text-lg font-semibold">{po.expected_delivery_date ? formatDate(po.expected_delivery_date) : "—"}</div>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-medium text-muted-foreground">Receiving warehouse</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-lg font-semibold">{po.warehouse?.name ?? "—"}</div>
+          </CardContent>
+        </Card>
       </div>
 
-      {po.supplier?.bin_number && (
-        <p className="text-sm text-muted-foreground">
-          Supplier BIN: {po.supplier.bin_number}
-          {po.supplier.tin_number ? ` · TIN: ${po.supplier.tin_number}` : ""}
-        </p>
+      {isDraft && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Delivery address</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Textarea
+              value={deliveryAddress}
+              onChange={(e) => setDeliveryAddress(e.target.value)}
+              placeholder="Delivery / site address for this PO"
+              rows={2}
+            />
+          </CardContent>
+        </Card>
       )}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="lines">Line items</TabsTrigger>
+          <TabsTrigger value="terms">Terms</TabsTrigger>
           <TabsTrigger value="grn">GRN history</TabsTrigger>
           <TabsTrigger value="bills">Vendor bills</TabsTrigger>
           <TabsTrigger value="approval">Approval</TabsTrigger>
           <TabsTrigger value="pdf">PDF</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="lines">
-          <div className="rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Description</TableHead>
-                  <TableHead className="text-right">Ordered</TableHead>
-                  <TableHead className="text-right">Received</TableHead>
-                  <TableHead className="text-right">Rate</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {lines.map((line, idx) => (
-                  <TableRow key={line.id ?? idx}>
-                    <TableCell>{line.description}</TableCell>
-                    <TableCell className="text-right tabular-nums">{line.quantity}</TableCell>
-                    <TableCell className="text-right tabular-nums">{line.received_quantity ?? 0}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatBdt(line.unit_price)}</TableCell>
-                    <TableCell className="text-right tabular-nums font-medium">{formatBdt(line.line_total ?? 0)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+        <TabsContent value="lines" className="space-y-4">
+          <PoLineBuilder lines={lines} onChange={setLines} disabled={!isDraft} />
+          {!isDraft && lines.some((l) => (l.received_quantity ?? 0) > 0) && (
+            <p className="text-sm text-muted-foreground">
+              Received quantities:{" "}
+              {lines.map((l) => `${l.description}: ${l.received_quantity ?? 0}/${l.quantity}`).join(" · ")}
+            </p>
+          )}
+        </TabsContent>
+
+        <TabsContent value="terms" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Payment terms &amp; conditions</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Textarea
+                value={paymentTerms}
+                onChange={(e) => setPaymentTerms(e.target.value)}
+                disabled={!isDraft}
+                rows={5}
+                placeholder="e.g. 50% Advance, 50% Before Delivery"
+              />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">General terms override (optional)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                Leave blank to use default procurement terms from settings. Override only when needed for this PO.
+              </p>
+              <Textarea
+                value={generalTermsOverride}
+                onChange={(e) => setGeneralTermsOverride(e.target.value)}
+                disabled={!isDraft}
+                rows={8}
+                placeholder={po.general_terms ?? "Default terms from procurement settings will apply"}
+              />
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="grn" className="space-y-3">
@@ -412,7 +500,16 @@ export default function PurchaseOrderDetailPage() {
           <div className="space-y-3">
             <div className="space-y-2">
               <Label>Warehouse *</Label>
-              <Input value={grnWarehouse} onChange={(e) => setGrnWarehouse(e.target.value)} placeholder="Warehouse ID" />
+              <Select value={grnWarehouse} onValueChange={setGrnWarehouse}>
+                <SelectTrigger><SelectValue placeholder="Select warehouse" /></SelectTrigger>
+                <SelectContent>
+                  {warehouses?.map((w) => (
+                    <SelectItem key={w.id} value={String(w.id)}>
+                      {w.code} — {w.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <Textarea value={grnNotes} onChange={(e) => setGrnNotes(e.target.value)} placeholder="Inspection notes" rows={3} />
             <p className="text-sm text-muted-foreground">

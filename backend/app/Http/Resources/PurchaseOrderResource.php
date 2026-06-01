@@ -38,6 +38,13 @@ class PurchaseOrderResource extends BaseApiResource
             'total_amount' => (float) $this->total_amount,
             'currency' => $this->currency,
             'terms' => $this->terms,
+            'payment_terms' => $this->payment_terms,
+            'general_terms' => \App\Support\ProcurementPoTerms::resolveGeneralTerms(
+                $this->terms,
+                app(\App\Modules\Procurement\Services\ProcurementSettingsService::class)
+                    ->getPoGeneralTerms($this->organization_id)
+            ),
+            'verification_code' => $this->verification_code,
             'internal_notes' => $this->internal_notes,
             'delivery_address' => $this->delivery_address,
             'payment_terms_days' => $this->payment_terms_days,

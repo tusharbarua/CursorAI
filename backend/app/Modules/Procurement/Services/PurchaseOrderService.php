@@ -2,21 +2,21 @@
 
 namespace App\Modules\Procurement\Services;
 
+use App\Modules\Inventory\Models\Product;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\PurchaseOrderApproval;
 use App\Modules\Procurement\Models\PurchaseOrderLine;
 use App\Modules\Procurement\Models\PurchaseOrderVersion;
 use App\Modules\Procurement\Models\SupplierQuotation;
-use App\Modules\Sales\Services\QuotationCalculationService;
 use App\Modules\Sales\Services\QuotationTemplateService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class PurchaseOrderService
 {
     public function __construct(
-        protected QuotationCalculationService $calculator,
         protected QuotationTemplateService $templates
     ) {}
 
@@ -83,6 +83,10 @@ class PurchaseOrderService
             $data['po_number'] = $data['po_number'] ?? $this->generateNumber($organizationId);
             $data['status'] = $data['status'] ?? 'draft';
             $data['revision_number'] = $data['revision_number'] ?? 1;
+            $data['verification_code'] = $data['verification_code'] ?? Str::upper(Str::random(12));
+            $data['vat_rate'] = 0;
+            $data['vat_amount'] = 0;
+            $data['vat_inclusive'] = false;
 
             if (empty($data['quotation_template_id'])) {
                 $defaultTemplate = $this->templates->getDefault($organizationId);
@@ -94,6 +98,7 @@ class PurchaseOrderService
 
             $po = PurchaseOrder::create($data);
             $this->syncLines($po, $lines);
+            $this->updateProductCostsFromLines($organizationId, $lines);
 
             return $this->loadFull($po);
         });
@@ -118,6 +123,7 @@ class PurchaseOrderService
 
             if ($lines !== null) {
                 $this->syncLines($po, $lines);
+                $this->updateProductCostsFromLines($po->organization_id, $lines);
             }
 
             return $this->loadFull($po->fresh());
@@ -304,7 +310,6 @@ class PurchaseOrderService
                 'quantity' => $line->quantity,
                 'unit' => $line->unit,
                 'unit_price' => $line->unit_price,
-                'vat_rate' => $line->vat_rate,
             ])->all();
 
             $po = $this->create($quotation->organization_id, $userId, array_merge([
@@ -317,12 +322,6 @@ class PurchaseOrderService
                     ? now()->addDays($quotation->delivery_days)->toDateString()
                     : null,
                 'payment_terms_days' => $quotation->payment_terms_days,
-                'subtotal' => $quotation->subtotal,
-                'vat_rate' => $quotation->vat_rate,
-                'vat_amount' => $quotation->vat_amount,
-                'vat_inclusive' => $quotation->vat_inclusive,
-                'total_amount' => $quotation->total_amount,
-                'terms' => $quotation->notes,
                 'lines' => $lines,
             ], $overrides));
 
@@ -385,17 +384,9 @@ class PurchaseOrderService
     {
         $po->lines()->forceDelete();
 
-        $vatInclusive = (bool) $po->vat_inclusive;
-        $totals = $this->calculator->calculateQuotationTotals(
-            $lines,
-            (float) $po->discount_amount,
-            $vatInclusive,
-            (float) $po->vat_rate
-        );
+        $totals = $this->calculatePoTotals($lines, (float) $po->discount_amount);
 
-        foreach ($lines as $index => $line) {
-            $calculated = $totals['lines'][$index] ?? $line;
-
+        foreach ($totals['lines'] as $index => $line) {
             PurchaseOrderLine::create([
                 'organization_id' => $po->organization_id,
                 'purchase_order_id' => $po->id,
@@ -408,10 +399,10 @@ class PurchaseOrderService
                 'unit' => $line['unit'] ?? 'pcs',
                 'expected_delivery_date' => $line['expected_delivery_date'] ?? null,
                 'unit_price' => $line['unit_price'] ?? 0,
-                'discount_amount' => $line['discount_amount'] ?? 0,
-                'vat_rate' => $line['vat_rate'] ?? $po->vat_rate,
-                'vat_amount' => $calculated['vat_amount'] ?? 0,
-                'line_total' => $calculated['line_total'] ?? 0,
+                'discount_amount' => 0,
+                'vat_rate' => 0,
+                'vat_amount' => 0,
+                'line_total' => $line['line_total'] ?? 0,
                 'warranty_months' => $line['warranty_months'] ?? null,
                 'warranty_terms' => $line['warranty_terms'] ?? null,
                 'procurement_category' => $line['procurement_category'] ?? null,
@@ -421,17 +412,78 @@ class PurchaseOrderService
     }
 
     /**
+     * Purchase orders use procurement cost only — no VAT on PO totals.
+     *
      * @param  array<int, array<string, mixed>>  $lines
-     * @return array{subtotal: float, vat_amount: float, total_amount: float}
+     * @return array{lines: array<int, array<string, mixed>>, subtotal: float, vat_rate: float, vat_amount: float, total_amount: float}
+     */
+    protected function calculatePoTotals(array $lines, float $discountAmount = 0): array
+    {
+        $subtotal = 0.0;
+        $calculatedLines = [];
+
+        foreach ($lines as $line) {
+            $qty = max(0, (float) ($line['quantity'] ?? 1));
+            $unitPrice = max(0, (float) ($line['unit_price'] ?? 0));
+            $lineTotal = round($qty * $unitPrice, 4);
+            $subtotal += $lineTotal;
+
+            $calculatedLines[] = array_merge($line, [
+                'discount_amount' => 0,
+                'vat_rate' => 0,
+                'vat_amount' => 0,
+                'line_total' => $lineTotal,
+            ]);
+        }
+
+        $subtotal = round($subtotal, 4);
+        $totalAmount = max(0, round($subtotal - $discountAmount, 4));
+
+        return [
+            'lines' => $calculatedLines,
+            'subtotal' => $subtotal,
+            'vat_rate' => 0,
+            'vat_amount' => 0,
+            'total_amount' => $totalAmount,
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return array{subtotal: float, vat_amount: float, total_amount: float, vat_rate: float}
      */
     protected function recalculateFromLines(array $lines, array $poData): array
     {
-        return $this->calculator->calculateQuotationTotals(
-            $lines,
-            (float) ($poData['discount_amount'] ?? 0),
-            (bool) ($poData['vat_inclusive'] ?? false),
-            (float) ($poData['vat_rate'] ?? 15)
-        );
+        $totals = $this->calculatePoTotals($lines, (float) ($poData['discount_amount'] ?? 0));
+
+        return [
+            'subtotal' => $totals['subtotal'],
+            'vat_rate' => 0,
+            'vat_amount' => 0,
+            'total_amount' => $totals['total_amount'],
+        ];
+    }
+
+    /**
+     * Update product standard cost from PO unit price. Never touches selling_price.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     */
+    protected function updateProductCostsFromLines(int $organizationId, array $lines): void
+    {
+        foreach ($lines as $line) {
+            $productId = $line['product_id'] ?? null;
+            $unitPrice = (float) ($line['unit_price'] ?? 0);
+
+            if (! $productId || $unitPrice <= 0) {
+                continue;
+            }
+
+            Product::query()
+                ->where('organization_id', $organizationId)
+                ->where('id', $productId)
+                ->update(['standard_cost' => $unitPrice]);
+        }
     }
 
     protected function recordApproval(

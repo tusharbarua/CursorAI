@@ -73,6 +73,7 @@ class DatabaseSeeder extends Seeder
             ['group' => 'banking', 'key' => 'account_number', 'value' => '123-4567890123'],
             ['group' => 'banking', 'key' => 'routing_number', 'value' => '090260123'],
             ['group' => 'banking', 'key' => 'swift_code', 'value' => 'DBBLBDDH'],
+            ['group' => 'procurement', 'key' => 'po_general_terms', 'value' => \App\Support\ProcurementPoTerms::DEFAULT_GENERAL_TERMS],
         ];
 
         foreach ($settings as $setting) {

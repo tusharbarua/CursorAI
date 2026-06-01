@@ -35,6 +35,7 @@ export interface PurchaseOrderLine {
   line_number?: number;
   description: string;
   product_id?: number | null;
+  product?: { id: number; sku?: string | null; name: string; category?: { name: string } | null };
   warehouse_id?: number | null;
   quantity: number;
   received_quantity?: number;
@@ -78,9 +79,13 @@ export interface PurchaseOrder {
   total_amount: number;
   currency: string;
   terms?: string | null;
+  payment_terms?: string | null;
+  general_terms?: string | null;
+  verification_code?: string | null;
   internal_notes?: string | null;
   delivery_address?: string | null;
   payment_terms_days?: number | null;
+  warehouse?: { id: number; name: string; code?: string };
   lines?: PurchaseOrderLine[];
   approvals?: PurchaseOrderApproval[];
   goods_received_notes?: GoodsReceivedNote[];

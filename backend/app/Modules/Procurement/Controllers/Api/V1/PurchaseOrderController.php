@@ -3,7 +3,10 @@
 namespace App\Modules\Procurement\Controllers\Api\V1;
 
 use App\Http\Controllers\Api\V1\ApiController;
+use App\Http\Resources\ProductResource;
 use App\Http\Resources\PurchaseOrderResource;
+use App\Modules\Inventory\Models\ProductCategory;
+use App\Modules\Inventory\Services\ProductService;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\SupplierQuotation;
 use App\Modules\Procurement\Requests\StorePurchaseOrderRequest;
@@ -20,8 +23,36 @@ class PurchaseOrderController extends ApiController
     public function __construct(
         protected PurchaseOrderService $purchaseOrders,
         protected PurchaseOrderPdfService $pdf,
-        protected PurchaseOrderMailService $mail
+        protected PurchaseOrderMailService $mail,
+        protected ProductService $products
     ) {}
+
+    public function productLookup(Request $request): JsonResponse
+    {
+        $paginator = $this->products->paginate(
+            $request->user()->organization_id,
+            array_merge(
+                $request->only(['search', 'category_id', 'sort']),
+                ['is_active' => true]
+            ),
+            min($request->integer('per_page', 50), 100)
+        );
+
+        return $this->paginated(
+            $paginator->through(fn ($p) => new ProductResource($p))
+        );
+    }
+
+    public function productCategories(Request $request): JsonResponse
+    {
+        $categories = ProductCategory::query()
+            ->where('organization_id', $request->user()->organization_id)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->paginate(min($request->integer('per_page', 100), 200));
+
+        return $this->paginated($categories);
+    }
 
     public function index(Request $request): JsonResponse
     {

@@ -18,6 +18,12 @@ import type { ProcurementDashboardStats } from "@/types/procurement";
 
 const modules = [
   {
+    title: "PO general terms",
+    description: "Default purchase order terms & conditions for PDF export",
+    href: "/procurement/settings/po-terms",
+    icon: ClipboardList,
+  },
+  {
     title: "Purchase orders",
     description: "PO creation, approval workflow, PDF export, and supplier email",
     href: "/procurement/purchase-orders",

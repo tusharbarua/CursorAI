@@ -48,14 +48,12 @@
         .totals-box { width: 55%; max-width: 260px; margin-left: auto; margin-top: 10px; border: 1px solid #cbd5e1; table-layout: fixed; }
         .totals-box td { padding: 5px 8px; }
         .totals-box .grand { background: #059669; color: #fff; font-weight: bold; font-size: 11px; }
-        .terms-box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; margin-top: 8px; font-size: 9px; }
-        .approval-box { border: 1px solid #bbf7d0; background: #f0fdf4; padding: 10px; margin-top: 12px; }
-        .approval-table { width: 100%; border-collapse: collapse; font-size: 8px; }
-        .approval-table th { background: #ecfdf5; padding: 4px; text-align: left; color: #047857; }
-        .approval-table td { padding: 4px; border-bottom: 1px solid #d1fae5; }
-        .badge { display: inline-block; background: #ecfdf5; color: #047857; padding: 2px 6px; border-radius: 3px; font-size: 8px; font-weight: bold; text-transform: uppercase; }
+        .terms-box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; margin-top: 8px; font-size: 9px; white-space: pre-wrap; }
         .signature-area { margin-top: 24px; }
         .sig-line { border-top: 1px solid #94a3b8; margin-top: 40px; padding-top: 4px; font-size: 9px; }
+        .qr-box { text-align: center; }
+        .qr-box img { width: 90px; height: 90px; }
+        .verify-code { font-family: monospace; font-size: 8px; color: #64748b; margin-top: 4px; }
     </style>
 </head>
 <body>
@@ -73,7 +71,7 @@
                 <td width="45%">
                     <div class="doc-title">{{ $template?->header_title ?? 'Purchase Order' }}</div>
                     <div class="doc-meta">
-                        <strong>{{ $po->po_number }}</strong> &nbsp;|&nbsp; Rev {{ $po->revision_number }}<br>
+                        <strong>PO Ref: {{ $po->po_number }}</strong> &nbsp;|&nbsp; Rev {{ $po->revision_number }}<br>
                         Date: {{ $po->order_date?->format('d M Y') }}
                         @if($po->expected_delivery_date) &nbsp;|&nbsp; Expected: {{ $po->expected_delivery_date->format('d M Y') }} @endif
                     </div>
@@ -85,8 +83,13 @@
     <div class="footer">
         <table width="100%">
             <tr>
-                <td>{{ $template?->footer_text ?? 'Alektra Renewable — Procurement Department' }}</td>
-                <td class="text-right">Page <span class="page-num"></span></td>
+                <td>{{ $template?->footer_thank_you ?? 'Alektra Renewable — Procurement Department' }}</td>
+                <td class="text-right">
+                    @if($verificationCode)
+                        Verify: {{ $verificationCode }} &nbsp;|&nbsp;
+                    @endif
+                    Page <span class="page-num"></span>
+                </td>
             </tr>
         </table>
     </div>
@@ -127,19 +130,19 @@
     </div>
 
     <div class="section">
-        <div class="section-title">Delivery &amp; Payment Terms</div>
+        <div class="section-title">Delivery Information</div>
         <table class="info-grid">
             <tr>
                 <td>
                     <div class="label">Delivery Address</div>
-                    <div class="value" style="font-weight:normal;">{{ $po->delivery_address ?? $po->warehouse?->name ?? 'As per warehouse' }}</div>
+                    <div class="value" style="font-weight:normal;">{{ $po->delivery_address ?? '—' }}</div>
                     @if($po->project)
                         <div style="margin-top:6px;"><span class="label">Project:</span> {{ $po->project->name }}</div>
                     @endif
                 </td>
                 <td>
-                    <div class="label">Payment Terms</div>
-                    <div class="value">{{ $po->payment_terms_days ?? $supplier?->payment_terms_days ?? 30 }} days from invoice</div>
+                    <div class="label">Receiving Warehouse</div>
+                    <div class="value">{{ $warehouse?->name ?? '—' }}</div>
                     @if($po->expected_delivery_date)
                         <div style="margin-top:6px;"><span class="label">Expected Delivery:</span> {{ $po->expected_delivery_date->format('d M Y') }}</div>
                     @endif
@@ -154,34 +157,29 @@
         <table class="items-table">
             <thead>
                 <tr>
-                    <th width="4%">#</th>
-                    <th width="36%">Description</th>
+                    <th width="4%" class="text-center">SN</th>
+                    <th width="12%">SKU</th>
+                    <th width="34%">Product Name</th>
                     <th width="8%" class="text-center">Qty</th>
                     <th width="6%">Unit</th>
-                    <th width="12%" class="text-right">Unit Price</th>
-                    <th width="8%" class="text-right">Disc.</th>
-                    <th width="8%" class="text-right">VAT</th>
-                    <th width="12%" class="text-right">Total</th>
+                    <th width="14%" class="text-right">Unit Price</th>
+                    <th width="14%" class="text-right">Total Price</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($lines as $line)
                 <tr>
-                    <td>{{ $line->line_number }}</td>
+                    <td class="text-center">{{ $line->line_number }}</td>
+                    <td>{{ $line->product?->sku ?? '—' }}</td>
                     <td>
-                        {{ $line->description }}
-                        @if($line->procurement_category)
-                            <br><span class="badge">{{ $line->procurement_category }}</span>
-                        @endif
-                        @if($line->warranty_months)
-                            <br><span style="font-size:7px;color:#64748b;">Warranty: {{ $line->warranty_months }} months</span>
+                        {{ $line->product?->name ?? $line->description }}
+                        @if($line->product?->category)
+                            <br><span style="font-size:7px;color:#64748b;">{{ $line->product->category->name }}</span>
                         @endif
                     </td>
                     <td class="text-center">{{ number_format((float) $line->quantity, 2) }}</td>
                     <td>{{ $line->unit }}</td>
                     <td class="text-right">{{ number_format((float) $line->unit_price, 2) }}</td>
-                    <td class="text-right">{{ number_format((float) $line->discount_amount, 2) }}</td>
-                    <td class="text-right">{{ number_format((float) $line->vat_amount, 2) }}</td>
                     <td class="text-right"><strong>{{ number_format((float) $line->line_total, 2) }}</strong></td>
                 </tr>
                 @endforeach
@@ -189,64 +187,39 @@
         </table>
 
         <table class="totals-box">
-            <tr><td>Subtotal</td><td class="text-right">{{ number_format((float) $po->subtotal, 2) }} {{ $po->currency }}</td></tr>
-            @if((float) $po->discount_amount > 0)
-            <tr><td>Discount</td><td class="text-right">-{{ number_format((float) $po->discount_amount, 2) }}</td></tr>
-            @endif
-            <tr><td>VAT ({{ number_format((float) $po->vat_rate, 2) }}%)</td><td class="text-right">{{ number_format((float) $po->vat_amount, 2) }}</td></tr>
             <tr class="grand"><td>Grand Total</td><td class="text-right">{{ number_format((float) $po->total_amount, 2) }} {{ $po->currency }}</td></tr>
         </table>
     </div>
 
-    @if($po->terms)
+    @if(!empty($paymentTerms))
     <div class="section">
-        <div class="section-title">Terms &amp; Conditions</div>
-        <div class="terms-box">{!! nl2br(e($po->terms)) !!}</div>
+        <div class="section-title">Payment Terms &amp; Conditions</div>
+        <div class="terms-box">{!! nl2br(e($paymentTerms)) !!}</div>
     </div>
     @endif
 
-    @if($approvals && $approvals->count())
+    @if(!empty($generalTerms))
     <div class="section">
-        <div class="section-title">Approval History</div>
-        <div class="approval-box">
-            <table class="approval-table">
-                <thead>
-                    <tr>
-                        <th>Date</th>
-                        <th>Action</th>
-                        <th>Level</th>
-                        <th>By</th>
-                        <th>Comments</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($approvals as $approval)
-                    <tr>
-                        <td>{{ $approval->created_at?->format('d M Y H:i') }}</td>
-                        <td><span class="badge">{{ str_replace('_', ' ', $approval->action) }}</span></td>
-                        <td>{{ $approval->approval_level ?? '—' }}</td>
-                        <td>{{ $approval->user?->name ?? '—' }}</td>
-                        <td>{{ $approval->comments ?? '—' }}</td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
-            @if($po->approved_at && $po->approver)
-            <div style="margin-top:8px;font-size:9px;">
-                <strong>Final Approval:</strong> {{ $po->approver->name }} on {{ $po->approved_at->format('d M Y') }}
-            </div>
-            @endif
-        </div>
+        <div class="section-title">General Terms &amp; Conditions</div>
+        <div class="terms-box">{!! nl2br(e($generalTerms)) !!}</div>
     </div>
     @endif
 
     <div class="signature-area">
         <table width="100%">
             <tr>
-                <td width="50%">
+                <td width="35%">
+                    @if($qrUrl)
+                        <div class="qr-box">
+                            <img src="{{ $qrUrl }}" alt="Verification QR">
+                            <div class="verify-code">{{ $verificationCode }}</div>
+                        </div>
+                    @endif
+                </td>
+                <td width="32%">
                     <div class="sig-line">Authorized Signatory — Alektra Renewable</div>
                 </td>
-                <td width="50%">
+                <td width="33%">
                     <div class="sig-line">Supplier Acknowledgement</div>
                 </td>
             </tr>

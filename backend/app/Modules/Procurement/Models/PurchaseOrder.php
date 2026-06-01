@@ -24,9 +24,9 @@ class PurchaseOrder extends Model
         'rfq_id', 'supplier_quotation_id', 'warehouse_id', 'quotation_template_id',
         'parent_po_id', 'revision_number', 'order_date', 'expected_delivery_date',
         'status', 'subtotal', 'discount_amount', 'vat_rate', 'vat_amount', 'vat_type',
-        'vat_inclusive', 'total_amount', 'currency', 'terms', 'internal_notes',
+        'vat_inclusive', 'total_amount', 'currency', 'terms', 'payment_terms', 'internal_notes',
         'delivery_address', 'payment_terms_days', 'delivery_schedule',
-        'approved_by', 'approved_at', 'sent_at', 'created_by',
+        'approved_by', 'approved_at', 'sent_at', 'verification_code', 'created_by',
     ];
 
     protected function casts(): array

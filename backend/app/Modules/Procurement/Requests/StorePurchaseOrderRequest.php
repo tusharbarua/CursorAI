@@ -24,6 +24,7 @@ class StorePurchaseOrderRequest extends BaseFormRequest
             'vat_inclusive' => ['nullable', 'boolean'],
             'currency' => ['nullable', 'string', 'size:3'],
             'terms' => ['nullable', 'string'],
+            'payment_terms' => ['nullable', 'string'],
             'internal_notes' => ['nullable', 'string'],
             'delivery_address' => ['nullable', 'string'],
             'payment_terms_days' => ['nullable', 'integer', 'min:0'],

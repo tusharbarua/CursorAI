@@ -18,6 +18,7 @@ use App\Modules\Inventory\Controllers\Api\V1\StockMovementController;
 use App\Modules\Inventory\Controllers\Api\V1\StockTransferController;
 use App\Modules\Inventory\Controllers\Api\V1\WarehouseController;
 use App\Modules\Procurement\Controllers\Api\V1\GoodsReceivedNoteController;
+use App\Modules\Procurement\Controllers\Api\V1\ProcurementSettingsController;
 use App\Modules\Procurement\Controllers\Api\V1\PurchaseOrderController;
 use App\Modules\Procurement\Controllers\Api\V1\SupplierController;
 use App\Modules\Procurement\Controllers\Api\V1\SupplierQuotationController;
@@ -179,6 +180,10 @@ Route::prefix('v1')->group(function () {
             Route::get('suppliers/{supplier}/transactions', [SupplierController::class, 'transactions'])->name('suppliers.transactions');
 
             Route::get('purchase-orders/dashboard-stats', [PurchaseOrderController::class, 'dashboardStats'])->name('purchase-orders.dashboard-stats');
+            Route::get('purchase-orders/products/lookup', [PurchaseOrderController::class, 'productLookup'])->name('purchase-orders.products.lookup');
+            Route::get('purchase-orders/products/categories', [PurchaseOrderController::class, 'productCategories'])->name('purchase-orders.products.categories');
+            Route::get('settings', [ProcurementSettingsController::class, 'show'])->name('settings.show');
+            Route::put('settings/po-terms', [ProcurementSettingsController::class, 'updatePoTerms'])->name('settings.po-terms');
             Route::get('purchase-orders/{purchase_order}/pdf', [PurchaseOrderController::class, 'pdf'])->name('purchase-orders.pdf');
             Route::get('purchase-orders/{purchase_order}/preview', [PurchaseOrderController::class, 'preview'])->name('purchase-orders.preview');
             Route::post('purchase-orders/{purchase_order}/email', [PurchaseOrderController::class, 'email'])->name('purchase-orders.email');
