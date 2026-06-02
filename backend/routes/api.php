@@ -134,6 +134,7 @@ Route::prefix('v1')->group(function () {
 
             Route::post('quotation-templates/{quotation_template}/logo', [QuotationTemplateController::class, 'uploadLogo'])->name('quotation-templates.logo');
             Route::post('quotation-templates/{quotation_template}/cover', [QuotationTemplateController::class, 'uploadCover'])->name('quotation-templates.cover');
+            Route::post('quotation-templates/{quotation_template}/signature', [QuotationTemplateController::class, 'uploadSignature'])->name('quotation-templates.signature');
             Route::post('quotation-templates/{quotation_template}/watermark', [QuotationTemplateController::class, 'uploadWatermark'])->name('quotation-templates.watermark');
             Route::apiResource('quotation-templates', QuotationTemplateController::class);
 

@@ -197,13 +197,77 @@
             line-height: 1.45;
             text-align: center;
         }
+
+        /* Cover page (Page 1) — single A4, same margins as quotation body */
+        .cover-page {
+            page-break-after: always;
+            page-break-inside: avoid;
+            font-family: DejaVu Sans, sans-serif;
+        }
+        .brand-highlight { font-weight: bold; color: {{ $cover['brandColor'] ?? '#065f46' }}; }
+        .cover-top-bar { border-collapse: collapse; margin-bottom: 6pt; }
+        .cover-top-bar td { vertical-align: top; padding: 0 3pt; }
+        .cover-top-left { text-align: left; }
+        .cover-top-center { text-align: center; }
+        .cover-top-right { text-align: right; }
+        .cover-meta-label { font-size: 7pt; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; }
+        .cover-meta-label--spaced { margin-top: 4pt; }
+        .cover-meta-value { font-size: 8.5pt; font-weight: bold; color: #0f172a; margin-top: 1pt; }
+        .cover-meta-email { font-size: 7.5pt; color: #334155; margin-top: 1pt; }
+        .cover-client-name { font-size: 10.5pt; font-weight: bold; color: {{ $cover['brandColor'] ?? '#065f46' }}; margin-top: 2pt; line-height: 1.2; letter-spacing: 0.2px; }
+        .cover-image-wrap {
+            width: 100%;
+            margin: 5pt 0 7pt;
+            overflow: hidden;
+            line-height: 0;
+        }
+        .cover-image {
+            width: 100%;
+            height: auto;
+            max-height: 130pt;
+            display: block;
+        }
+        .cover-title {
+            text-align: center;
+            font-family: DejaVu Sans, sans-serif;
+            font-size: 16pt;
+            font-weight: bold;
+            color: {{ $cover['brandColor'] ?? '#065f46' }};
+            margin: 0 0 7pt;
+            line-height: 1.12;
+            letter-spacing: 0.8pt;
+        }
+        .cover-welcome {
+            font-size: 9pt;
+            line-height: 1.38;
+            color: #334155;
+            text-align: justify;
+            margin-bottom: 6pt;
+        }
+        .cover-welcome p { margin: 0; }
+        .cover-welcome p + p { margin-top: 18pt; }
+        .cover-footer { border-collapse: collapse; margin-top: 4pt; }
+        .cover-footer td { vertical-align: bottom; padding-top: 4pt; }
+        .cover-closing-salutation { font-size: 8pt; color: #334155; margin-bottom: 5pt; }
+        .cover-signature-heading { font-size: 7.5pt; margin-bottom: 4pt; letter-spacing: 0.4px; font-weight: bold; }
+        .cover-signature-line { border-bottom: 1px solid #94a3b8; width: 68%; margin: 4pt 0 4pt; height: 14pt; }
+        .cover-signature-image { max-height: 36pt; max-width: 120pt; margin: 2pt 0 4pt; }
+        .cover-signature-name { font-size: 8pt; font-weight: bold; color: #0f172a; letter-spacing: 0.2px; }
+        .cover-signature-title { font-size: 7.5pt; color: #475569; margin-top: 1pt; }
+        .cover-signature-email { font-size: 7pt; color: #64748b; margin-top: 1pt; }
+        .cover-qr { text-align: center; }
+        .cover-qr-label { font-size: 7pt; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 3pt; }
+        .cover-qr-image { width: 72pt; height: 72pt; }
+        .cover-qr-ref { font-size: 6.5pt; color: {{ $cover['brandColor'] ?? '#065f46' }}; font-family: DejaVu Sans Mono, monospace; margin-top: 3pt; font-weight: bold; }
     </style>
 </head>
 <body>
 
+    @include('pdf.partials.quotation-cover', ['cover' => $cover, 'qrUrl' => $qrUrl])
+
     <div class="brand-header">
         <div class="brand-left">
-            @if($template?->logo_path && file_exists(public_path('storage/' . $template->logo_path)))
+            @if($template?->logo_path && \App\Support\PdfImage::isDomPdfSupported(public_path('storage/' . $template->logo_path)))
                 <img src="{{ public_path('storage/' . $template->logo_path) }}" class="logo" alt="Logo">
             @else
                 <div class="company-name">Alektra Renewable</div>

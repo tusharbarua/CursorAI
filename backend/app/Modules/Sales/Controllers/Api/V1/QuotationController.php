@@ -146,12 +146,30 @@ class QuotationController extends ApiController
 
     public function pdf(Quotation $quotation)
     {
-        return $this->pdf->download($quotation);
+        try {
+            return $this->pdf->download($quotation);
+        } catch (Throwable $e) {
+            Log::error('Quotation PDF download failed', [
+                'quotation_id' => $quotation->id,
+                'message' => $e->getMessage(),
+            ]);
+
+            return $this->error('Failed to generate quotation PDF. Please check proposal cover/logo images are PNG or JPEG.', 500);
+        }
     }
 
     public function preview(Quotation $quotation)
     {
-        return $this->pdf->stream($quotation);
+        try {
+            return $this->pdf->stream($quotation);
+        } catch (Throwable $e) {
+            Log::error('Quotation PDF preview failed', [
+                'quotation_id' => $quotation->id,
+                'message' => $e->getMessage(),
+            ]);
+
+            return $this->error('Failed to generate quotation PDF preview.', 500);
+        }
     }
 
     public function email(Request $request, Quotation $quotation): JsonResponse

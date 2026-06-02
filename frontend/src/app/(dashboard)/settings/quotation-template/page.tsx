@@ -78,7 +78,7 @@ export default function QuotationTemplateSettingsPage() {
     onError: (err) => toast.error(getApiErrorMessage(err, "Failed to save template")),
   });
 
-  const uploadFile = async (endpoint: "logo" | "cover" | "watermark", file: File, field: string) => {
+  const uploadFile = async (endpoint: "logo" | "cover" | "watermark" | "signature", file: File, field: string) => {
     if (!defaultTemplate || !canUploadLogo) return;
     const fd = new FormData();
     fd.append(field, file);
@@ -112,7 +112,7 @@ export default function QuotationTemplateSettingsPage() {
         description="Branding, cover image, watermark, proposal text, and banking for PDF proposals"
       />
 
-      <div className="grid gap-6 xl:grid-cols-3">
+      <div className="grid gap-6 xl:grid-cols-2 2xl:grid-cols-4">
         <Card>
           <CardHeader><CardTitle>Branding &amp; images</CardTitle></CardHeader>
           <CardContent className="space-y-5">
@@ -135,7 +135,65 @@ export default function QuotationTemplateSettingsPage() {
               <Label>Proposal cover image</Label>
               <ImagePreview url={(form as QuotationTemplate & { cover_image_url?: string }).cover_image_url} label="cover" />
               <PermissionGate action={ACTION_PERMISSIONS.settings.quotationLogo}>
-                <Input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && uploadFile("cover", e.target.files[0], "cover")} />
+                <Input type="file" accept="image/png,image/jpeg,image/gif" onChange={(e) => e.target.files?.[0] && uploadFile("cover", e.target.files[0], "cover")} />
+              </PermissionGate>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Cover page settings</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>Prepared by name</Label>
+              <Input
+                value={styling.prepared_by_name ?? ""}
+                disabled={!canEditTemplate}
+                onChange={(e) => setForm({ ...form, styling: { ...styling, prepared_by_name: e.target.value } })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Prepared by email</Label>
+              <Input
+                type="email"
+                value={styling.prepared_by_email ?? ""}
+                disabled={!canEditTemplate}
+                onChange={(e) => setForm({ ...form, styling: { ...styling, prepared_by_email: e.target.value } })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Signature name</Label>
+              <Input
+                value={styling.signature_name ?? ""}
+                disabled={!canEditTemplate}
+                onChange={(e) => setForm({ ...form, styling: { ...styling, signature_name: e.target.value } })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Signature title</Label>
+              <Input
+                value={styling.signature_title ?? ""}
+                disabled={!canEditTemplate}
+                onChange={(e) => setForm({ ...form, styling: { ...styling, signature_title: e.target.value } })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Verification URL base</Label>
+              <Input
+                value={styling.verification_url_base ?? ""}
+                disabled={!canEditTemplate}
+                placeholder="https://erp.alektra.com.bd/verify/quotation"
+                onChange={(e) => setForm({ ...form, styling: { ...styling, verification_url_base: e.target.value } })}
+              />
+              <p className="text-xs text-muted-foreground">
+                QR encodes: base URL + / + quotation verification code
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label>Signature image (cover page)</Label>
+              <ImagePreview url={(form as QuotationTemplate & { signature_image_url?: string }).signature_image_url} label="signature" />
+              <PermissionGate action={ACTION_PERMISSIONS.settings.quotationLogo}>
+                <Input type="file" accept="image/png,image/jpeg,image/gif" onChange={(e) => e.target.files?.[0] && uploadFile("signature", e.target.files[0], "signature")} />
               </PermissionGate>
             </div>
           </CardContent>

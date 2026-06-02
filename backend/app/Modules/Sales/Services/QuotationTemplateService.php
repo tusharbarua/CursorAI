@@ -114,6 +114,20 @@ class QuotationTemplateService
         return $template->fresh();
     }
 
+    public function uploadSignature(QuotationTemplate $template, UploadedFile $file): QuotationTemplate
+    {
+        $path = $file->store(
+            'quotation-templates/' . $template->organization_id,
+            'public'
+        );
+
+        $styling = $template->styling ?? [];
+        $styling['signature_image_path'] = $path;
+        $template->update(['styling' => $styling]);
+
+        return $template->fresh();
+    }
+
     protected function clearDefault(int $organizationId, ?int $exceptId = null): void
     {
         QuotationTemplate::query()

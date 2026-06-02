@@ -53,20 +53,22 @@ function extractTextOrigins(string $stream): array
 }
 
 /** @return list<float> */
-function extractContentRightEdges(string $stream): array
+function extractContentRightEdges(string $stream, float $leftMargin, float $contentRight): array
 {
     $edges = [];
+    $leftPattern = preg_quote(sprintf('%.3f', $leftMargin), '/');
+    $rightPattern = preg_quote(sprintf('%.3f', $contentRight), '/');
 
-    if (preg_match_all('/72\.000\s+[\d.+-]+\s+m\s+523\.280/m', $stream, $matches)) {
+    if (preg_match_all("/{$leftPattern}\s+[\d.+-]+\s+m\s+{$rightPattern}/m", $stream, $matches)) {
         foreach ($matches[0] as $_) {
-            $edges[] = 523.28;
+            $edges[] = $contentRight;
         }
     }
 
     if (preg_match_all('/([\d.+-]+)\s+([\d.+-]+)\s+([\d.+-]+)\s+([\d.+-]+)\s+re/m', $stream, $matches, PREG_SET_ORDER)) {
         foreach ($matches as $match) {
             $right = (float) $match[1] + (float) $match[3];
-            if ($right <= 524.0) {
+            if ($right <= ($contentRight + 1.0)) {
                 $edges[] = $right;
             }
         }
@@ -90,8 +92,8 @@ if ($streams === []) {
     exit(1);
 }
 
-$pageWidth = 595.28;
-$pageHeight = 841.89;
+$pageWidth = PdfRenderer::PAGE_WIDTH_PT;
+$pageHeight = PdfRenderer::PAGE_HEIGHT_PT;
 $expected = PdfRenderer::marginPoints();
 $contentRight = $pageWidth - $expected['right'];
 $leftTolerance = 8.0;
@@ -118,7 +120,7 @@ foreach ($streams as $index => $stream) {
     $rightMost = max(array_column($inContent, 'x'));
     $topMostY = max(array_column($inContent, 'y'));
     $bottomMostY = min(array_column($inContent, 'y'));
-    $drawnRight = extractContentRightEdges($stream);
+    $drawnRight = extractContentRightEdges($stream, $expected['left'], $contentRight);
 
     $topMargin = $pageHeight - $topMostY;
     $bottomMargin = $bottomMostY;
@@ -151,9 +153,11 @@ foreach ($streams as $index => $stream) {
 }
 
 echo sprintf(
-    "Expected: top/bottom %.0f pt (1.5 in), left/right %.0f pt (1 in)\n",
+    "Expected: top/bottom %.0f pt (~%.2f in), left/right %.0f pt (~%.2f in)\n",
     $expected['top'],
-    $expected['left']
+    $expected['top'] / 72,
+    $expected['left'],
+    $expected['left'] / 72
 );
 
 if (! $allPagesPass) {

@@ -18,6 +18,6 @@ body {
 }
 
 body {
-    margin: 108pt 72pt;
-    width: 451.28pt;
+    margin: 100pt 58pt;
+    width: 479.28pt;
 }

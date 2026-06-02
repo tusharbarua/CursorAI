@@ -79,6 +79,7 @@ return [
         'logo' => 'quotations',
         'cover' => 'quotations',
         'watermark' => 'quotations',
+        'signature' => 'quotations',
         'lookup' => 'quotations',
         'categories' => 'quotations',
         'image' => 'products',

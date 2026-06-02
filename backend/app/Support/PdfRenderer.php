@@ -6,19 +6,38 @@ use Barryvdh\DomPDF\PDF;
 
 class PdfRenderer
 {
-    public const MARGIN_TOP_BOTTOM = '1.5in';
+    public const PAGE_WIDTH_PT = 595.28;
 
-    public const MARGIN_LEFT_RIGHT = '1in';
+    public const PAGE_HEIGHT_PT = 841.89;
+
+    public const MARGIN_TOP_PT = 100.0;
+
+    public const MARGIN_BOTTOM_PT = 100.0;
+
+    public const MARGIN_LEFT_PT = 58.0;
+
+    public const MARGIN_RIGHT_PT = 58.0;
+
+    /** ~1.39in */
+    public const MARGIN_TOP_BOTTOM = '100pt';
+
+    /** ~0.81in */
+    public const MARGIN_LEFT_RIGHT = '58pt';
 
     /** @return array{top: float, right: float, bottom: float, left: float} Points (72pt = 1in). */
     public static function marginPoints(): array
     {
         return [
-            'top' => 108.0,
-            'right' => 72.0,
-            'bottom' => 108.0,
-            'left' => 72.0,
+            'top' => self::MARGIN_TOP_PT,
+            'right' => self::MARGIN_RIGHT_PT,
+            'bottom' => self::MARGIN_BOTTOM_PT,
+            'left' => self::MARGIN_LEFT_PT,
         ];
+    }
+
+    public static function contentWidthPoints(): float
+    {
+        return self::PAGE_WIDTH_PT - self::MARGIN_LEFT_PT - self::MARGIN_RIGHT_PT;
     }
 
     public static function configure(PDF $pdf): PDF

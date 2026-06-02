@@ -7,6 +7,7 @@ use App\Modules\Sales\Models\QuotationTemplate;
 use App\Support\CompanyBankDetails;
 use App\Support\EnvironmentalImpactCalculator;
 use App\Support\PdfRenderer;
+use App\Support\QuotationCoverPage;
 use App\Support\QuotationTermsRenderer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
@@ -39,13 +40,6 @@ class QuotationPdfService
             $template?->bank_details
         );
 
-        $verificationUrl = $quotation->verification_code
-            ? url("/verify/quotation/{$quotation->verification_code}")
-            : null;
-        $qrUrl = $verificationUrl
-            ? 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=' . urlencode($verificationUrl)
-            : null;
-
         $environmentalImpact = $this->environmentalImpact->forQuotation($quotation);
 
         $termsIntro = null;
@@ -77,10 +71,13 @@ class QuotationPdfService
 
         $warrantyNotes = $this->termsRenderer->render($template?->warranty_notes, $quotation);
         $termsDisclaimer = $this->termsRenderer->render($template?->disclaimer, $quotation);
+        $cover = QuotationCoverPage::resolve($quotation, $template);
+        $qrUrl = $cover['qrUrl'];
 
         return PdfRenderer::configure(Pdf::loadView('pdf.quotation', [
             'quotation' => $quotation,
             'template' => $template,
+            'cover' => $cover,
             'customerName' => $customer?->name ?? $quotation->guest_name ?? 'Valued Customer',
             'contactPerson' => $quotation->contact_person ?? $customer?->contact_person,
             'phone' => $customer?->phone ?? $quotation->guest_phone,

@@ -45,6 +45,11 @@ class QuotationTemplateSeeder extends Seeder
                 'secondary_color' => '#1e293b',
                 'accent_color' => '#ecfdf5',
                 'cover_image_path' => 'quotation-templates/default/proposal-cover.png',
+                'prepared_by_name' => 'Fahmida Sharmin',
+                'prepared_by_email' => 'contact@alektraepc.com',
+                'signature_name' => 'ENGR FAHMIDA SHARMIN',
+                'signature_title' => 'Assistant Engineer',
+                'verification_url_base' => 'https://erp.alektra.com.bd/verify/quotation',
             ],
         ]);
     }

@@ -133,9 +133,16 @@ export interface QuotationTemplate {
     accent_color?: string;
     cover_image_path?: string;
     watermark_path?: string;
+    signature_image_path?: string;
     welcome_message?: string;
     default_validity_days?: number;
+    prepared_by_name?: string;
+    prepared_by_email?: string;
+    signature_name?: string;
+    signature_title?: string;
+    verification_url_base?: string;
   };
+  signature_image_url?: string;
 }
 
 export interface QuotationTermClause {

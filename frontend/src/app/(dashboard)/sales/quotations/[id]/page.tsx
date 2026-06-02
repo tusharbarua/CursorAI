@@ -63,6 +63,7 @@ export default function QuotationDetailPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("builder");
   const [emailOpen, setEmailOpen] = useState(false);
+  const [pdfDownloading, setPdfDownloading] = useState(false);
   const [emailTo, setEmailTo] = useState("");
   const [approveOpen, setApproveOpen] = useState(false);
   const [approveComment, setApproveComment] = useState("");
@@ -201,8 +202,15 @@ export default function QuotationDetailPage() {
   });
 
   const downloadPdf = async () => {
-    const blob = await fetchQuotationPdfBlob(id, true);
-    openPdfBlob(blob, `${quotation?.quotation_number}.pdf`);
+    setPdfDownloading(true);
+    try {
+      const blob = await fetchQuotationPdfBlob(id, true);
+      openPdfBlob(blob, `${quotation?.quotation_number}.pdf`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to download PDF"));
+    } finally {
+      setPdfDownloading(false);
+    }
   };
 
   const editable =
@@ -245,9 +253,9 @@ export default function QuotationDetailPage() {
               Save
             </Button>
           )}
-          <Button variant="outline" onClick={downloadPdf}>
+          <Button variant="outline" onClick={downloadPdf} disabled={pdfDownloading}>
             <Download className="mr-2 h-4 w-4" />
-            PDF
+            {pdfDownloading ? "Generating PDF…" : "PDF"}
           </Button>
           <PermissionGate action={ACTION_PERMISSIONS.quotation.email}>
             <Button variant="outline" onClick={() => setEmailOpen(true)}>
