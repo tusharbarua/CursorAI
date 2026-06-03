@@ -15,7 +15,7 @@ class RolePermissionSeeder extends Seeder
         'sales' => ['customers', 'leads', 'quotations', 'proposals', 'sales-orders', 'invoices', 'delivery-challans', 'suppliers'],
         'inventory' => ['warehouses', 'products', 'stock-levels', 'stock-movements', 'stock-transfers'],
         'procurement' => ['purchase-requests', 'rfqs', 'purchase-orders', 'vendor-bills'],
-        'projects' => ['projects', 'project-tasks', 'project-milestones', 'net-metering', 'site-visits', 'documents'],
+        'projects' => ['projects', 'project-tasks', 'project-milestones', 'net-metering', 'site-visits', 'documents', 'installation-certificates'],
         'solar' => ['bom-templates', 'project-boms', 'calculators'],
         'hr' => ['employees', 'attendances', 'leave-requests', 'payroll-runs', 'expense-claims'],
         'documents' => ['document-folders', 'documents'],
@@ -67,16 +67,37 @@ class RolePermissionSeeder extends Seeder
                 ->orWhere('name', 'like', 'sales.invoices.%')
                 ->orWhere('name', 'like', 'sales.suppliers.%')
                 ->orWhere('name', 'like', 'procurement.%')
+                ->orWhere('name', 'inventory.products.view')
+                ->orWhere('name', 'inventory.products.manage')
+                ->orWhere('name', 'like', 'notifications.%')
                 ->get(),
             'sales' => Permission::whereIn('module', ['sales', 'projects'])
                 ->where('name', 'not like', '%.delete')
+                ->where('name', '!=', 'projects.installation-certificates.update')
                 ->get(),
-            'procurement' => Permission::whereIn('module', ['procurement', 'inventory'])->get(),
+            'procurement' => Permission::where('module', 'procurement')
+                ->orWhere(function ($query) {
+                    $query->where('module', 'inventory')
+                        ->whereNotIn('name', [
+                            'inventory.products.create',
+                            'inventory.products.update',
+                            'inventory.products.delete',
+                            'inventory.products.manage',
+                        ]);
+                })
+                ->get(),
             'store-manager' => Permission::where('module', 'inventory')
+                ->whereNotIn('name', [
+                    'inventory.products.create',
+                    'inventory.products.update',
+                    'inventory.products.delete',
+                    'inventory.products.manage',
+                ])
                 ->orWhere('name', 'like', 'procurement.purchase-orders.%')
                 ->get(),
             'engineer' => Permission::whereIn('module', ['projects', 'solar', 'documents'])
                 ->where('name', 'not like', '%.delete')
+                ->where('name', '!=', 'projects.installation-certificates.update')
                 ->get(),
             'hr' => Permission::where('module', 'hr')->get(),
             'viewer' => Permission::where('name', 'like', '%.view')->get(),

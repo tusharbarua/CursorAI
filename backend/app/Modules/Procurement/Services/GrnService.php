@@ -4,6 +4,8 @@ namespace App\Modules\Procurement\Services;
 
 use App\Modules\Inventory\Services\StockService;
 use App\Modules\Procurement\Models\GoodsReceivedNote;
+use App\Modules\Core\Models\User;
+use App\Support\DocumentSequenceService;
 use App\Modules\Procurement\Models\GrnItem;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\PurchaseOrderLine;
@@ -15,26 +17,18 @@ class GrnService
 {
     public function __construct(
         protected StockService $stock,
-        protected PurchaseOrderService $purchaseOrders
+        protected PurchaseOrderService $purchaseOrders,
+        protected DocumentSequenceService $sequences
     ) {}
 
-    public function generateNumber(int $organizationId): string
+    public function generateNumber(int $organizationId, ?User $generatedBy = null): string
     {
-        $year = now()->format('Y');
-        $prefix = "GRN-{$year}-";
-
-        $last = GoodsReceivedNote::withTrashed()
-            ->where('organization_id', $organizationId)
-            ->where('grn_number', 'like', "{$prefix}%")
-            ->orderByDesc('grn_number')
-            ->value('grn_number');
-
-        $next = 1;
-        if ($last && preg_match('/-(\d{5})$/', $last, $matches)) {
-            $next = (int) $matches[1] + 1;
-        }
-
-        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+        return $this->sequences->next(
+            $organizationId,
+            DocumentSequenceService::TYPE_GRN,
+            null,
+            $generatedBy
+        );
     }
 
     public function paginate(int $organizationId, array $filters = [], int $perPage = 25): LengthAwarePaginator

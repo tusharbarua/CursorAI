@@ -70,6 +70,8 @@
         .line-spec-item--long { white-space: normal; }
         .line-spec-label { font-weight: bold; color: #475569; }
         .line-spec-sep { white-space: normal; }
+        .line-per-watt-summary { font-size: 8px; color: #334155; margin-top: 4px; line-height: 1.45; font-weight: bold; }
+        .line-per-meter-summary { font-size: 8px; color: #334155; margin-top: 4px; line-height: 1.45; }
 
         .totals-box { width: 55%; max-width: 280px; margin-left: auto; margin-top: 10px; border: 1px solid #cbd5e1; border-collapse: collapse; table-layout: fixed; page-break-inside: avoid; }
         .scope-block { page-break-inside: auto; }
@@ -83,6 +85,11 @@
         .bank-grid .label { width: 28%; }
 
         .signature-row td { vertical-align: bottom; padding-top: 16px; }
+        .proposal-signature-company { font-size: 9px; font-weight: bold; color: #0f172a; margin-bottom: 4px; }
+        .proposal-signature-image { max-width: 150px; width: auto; height: auto; max-height: 56px; display: block; margin: 4px 0 6px; }
+        .proposal-signature-line { border-bottom: 1px solid #94a3b8; width: 45%; margin: 32px 0 6px; height: 1px; }
+        .proposal-signature-designation { font-size: 9px; color: #0f172a; margin-top: 2px; }
+        .proposal-signature-department { font-size: 9px; color: #475569; margin-top: 2px; }
         .qr-box { text-align: center; }
         .qr-box img { width: 80px; height: 80px; }
         .verify-code { font-family: monospace; font-size: 8px; color: {{ $primaryColor }}; font-weight: bold; margin-top: 4px; }
@@ -437,11 +444,7 @@
         <table width="100%" class="signature-row">
             <tr>
                 <td width="60%" valign="bottom">
-                    @if($template?->signature_block)
-                        <p style="font-size:9px;">{!! nl2br(e($template->signature_block)) !!}</p>
-                    @else
-                        <div style="border-top:1px solid #94a3b8;margin-top:40px;padding-top:4px;font-size:9px;">Authorized Signatory — Alektra Renewable Ltd.</div>
-                    @endif
+                    @include('pdf.partials.quotation-proposal-signature', ['proposalSignature' => $proposalSignature])
                 </td>
                 <td width="40%" class="qr-box" valign="bottom">
                     @if($quotation->verification_code)

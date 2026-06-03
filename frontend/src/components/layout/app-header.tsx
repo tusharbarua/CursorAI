@@ -1,10 +1,11 @@
 "use client";
 
-import { Bell, LogOut, Moon, Sun } from "lucide-react";
+import { LogOut, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AppBreadcrumbs } from "@/components/layout/app-breadcrumbs";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,11 +51,7 @@ export function AppHeader() {
       <div className="flex flex-1 items-center justify-between gap-4">
         <AppBreadcrumbs />
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" className="relative">
-            <Bell className="h-4 w-4" />
-            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary" />
-            <span className="sr-only">Notifications</span>
-          </Button>
+          <NotificationBell />
           <Button
             variant="ghost"
             size="icon"

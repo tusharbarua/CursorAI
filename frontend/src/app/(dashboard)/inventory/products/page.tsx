@@ -3,18 +3,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { PermissionGate } from "@/components/auth/permission-gate";
-import {
-  EntityFormDialog,
-} from "@/components/shared/entity-form-dialog";
-import { buildProductFormFields } from "@/lib/product-form";
+import { ProductFormDialog } from "@/components/inventory/product-form-dialog";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { SearchInput } from "@/components/shared/search-input";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -31,15 +28,37 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
-import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
+import { useCanManageProducts, useCanViewProductCost } from "@/hooks/use-can-action";
+import {
+  BATTERY_TYPES,
+  isBatteryCategory,
+} from "@/lib/battery-product-form";
+import {
+  CABLE_CROSS_SECTIONS,
+  CABLE_TYPES,
+  findCableCategory,
+  isCableCategory,
+} from "@/lib/cable-product-form";
 import { formatBdt } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
 import type { Product, ProductCategory } from "@/types/inventory";
 
 export default function ProductsPage() {
   const queryClient = useQueryClient();
+  const canManageProducts = useCanManageProducts();
+  const canViewCost = useCanViewProductCost();
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("all");
+  const [cableCategory, setCableCategory] = useState("all");
+  const [voltageV, setVoltageV] = useState("");
+  const [crossSection, setCrossSection] = useState("all");
+  const [manufacturer, setManufacturer] = useState("");
+  const [cableType, setCableType] = useState("all");
+  const [batteryType, setBatteryType] = useState("all");
+  const [voltageLevelType, setVoltageLevelType] = useState("all");
+  const [storedEnergyKwh, setStoredEnergyKwh] = useState("");
+  const [origin, setOrigin] = useState("");
+  const [modelNumber, setModelNumber] = useState("");
   const [page, setPage] = useState(1);
   const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -54,8 +73,15 @@ export default function ProductsPage() {
     },
   });
 
+  const cableCategoryRecord = categories?.find((cat) => isCableCategory(cat));
+  const batteryCategoryRecord = categories?.find((cat) => isBatteryCategory(cat));
+  const showCableFilters =
+    categoryId !== "all" && cableCategoryRecord && String(cableCategoryRecord.id) === categoryId;
+  const showBatteryFilters =
+    categoryId !== "all" && batteryCategoryRecord && String(batteryCategoryRecord.id) === categoryId;
+
   const { data, isLoading } = useQuery({
-    queryKey: ["products", search, categoryId, page],
+    queryKey: ["products", search, categoryId, cableCategory, voltageV, crossSection, manufacturer, cableType, batteryType, voltageLevelType, storedEnergyKwh, origin, modelNumber, page],
     queryFn: async () => {
       const { data: res } = await api.get<PaginatedResponse<Product>>(
         "/inventory/products",
@@ -63,6 +89,16 @@ export default function ProductsPage() {
           params: {
             search: search || undefined,
             category_id: categoryId === "all" ? undefined : categoryId,
+            cable_category: showCableFilters && cableCategory !== "all" ? cableCategory : undefined,
+            voltage_v: (showCableFilters || showBatteryFilters) && voltageV ? voltageV : undefined,
+            cross_section_mm2: showCableFilters && crossSection !== "all" ? crossSection : undefined,
+            manufacturer: (showCableFilters || showBatteryFilters) && manufacturer ? manufacturer : undefined,
+            cable_type: showCableFilters && cableType !== "all" ? cableType : undefined,
+            battery_type: showBatteryFilters && batteryType !== "all" ? batteryType : undefined,
+            voltage_level_type: showBatteryFilters && voltageLevelType !== "all" ? voltageLevelType : undefined,
+            stored_energy_kwh: showBatteryFilters && storedEnergyKwh ? storedEnergyKwh : undefined,
+            origin: showBatteryFilters && origin ? origin : undefined,
+            model_number: showBatteryFilters && modelNumber ? modelNumber : undefined,
             page,
             per_page: 25,
           },
@@ -74,11 +110,7 @@ export default function ProductsPage() {
 
   const createMutation = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => {
-      const body = {
-        ...payload,
-        category_id: payload.category_id ? Number(payload.category_id) : undefined,
-      };
-      await api.post("/inventory/products", body);
+      await api.post("/inventory/products", payload);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
@@ -88,7 +120,14 @@ export default function ProductsPage() {
     onError: () => toast.error("Failed to create product"),
   });
 
-  const productFields = buildProductFormFields({ categories: categories ?? [] });
+  const defaultCableCategoryId = findCableCategory(categories ?? [])?.id;
+  const createInitialValues = useMemo(
+    () =>
+      defaultCableCategoryId
+        ? { category_id: String(defaultCableCategoryId), cable_category: "DC" }
+        : undefined,
+    [defaultCableCategoryId]
+  );
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
@@ -96,7 +135,7 @@ export default function ProductsPage() {
         title="Products"
         description="Solar panels, inverters, batteries, and EPC materials"
       >
-        <PermissionGate action={ACTION_PERMISSIONS.inventory.productCreate}>
+        {canManageProducts && (
           <Button
             onClick={() => setDialogOpen(true)}
             className="bg-emerald-600 hover:bg-emerald-500"
@@ -104,7 +143,7 @@ export default function ProductsPage() {
             <Plus className="mr-2 h-4 w-4" />
             New product
           </Button>
-        </PermissionGate>
+        )}
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -135,6 +174,166 @@ export default function ProductsPage() {
             ))}
           </SelectContent>
         </Select>
+        {showCableFilters && (
+          <>
+            <Select
+              value={cableCategory}
+              onValueChange={(v) => {
+                setCableCategory(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-[140px]">
+                <SelectValue placeholder="DC/AC" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All DC/AC</SelectItem>
+                <SelectItem value="DC">DC</SelectItem>
+                <SelectItem value="AC">AC</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input
+              className="w-[120px]"
+              placeholder="Voltage (V)"
+              value={voltageV}
+              onChange={(e) => {
+                setVoltageV(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Select
+              value={crossSection}
+              onValueChange={(v) => {
+                setCrossSection(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-[150px]">
+                <SelectValue placeholder="Cross section" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All sections</SelectItem>
+                {CABLE_CROSS_SECTIONS.map((section) => (
+                  <SelectItem key={section} value={section}>
+                    {section} mm²
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              className="w-[160px]"
+              placeholder="Manufacturer"
+              value={manufacturer}
+              onChange={(e) => {
+                setManufacturer(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Select
+              value={cableType}
+              onValueChange={(v) => {
+                setCableType(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-[160px]">
+                <SelectValue placeholder="Cable type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                {CABLE_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {type}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </>
+        )}
+        {showBatteryFilters && (
+          <>
+            <Select
+              value={batteryType}
+              onValueChange={(v) => {
+                setBatteryType(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-[150px]">
+                <SelectValue placeholder="Battery type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                {BATTERY_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {type}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={voltageLevelType}
+              onValueChange={(v) => {
+                setVoltageLevelType(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-[160px]">
+                <SelectValue placeholder="Voltage level" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All levels</SelectItem>
+                <SelectItem value="High Voltage">High Voltage</SelectItem>
+                <SelectItem value="Low Voltage">Low Voltage</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input
+              className="w-[120px]"
+              placeholder="Voltage (V)"
+              value={voltageV}
+              onChange={(e) => {
+                setVoltageV(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[130px]"
+              placeholder="Energy (kWh)"
+              value={storedEnergyKwh}
+              onChange={(e) => {
+                setStoredEnergyKwh(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[160px]"
+              placeholder="Manufacturer"
+              value={manufacturer}
+              onChange={(e) => {
+                setManufacturer(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[140px]"
+              placeholder="Origin"
+              value={origin}
+              onChange={(e) => {
+                setOrigin(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[160px]"
+              placeholder="Model number"
+              value={modelNumber}
+              onChange={(e) => {
+                setModelNumber(e.target.value);
+                setPage(1);
+              }}
+            />
+          </>
+        )}
       </div>
 
       <div className="rounded-lg border">
@@ -145,7 +344,7 @@ export default function ProductsPage() {
               <TableHead>Name</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Brand / Model</TableHead>
-              <TableHead className="text-right">Cost</TableHead>
+              {canViewCost && <TableHead className="text-right">Cost</TableHead>}
               <TableHead className="text-right">Price</TableHead>
               <TableHead>Solar specs</TableHead>
               <TableHead>Status</TableHead>
@@ -154,14 +353,14 @@ export default function ProductsPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                <TableCell colSpan={canViewCost ? 8 : 7} className="text-center text-muted-foreground">
                   Loading products…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && !data?.data?.length && (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                <TableCell colSpan={canViewCost ? 8 : 7} className="text-center text-muted-foreground">
                   No products found
                 </TableCell>
               </TableRow>
@@ -183,11 +382,23 @@ export default function ProductsPage() {
                 <TableCell className="text-sm text-muted-foreground">
                   {[product.brand, product.model].filter(Boolean).join(" / ") || "—"}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatBdt(product.standard_cost)}
-                </TableCell>
+                {canViewCost && (
+                  <TableCell className="text-right tabular-nums">
+                    {formatBdt(product.standard_cost ?? 0)}
+                    {product.pricing_method === "per_watt"
+                      ? "/Wp"
+                      : product.pricing_method === "per_meter"
+                        ? "/m"
+                        : ""}
+                  </TableCell>
+                )}
                 <TableCell className="text-right tabular-nums">
                   {formatBdt(product.selling_price)}
+                  {product.pricing_method === "per_watt"
+                    ? "/Wp"
+                    : product.pricing_method === "per_meter"
+                      ? "/m"
+                      : ""}
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
                   {product.wattage ? `${product.wattage}W` : ""}
@@ -204,24 +415,18 @@ export default function ProductsPage() {
         <PaginationBar meta={data?.meta} page={page} onPageChange={setPage} />
       </div>
 
-      <PermissionGate action={ACTION_PERMISSIONS.inventory.productCreate}>
-        <EntityFormDialog
+      {canManageProducts && (
+        <ProductFormDialog
           open={dialogOpen}
           onOpenChange={setDialogOpen}
           title="New product"
-          fields={productFields}
-          initialValues={{
-            unit: "pcs",
-            vat_rate: 15,
-            is_active: true,
-            track_serial: false,
-            track_batch: false,
-          }}
+          categories={categories ?? []}
+          initialValues={createInitialValues}
           onSubmit={createMutation.mutate}
           isSubmitting={createMutation.isPending}
           submitLabel="Create"
         />
-      </PermissionGate>
+      )}
     </div>
   );
 }

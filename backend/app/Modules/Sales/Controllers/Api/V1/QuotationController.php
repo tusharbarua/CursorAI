@@ -47,7 +47,21 @@ class QuotationController extends ApiController
         $paginator = $this->products->paginate(
             $request->user()->organization_id,
             array_merge(
-                $request->only(['search', 'category_id', 'sort']),
+                $request->only([
+                    'search',
+                    'category_id',
+                    'sort',
+                    'cable_category',
+                    'voltage_v',
+                    'cross_section_mm2',
+                    'manufacturer',
+                    'cable_type',
+                    'battery_type',
+                    'voltage_level_type',
+                    'stored_energy_kwh',
+                    'origin',
+                    'model_number',
+                ]),
                 ['is_active' => true]
             ),
             min($request->integer('per_page', 50), 100)

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\PublicCertificateVerifyController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\FieldSyncController;
 use App\Http\Controllers\Api\V1\HealthController;
@@ -9,6 +10,7 @@ use App\Modules\Accounting\Controllers\Api\V1\JournalEntryController;
 use App\Modules\Core\Controllers\Api\V1\ActivityLogController;
 use App\Modules\Core\Controllers\Api\V1\CompanySettingsController;
 use App\Modules\Core\Controllers\Api\V1\FinancialYearController;
+use App\Modules\Core\Controllers\Api\V1\NotificationController;
 use App\Modules\Core\Controllers\Api\V1\RoleController;
 use App\Modules\Core\Controllers\Api\V1\UserController;
 use App\Modules\Inventory\Controllers\Api\V1\InventoryReportController;
@@ -23,6 +25,7 @@ use App\Modules\Procurement\Controllers\Api\V1\PurchaseOrderController;
 use App\Modules\Procurement\Controllers\Api\V1\SupplierController;
 use App\Modules\Procurement\Controllers\Api\V1\SupplierQuotationController;
 use App\Modules\Procurement\Controllers\Api\V1\VendorBillController;
+use App\Modules\Projects\Controllers\Api\V1\InstallationCertificateController;
 use App\Modules\Projects\Controllers\Api\V1\NetMeteringTrackerController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectBomController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectController;
@@ -50,6 +53,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
     Route::get('health', [HealthController::class, 'health'])->name('system.health');
+    Route::get('public/certificate/verify/{certificateNumber}', [PublicCertificateVerifyController::class, 'show'])
+        ->name('public.certificate.verify');
 
     Route::prefix('auth')->group(function () {
         Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
@@ -98,6 +103,10 @@ Route::prefix('v1')->group(function () {
             Route::post('fiscal-periods/{fiscalPeriod}/close', [FinancialYearController::class, 'closePeriod'])->name('fiscal-periods.closePeriod');
             Route::get('audit-logs', [ActivityLogController::class, 'auditLogs'])->name('audit-logs.index');
             Route::get('sessions', [ActivityLogController::class, 'sessions'])->name('sessions.index');
+            Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount'])->name('notifications.unread-count');
+            Route::post('notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
+            Route::post('notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
+            Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
         });
 
         Route::prefix('accounting')->name('accounting.')->group(function () {
@@ -135,6 +144,9 @@ Route::prefix('v1')->group(function () {
             Route::post('quotation-templates/{quotation_template}/logo', [QuotationTemplateController::class, 'uploadLogo'])->name('quotation-templates.logo');
             Route::post('quotation-templates/{quotation_template}/cover', [QuotationTemplateController::class, 'uploadCover'])->name('quotation-templates.cover');
             Route::post('quotation-templates/{quotation_template}/signature', [QuotationTemplateController::class, 'uploadSignature'])->name('quotation-templates.signature');
+            Route::post('quotation-templates/{quotation_template}/proposal-signature', [QuotationTemplateController::class, 'uploadProposalSignature'])->name('quotation-templates.proposal-signature');
+            Route::delete('quotation-templates/{quotation_template}/proposal-signature', [QuotationTemplateController::class, 'removeProposalSignature'])->name('quotation-templates.proposal-signature.remove');
+            Route::put('quotation-templates/{quotation_template}/proposal-signature-settings', [QuotationTemplateController::class, 'updateProposalSignatureSettings'])->name('quotation-templates.proposal-signature-settings');
             Route::post('quotation-templates/{quotation_template}/watermark', [QuotationTemplateController::class, 'uploadWatermark'])->name('quotation-templates.watermark');
             Route::apiResource('quotation-templates', QuotationTemplateController::class);
 
@@ -213,6 +225,10 @@ Route::prefix('v1')->group(function () {
         });
 
         Route::prefix('projects')->name('projects.')->group(function () {
+            Route::get('installation-certificates/stats', [InstallationCertificateController::class, 'stats'])->name('installation-certificates.stats');
+            Route::get('installation-certificates/{installation_certificate}/pdf', [InstallationCertificateController::class, 'pdf'])->name('installation-certificates.pdf');
+            Route::apiResource('installation-certificates', InstallationCertificateController::class);
+
             Route::get('dashboard', [ProjectController::class, 'dashboard'])->name('dashboard');
             Route::get('', [ProjectController::class, 'index'])->name('index');
             Route::post('', [ProjectController::class, 'store'])->name('store');

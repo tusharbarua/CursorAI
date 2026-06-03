@@ -71,6 +71,12 @@ export const ACTION_PERMISSIONS = {
     advanceStage: { permission: "projects.projects.update" },
     bomReserve: { permission: "projects.project-boms.update" },
   },
+  certificate: {
+    create: { permission: "projects.installation-certificates.create" },
+    update: { permission: "projects.installation-certificates.update" },
+    delete: { permission: "projects.installation-certificates.delete" },
+    pdf: { permission: "projects.installation-certificates.view" },
+  },
   supplierQuotation: {
     select: { permission: "procurement.purchase-orders.update" },
     createPo: { permission: "procurement.purchase-orders.create" },

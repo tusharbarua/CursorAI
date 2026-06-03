@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\FinancialDataPolicy;
 use Illuminate\Http\Request;
 
 class UserResource extends BaseApiResource
@@ -19,6 +20,8 @@ class UserResource extends BaseApiResource
             'department' => $this->department,
             'is_active' => $this->is_active,
             'has_financial_access' => $this->has_financial_access,
+            'can_view_product_cost' => FinancialDataPolicy::canViewProductCost($this->resource),
+            'can_manage_products' => FinancialDataPolicy::canManageProducts($this->resource),
             'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('name')->values()->all()),
             'permissions' => $this->whenLoaded('permissions', fn () => $this->getAllPermissions()->pluck('name')),
             'organization' => $this->whenLoaded('organization'),

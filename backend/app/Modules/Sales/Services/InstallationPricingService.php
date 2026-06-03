@@ -3,6 +3,7 @@
 namespace App\Modules\Sales\Services;
 
 use App\Modules\Inventory\Models\Product;
+use App\Support\PerWattProductPricing;
 use App\Support\PerWattTierPricing;
 use Illuminate\Support\Collection;
 
@@ -12,12 +13,12 @@ class InstallationPricingService
      * @param  array<int, array<string, mixed>>  $lines
      * @return array<int, array<string, mixed>>
      */
-    public function applyToLines(array $lines, int $organizationId): array
+    public function applyToLines(array $lines, int $organizationId, ?float $capacityKw = null): array
     {
-        $systemWatts = $this->computeSystemWatts($lines, $organizationId);
+        $systemWatts = $this->computeSystemWatts($lines, $organizationId, $capacityKw);
 
         if ($systemWatts <= 0) {
-            return $this->applyZeroWattInstallationLines($lines, $organizationId);
+            return $this->applyZeroWattPerWattLines($lines, $organizationId);
         }
 
         $products = $this->loadProductsForLines($lines, $organizationId);
@@ -25,14 +26,18 @@ class InstallationPricingService
         foreach ($lines as $index => $line) {
             $product = $products->get($line['product_id'] ?? null);
 
-            if (! $this->isInstallationLine($line, $product)) {
+            if ($this->isTieredPerWattLine($line, $product)) {
+                $tiers = $this->resolveTiers($line, $product);
+                $rate = PerWattTierPricing::rateForWatts($systemWatts, $tiers);
+                $lines[$index] = $this->buildTieredPerWattLine($line, $systemWatts, $rate, $tiers);
+
                 continue;
             }
 
-            $tiers = $this->resolveTiers($line, $product);
-            $rate = PerWattTierPricing::rateForWatts($systemWatts, $tiers);
-
-            $lines[$index] = $this->buildInstallationLine($line, $systemWatts, $rate, $tiers);
+            if ($this->isSimplePerWattLine($line, $product)) {
+                $rate = (float) ($line['unit_price'] ?? $product?->selling_price ?? 0);
+                $lines[$index] = $this->buildSimplePerWattLine($line, $product, $systemWatts, $rate);
+            }
         }
 
         return $lines;
@@ -41,7 +46,25 @@ class InstallationPricingService
     /**
      * @param  array<int, array<string, mixed>>  $lines
      */
-    public function computeSystemWatts(array $lines, int $organizationId): float
+    public function computeSystemWatts(array $lines, int $organizationId, ?float $capacityKw = null): float
+    {
+        $fromPanels = $this->computePanelSystemWatts($lines, $organizationId);
+
+        if ($fromPanels > 0) {
+            return $fromPanels;
+        }
+
+        if ($capacityKw !== null && $capacityKw > 0) {
+            return round($capacityKw * 1000, 4);
+        }
+
+        return 0.0;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lines
+     */
+    protected function computePanelSystemWatts(array $lines, int $organizationId): float
     {
         $products = $this->loadProductsForLines($lines, $organizationId);
         $total = 0.0;
@@ -53,7 +76,7 @@ class InstallationPricingService
 
             $product = $products->get($line['product_id'] ?? null);
 
-            if ($this->isInstallationLine($line, $product)) {
+            if ($this->isPerWattPricingLine($line, $product)) {
                 continue;
             }
 
@@ -95,7 +118,13 @@ class InstallationPricingService
             ->keyBy('id');
     }
 
-    protected function isInstallationLine(array $line, ?Product $product): bool
+    protected function isPerWattPricingLine(array $line, ?Product $product): bool
+    {
+        return $this->isTieredPerWattLine($line, $product)
+            || $this->isSimplePerWattLine($line, $product);
+    }
+
+    protected function isTieredPerWattLine(array $line, ?Product $product): bool
     {
         if (PerWattTierPricing::usesPerWattTieredPricing($line['specifications'] ?? null)) {
             return true;
@@ -106,6 +135,15 @@ class InstallationPricingService
         }
 
         return $product?->category?->code === 'ITC';
+    }
+
+    protected function isSimplePerWattLine(array $line, ?Product $product): bool
+    {
+        if (PerWattProductPricing::usesSimplePerWattFromLine(is_array($line['specifications'] ?? null) ? $line['specifications'] : null)) {
+            return true;
+        }
+
+        return PerWattProductPricing::usesPerWattPricing($product);
     }
 
     /**
@@ -129,7 +167,7 @@ class InstallationPricingService
      * @param  list<array{min_watts: float, max_watts: float|null, rate_per_watt: float}>  $tiers
      * @return array<string, mixed>
      */
-    protected function buildInstallationLine(array $line, float $systemWatts, float $rate, array $tiers): array
+    protected function buildTieredPerWattLine(array $line, float $systemWatts, float $rate, array $tiers): array
     {
         $specifications = is_array($line['specifications'] ?? null) ? $line['specifications'] : [];
         $specifications['pricing_mode'] = PerWattTierPricing::PRICING_MODE;
@@ -147,24 +185,46 @@ class InstallationPricingService
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    protected function buildSimplePerWattLine(array $line, ?Product $product, float $systemWatts, float $rate): array
+    {
+        $specifications = is_array($line['specifications'] ?? null) ? $line['specifications'] : [];
+        $specifications['pricing_method'] = PerWattProductPricing::PRICING_METHOD_PER_WATT;
+        $specifications['system_watts'] = $systemWatts;
+        $specifications['rate_per_watt'] = $rate;
+
+        return array_merge($line, [
+            'quantity' => $systemWatts,
+            'unit' => $line['unit'] ?? $product?->unit ?? 'Wp',
+            'unit_price' => $rate,
+            'specifications' => $specifications,
+        ]);
+    }
+
+    /**
      * @param  array<int, array<string, mixed>>  $lines
      * @return array<int, array<string, mixed>>
      */
-    protected function applyZeroWattInstallationLines(array $lines, int $organizationId): array
+    protected function applyZeroWattPerWattLines(array $lines, int $organizationId): array
     {
         $products = $this->loadProductsForLines($lines, $organizationId);
 
         foreach ($lines as $index => $line) {
             $product = $products->get($line['product_id'] ?? null);
 
-            if (! $this->isInstallationLine($line, $product)) {
+            if ($this->isTieredPerWattLine($line, $product)) {
+                $tiers = $this->resolveTiers($line, $product);
+                $rate = PerWattTierPricing::rateForWatts(0, $tiers);
+                $lines[$index] = $this->buildTieredPerWattLine($line, 0, $rate, $tiers);
+
                 continue;
             }
 
-            $tiers = $this->resolveTiers($line, $product);
-            $rate = PerWattTierPricing::rateForWatts(0, $tiers);
-
-            $lines[$index] = $this->buildInstallationLine($line, 0, $rate, $tiers);
+            if ($this->isSimplePerWattLine($line, $product)) {
+                $rate = (float) ($line['unit_price'] ?? $product?->selling_price ?? 0);
+                $lines[$index] = $this->buildSimplePerWattLine($line, $product, 0, $rate);
+            }
         }
 
         return $lines;

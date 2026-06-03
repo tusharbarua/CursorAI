@@ -3,12 +3,14 @@
 namespace App\Modules\Sales\Services;
 
 use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Core\Models\User;
 use App\Modules\Sales\Models\CreditNote;
 use App\Modules\Sales\Models\DebitNote;
 use App\Modules\Sales\Models\Invoice;
 use App\Modules\Sales\Models\InvoiceLine;
 use App\Modules\Sales\Models\InvoiceVersion;
 use App\Modules\Sales\Models\Quotation;
+use App\Support\DocumentSequenceService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -19,26 +21,18 @@ class InvoiceService
     public function __construct(
         protected QuotationCalculationService $calculator,
         protected QuotationTemplateService $templates,
-        protected JournalEntryService $journalEntries
+        protected JournalEntryService $journalEntries,
+        protected DocumentSequenceService $sequences
     ) {}
 
-    public function generateNumber(int $organizationId): string
+    public function generateNumber(int $organizationId, ?User $generatedBy = null): string
     {
-        $year = now()->format('Y');
-        $prefix = "INV-{$year}-";
-
-        $last = Invoice::withTrashed()
-            ->where('organization_id', $organizationId)
-            ->where('invoice_number', 'like', "{$prefix}%")
-            ->orderByDesc('invoice_number')
-            ->value('invoice_number');
-
-        $next = 1;
-        if ($last && preg_match('/-(\d{5})$/', $last, $matches)) {
-            $next = (int) $matches[1] + 1;
-        }
-
-        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+        return $this->sequences->next(
+            $organizationId,
+            DocumentSequenceService::TYPE_INVOICE,
+            null,
+            $generatedBy
+        );
     }
 
     public function generateMushakChallanNo(int $organizationId): string
@@ -551,33 +545,24 @@ class InvoiceService
         );
     }
 
-    protected function generateCreditNoteNumber(int $organizationId): string
+    protected function generateCreditNoteNumber(int $organizationId, ?User $generatedBy = null): string
     {
-        return $this->generateDocumentNumber($organizationId, 'CN', CreditNote::class, 'credit_note_number');
+        return $this->sequences->next(
+            $organizationId,
+            DocumentSequenceService::TYPE_CREDIT_NOTE,
+            null,
+            $generatedBy
+        );
     }
 
-    protected function generateDebitNoteNumber(int $organizationId): string
+    protected function generateDebitNoteNumber(int $organizationId, ?User $generatedBy = null): string
     {
-        return $this->generateDocumentNumber($organizationId, 'DN', DebitNote::class, 'debit_note_number');
-    }
-
-    protected function generateDocumentNumber(int $organizationId, string $prefixCode, string $modelClass, string $column): string
-    {
-        $year = now()->format('Y');
-        $prefix = "{$prefixCode}-{$year}-";
-
-        $last = $modelClass::withTrashed()
-            ->where('organization_id', $organizationId)
-            ->where($column, 'like', "{$prefix}%")
-            ->orderByDesc($column)
-            ->value($column);
-
-        $next = 1;
-        if ($last && preg_match('/-(\d{5})$/', $last, $matches)) {
-            $next = (int) $matches[1] + 1;
-        }
-
-        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+        return $this->sequences->next(
+            $organizationId,
+            DocumentSequenceService::TYPE_DEBIT_NOTE,
+            null,
+            $generatedBy
+        );
     }
 
     protected function resolveAgingBucket(int $daysOverdue): string

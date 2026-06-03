@@ -141,8 +141,13 @@ export interface QuotationTemplate {
     signature_name?: string;
     signature_title?: string;
     verification_url_base?: string;
+    proposal_signature_image_path?: string;
+    proposal_signature_company_name?: string;
+    proposal_signature_designation?: string;
+    proposal_signature_department?: string;
   };
   signature_image_url?: string;
+  proposal_signature_image_url?: string;
 }
 
 export interface QuotationTermClause {

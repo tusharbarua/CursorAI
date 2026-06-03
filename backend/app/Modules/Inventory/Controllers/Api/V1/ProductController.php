@@ -21,7 +21,22 @@ class ProductController extends ApiController
     {
         $paginator = $this->products->paginate(
             $request->user()->organization_id,
-            $request->only(['search', 'category_id', 'is_active', 'sort']),
+            $request->only([
+                'search',
+                'category_id',
+                'is_active',
+                'sort',
+                'cable_category',
+                'voltage_v',
+                'cross_section_mm2',
+                'manufacturer',
+                'cable_type',
+                'battery_type',
+                'voltage_level_type',
+                'stored_energy_kwh',
+                'origin',
+                'model_number',
+            ]),
             $request->integer('per_page', 25)
         );
 
@@ -32,6 +47,8 @@ class ProductController extends ApiController
 
     public function store(Request $request): JsonResponse
     {
+        ProductAuthorization::denyUnlessCanManage($request);
+
         $validated = $request->validate([
             'category_id' => ['nullable', 'exists:product_categories,id'],
             'sku' => ['nullable', 'string', 'max:50'],
@@ -40,9 +57,32 @@ class ProductController extends ApiController
             'brand' => ['nullable', 'string', 'max:100'],
             'model' => ['nullable', 'string', 'max:100'],
             'unit' => ['nullable', 'string', 'max:20'],
+            'pricing_method' => ['nullable', 'string', 'in:fixed_quantity,per_watt,per_meter'],
             'standard_cost' => ['nullable', 'numeric', 'min:0'],
             'selling_price' => ['nullable', 'numeric', 'min:0'],
             'vat_rate' => ['nullable', 'numeric', 'min:0'],
+            'cable_category' => ['nullable', 'string', 'in:DC,AC'],
+            'voltage_v' => ['nullable', 'numeric', 'min:0'],
+            'cross_section_mm2' => ['nullable', 'string', 'max:10'],
+            'ampere_rating_a' => ['nullable', 'numeric', 'min:0'],
+            'cable_type' => ['nullable', 'string', 'max:100'],
+            'manufacturer' => ['nullable', 'string', 'max:100'],
+            'battery_type' => ['nullable', 'string', 'max:50'],
+            'voltage_level_type' => ['nullable', 'string', 'max:50'],
+            'stored_energy_kwh' => ['nullable', 'numeric', 'min:0'],
+            'usable_energy_kwh' => ['nullable', 'numeric', 'min:0'],
+            'max_charge_discharge_rate_c' => ['nullable', 'numeric', 'min:0'],
+            'recommended_charge_discharge_rate_c' => ['nullable', 'numeric', 'min:0'],
+            'max_charge_current_a' => ['nullable', 'numeric', 'min:0'],
+            'max_discharge_current_a' => ['nullable', 'numeric', 'min:0'],
+            'dod_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'unit_pack_size_kwh' => ['nullable', 'numeric', 'min:0'],
+            'number_of_packs' => ['nullable', 'integer', 'min:0'],
+            'eol' => ['nullable', 'string', 'max:255'],
+            'life_cycle_cycles' => ['nullable', 'numeric', 'min:0'],
+            'warranty' => ['nullable', 'string', 'max:255'],
+            'model_number' => ['nullable', 'string', 'max:100'],
+            'origin' => ['nullable', 'string', 'max:100'],
             'track_serial' => ['nullable', 'boolean'],
             'track_batch' => ['nullable', 'boolean'],
             'reorder_level' => ['nullable', 'numeric', 'min:0'],
@@ -86,9 +126,14 @@ class ProductController extends ApiController
     {
         ProductAuthorization::denyUnlessCanManage($request);
 
-        $product->delete();
+        $result = $this->products->delete($product);
 
-        return $this->success(null, 'Product deleted');
+        return $this->success(
+            $result,
+            $result['archived']
+                ? 'Product archived because it is referenced in documents.'
+                : 'Product deleted'
+        );
     }
 
     public function uploadImage(Request $request, Product $product): JsonResponse

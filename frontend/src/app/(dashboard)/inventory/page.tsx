@@ -16,6 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { useCanViewProductCost } from "@/hooks/use-can-action";
 import { formatBdt } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
 import type { LowStockItem, WarehouseSummaryReport } from "@/types/inventory";
@@ -42,6 +43,7 @@ const modules = [
 ];
 
 export default function InventoryPage() {
+  const canViewCost = useCanViewProductCost();
   const { data: summary, isLoading: summaryLoading } = useQuery({
     queryKey: ["inventory-warehouse-summary"],
     queryFn: async () => {
@@ -66,26 +68,32 @@ export default function InventoryPage() {
     <div className="flex flex-1 flex-col gap-6 p-6">
       <PageHeader
         title="Inventory"
-        description="Multi-warehouse stock, solar products, serial tracking, and valuations"
+        description={
+          canViewCost
+            ? "Multi-warehouse stock, solar products, serial tracking, and valuations"
+            : "Multi-warehouse stock, solar products, and serial tracking"
+        }
       />
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card className="border-emerald-200/60 bg-emerald-50/30 dark:border-emerald-900 dark:bg-emerald-950/20">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Total inventory value
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {summaryLoading ? (
-              <Skeleton className="h-8 w-32" />
-            ) : (
-              <p className="text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
-                {formatBdt(summary?.grand_total_value ?? 0)}
-              </p>
-            )}
-          </CardContent>
-        </Card>
+      <div className={`grid gap-4 ${canViewCost ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
+        {canViewCost && (
+          <Card className="border-emerald-200/60 bg-emerald-50/30 dark:border-emerald-900 dark:bg-emerald-950/20">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
+                Total inventory value
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {summaryLoading ? (
+                <Skeleton className="h-8 w-32" />
+              ) : (
+                <p className="text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {formatBdt(summary?.grand_total_value ?? 0)}
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        )}
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -145,20 +153,20 @@ export default function InventoryPage() {
                   <TableHead>Warehouse</TableHead>
                   <TableHead className="text-right">Products</TableHead>
                   <TableHead className="text-right">Qty</TableHead>
-                  <TableHead className="text-right">Value</TableHead>
+                  {canViewCost && <TableHead className="text-right">Value</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {summaryLoading && (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center text-muted-foreground">
+                    <TableCell colSpan={canViewCost ? 4 : 3} className="text-center text-muted-foreground">
                       Loading…
                     </TableCell>
                   </TableRow>
                 )}
                 {!summaryLoading && !summary?.warehouses?.length && (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center text-muted-foreground">
+                    <TableCell colSpan={canViewCost ? 4 : 3} className="text-center text-muted-foreground">
                       No stock data
                     </TableCell>
                   </TableRow>
@@ -173,9 +181,11 @@ export default function InventoryPage() {
                     </TableCell>
                     <TableCell className="text-right">{wh.product_count}</TableCell>
                     <TableCell className="text-right tabular-nums">{wh.total_quantity}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatBdt(wh.total_value)}
-                    </TableCell>
+                    {canViewCost && (
+                      <TableCell className="text-right tabular-nums">
+                        {formatBdt(wh.total_value ?? 0)}
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

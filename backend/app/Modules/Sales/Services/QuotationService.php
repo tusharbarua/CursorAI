@@ -3,6 +3,8 @@
 namespace App\Modules\Sales\Services;
 
 use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Core\Models\User;
+use App\Modules\Core\Services\NotificationService;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Projects\Services\ProjectService;
 use App\Modules\Sales\Models\Invoice;
@@ -12,6 +14,8 @@ use App\Modules\Sales\Models\QuotationApproval;
 use App\Modules\Sales\Models\QuotationItemGroup;
 use App\Modules\Sales\Models\QuotationLine;
 use App\Modules\Sales\Models\QuotationVersion;
+use App\Support\BatteryProductSpecs;
+use App\Support\DocumentSequenceService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -28,28 +32,19 @@ class QuotationService
         protected JournalEntryService $journalEntries,
         protected InvoiceService $invoices,
         protected ProjectService $projectService,
-        protected CustomerService $customers
+        protected CustomerService $customers,
+        protected DocumentSequenceService $sequences,
+        protected NotificationService $notifications
     ) {}
 
-    public function generateNumber(int $organizationId): string
+    public function generateNumber(int $organizationId, ?User $generatedBy = null): string
     {
-        $year = now()->format('Y');
-        $prefix = "ALR-SP-{$year}-";
-
-        $existing = Quotation::withTrashed()
-            ->where('organization_id', $organizationId)
-            ->where('quotation_number', 'like', "{$prefix}%")
-            ->lockForUpdate()
-            ->pluck('quotation_number');
-
-        $next = 1;
-        foreach ($existing as $number) {
-            if (preg_match('/-(\d+)$/', $number, $matches)) {
-                $next = max($next, (int) $matches[1] + 1);
-            }
-        }
-
-        return $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+        return $this->sequences->next(
+            $organizationId,
+            DocumentSequenceService::TYPE_QUOTATION,
+            null,
+            $generatedBy
+        );
     }
 
     public function paginate(int $organizationId, array $filters = [], int $perPage = 25): LengthAwarePaginator
@@ -114,8 +109,9 @@ class QuotationService
             }
 
             $lines = $this->mergeInventoryLines($lines);
-            $lines = $this->installationPricing->applyToLines($lines, $organizationId);
-            $systemWatts = $this->installationPricing->computeSystemWatts($lines, $organizationId);
+            $capacityKw = isset($data['capacity_kw']) ? (float) $data['capacity_kw'] : null;
+            $lines = $this->installationPricing->applyToLines($lines, $organizationId, $capacityKw);
+            $systemWatts = $this->installationPricing->computeSystemWatts($lines, $organizationId, $capacityKw);
 
             $totals = $this->recalculateFromLines($lines, $data);
             unset($totals['lines']);
@@ -124,9 +120,11 @@ class QuotationService
                 $data['capacity_kw'] = $systemWatts / 1000;
             }
 
+            $creator = User::query()->find($userId);
+
             $quotation = null;
             for ($attempt = 0; $attempt < 5; $attempt++) {
-                $data['quotation_number'] = $this->generateNumber($organizationId);
+                $data['quotation_number'] = $this->generateNumber($organizationId, $creator);
 
                 try {
                     $quotation = Quotation::create($data);
@@ -144,7 +142,22 @@ class QuotationService
 
             $this->syncGroupsAndLines($quotation, $groups, $lines);
 
-            return $this->loadFull($quotation);
+            $quotation = $this->loadFull($quotation);
+
+            $this->notifications->notifyQuotationCreated(
+                $organizationId,
+                [
+                    'reference' => $quotation->quotation_number,
+                    'created_by' => $creator?->name ?? 'Unknown user',
+                    'customer' => $quotation->customer?->name ?? $quotation->guest_name ?? 'Walk-in customer',
+                    'quotation_value' => 'BDT ' . number_format((float) $quotation->total_amount, 2),
+                    'date' => $quotation->created_at?->format('d-M-Y') ?? now()->format('d-M-Y'),
+                    'quotation_id' => $quotation->id,
+                    'href' => '/sales/quotations/' . $quotation->id,
+                ]
+            );
+
+            return $quotation;
         });
     }
 
@@ -164,8 +177,12 @@ class QuotationService
 
             if ($lines !== null) {
                 $lines = $this->mergeInventoryLines($lines);
-                $lines = $this->installationPricing->applyToLines($lines, $quotation->organization_id);
-                $systemWatts = $this->installationPricing->computeSystemWatts($lines, $quotation->organization_id);
+                $capacityKw = isset($data['capacity_kw'])
+                    ? (float) $data['capacity_kw']
+                    : (float) ($quotation->capacity_kw ?? 0);
+                $capacityKw = $capacityKw > 0 ? $capacityKw : null;
+                $lines = $this->installationPricing->applyToLines($lines, $quotation->organization_id, $capacityKw);
+                $systemWatts = $this->installationPricing->computeSystemWatts($lines, $quotation->organization_id, $capacityKw);
                 $totals = $this->recalculateFromLines($lines, $data);
                 unset($totals['lines']);
                 $data = array_merge($data, $totals);
@@ -392,7 +409,10 @@ class QuotationService
                 'is_optional' => $line['is_optional'] ?? false,
                 'image_path' => $line['image_path'] ?? null,
                 'quantity' => $line['quantity'] ?? 1,
-                'unit' => $line['unit'] ?? 'pcs',
+                'unit' => BatteryProductSpecs::resolveQuotationUnit(
+                    is_array($line['specifications'] ?? null) ? $line['specifications'] : null,
+                    $line['unit'] ?? 'pcs'
+                ),
                 'unit_price' => $line['unit_price'] ?? 0,
                 'discount_amount' => $line['discount_amount'] ?? 0,
                 'vat_rate' => $vatEnabled ? ($line['vat_rate'] ?? $quotation->vat_rate) : 0,

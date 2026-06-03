@@ -39,10 +39,11 @@ export function textToSpecs(text: string): Record<string, string> | undefined {
 
 export function buildProductFormFields(
   lookups: ProductFormLookups,
-  options: { full?: boolean } = {}
+  options: { full?: boolean; includeCostFields?: boolean } = {}
 ): FormFieldDef[] {
   const { categories, suppliers = [], inventoryAccounts = [] } = lookups;
   const full = options.full ?? false;
+  const includeCostFields = options.includeCostFields ?? true;
 
   const fields: FormFieldDef[] = [
     { name: "name", label: "Product name", type: "text", required: true, colSpan: 2 },
@@ -56,6 +57,16 @@ export function buildProductFormFields(
     { name: "brand", label: "Brand", type: "text" },
     { name: "model", label: "Model", type: "text" },
     { name: "unit", label: "Unit", type: "text", placeholder: "pcs, kW, m" },
+    {
+      name: "pricing_method",
+      label: "Pricing method",
+      type: "select",
+      options: [
+        { value: "fixed_quantity", label: "Fixed quantity" },
+        { value: "per_watt", label: "Per watt (BDT/Wp)" },
+        { value: "per_meter", label: "Per meter (BDT/m)" },
+      ],
+    },
     { name: "standard_cost", label: "Standard cost", type: "number", step: "0.01" },
     { name: "selling_price", label: "Selling price", type: "number", step: "0.01" },
     { name: "vat_rate", label: "VAT rate (%)", type: "number", step: "0.01" },
@@ -112,7 +123,7 @@ export function buildProductFormFields(
     );
   }
 
-  return fields;
+  return includeCostFields ? fields : fields.filter((field) => field.name !== "standard_cost");
 }
 
 export function productToFormValues(product: Product): Record<string, unknown> {
@@ -123,6 +134,7 @@ export function productToFormValues(product: Product): Record<string, unknown> {
     brand: product.brand ?? "",
     model: product.model ?? "",
     unit: product.unit ?? "pcs",
+    pricing_method: product.pricing_method ?? "fixed_quantity",
     standard_cost: product.standard_cost,
     selling_price: product.selling_price,
     vat_rate: product.vat_rate,

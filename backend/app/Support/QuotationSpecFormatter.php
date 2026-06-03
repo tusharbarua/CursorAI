@@ -11,6 +11,7 @@ class QuotationSpecFormatter
      */
     private const INTERNAL_SPEC_KEYS = [
         'pricing_mode',
+        'pricing_method',
         'watt_price_tiers',
         'system_watts',
         'rate_per_watt',
@@ -64,6 +65,14 @@ class QuotationSpecFormatter
         'material' => 'Material',
         'wind_load' => 'Wind Load',
         'includes' => 'Includes',
+        'wind_zone' => 'Wind Zone',
+        'surface_treatment' => 'Surface Treatment',
+        'major_components' => 'Major Components',
+        'mounting_method' => 'Mounting Method',
+        'warranty_years' => 'Warranty',
+        'service_life_years' => 'Service Life',
+        'material' => 'Material',
+        'thickness' => 'Thickness',
     ];
 
     /** @var list<string> */

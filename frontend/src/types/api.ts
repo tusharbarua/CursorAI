@@ -39,6 +39,8 @@ export interface User {
   roles?: string[];
   permissions?: string[];
   has_financial_access?: boolean;
+  can_view_product_cost?: boolean;
+  can_manage_products?: boolean;
   organization_id?: number;
   organization?: Organization;
   last_login_at?: string | null;

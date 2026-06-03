@@ -9,6 +9,7 @@ import { PaginationBar } from "@/components/shared/pagination-bar";
 import { SearchInput } from "@/components/shared/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -65,6 +66,19 @@ export default function ProjectsPage() {
       />
 
       <ProjectDashboardWidgets data={dashboard} />
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Link href="/projects/certificates">
+          <Card className="h-full transition-colors hover:border-emerald-500/50 hover:bg-muted/30">
+            <CardHeader>
+              <CardTitle className="text-lg">Certificates</CardTitle>
+              <CardDescription>
+                Issue official solar installation certificates with QR verification
+              </CardDescription>
+            </CardHeader>
+          </Card>
+        </Link>
+      </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput value={search} onChange={setSearch} placeholder="Search projects…" />

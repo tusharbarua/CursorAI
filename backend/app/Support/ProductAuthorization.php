@@ -9,19 +9,21 @@ class ProductAuthorization
 {
     public static function canManage(?User $user): bool
     {
-        if (! $user) {
-            return false;
-        }
+        return FinancialDataPolicy::canManageProducts($user);
+    }
 
-        if ($user->hasRole('super-admin')) {
-            return true;
-        }
-
-        return $user->hasPermissionTo('inventory.products.manage', 'web');
+    public static function canViewCost(?User $user): bool
+    {
+        return FinancialDataPolicy::canViewProductCost($user);
     }
 
     public static function denyUnlessCanManage(Request $request): void
     {
-        abort_unless(self::canManage($request->user()), 403, 'Only administrators can manage products.');
+        abort_unless(self::canManage($request->user()), 403);
+    }
+
+    public static function denyUnlessCanViewCost(Request $request): void
+    {
+        abort_unless(self::canViewCost($request->user()), 403);
     }
 }

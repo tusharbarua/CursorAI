@@ -25,4 +25,5 @@ return [
     'default_organization_id' => env('DEFAULT_ORGANIZATION_ID', 1),
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
     'quotation_verification_url_base' => env('QUOTATION_VERIFICATION_URL_BASE', 'https://erp.alektra.com.bd/verify/quotation'),
+    'certificate_verification_url_base' => env('CERTIFICATE_VERIFICATION_URL_BASE', 'https://erp.alektraepc.com/certificate/verify'),
 ];

@@ -22,14 +22,28 @@ import { formatBdt } from "@/lib/format";
 import {
   applyInstallationPricingToLines,
   buildInstallationLineFromProduct,
+  buildSimplePerWattLineFromProduct,
   coerceTiersInput,
   enrichPanelLineSpecs,
   formatTierRange,
   isPerWattTieredLine,
   isPerWattTieredProduct,
+  isSimplePerWattLine,
+  isSimplePerWattProduct,
+  isPerWattProduct,
   tiersFromSpecifications,
   type WattPriceTier,
 } from "@/lib/installation-pricing";
+import {
+  buildPerMeterLineFromProduct,
+  isPerMeterLine,
+  isPerMeterProduct,
+} from "@/lib/per-meter-pricing";
+import {
+  buildBatteryLineFromProduct,
+  isBatteryLine,
+  isBatteryProduct,
+} from "@/lib/battery-product-form";
 import type { Product } from "@/types/inventory";
 import type { QuotationLine } from "@/types/quotations";
 
@@ -48,10 +62,33 @@ const SPEC_LABELS: Record<string, string> = {
   warranty_months: "Warranty",
   sku: "SKU",
   notes: "Notes",
+  cable_category: "Cable category",
+  voltage_v: "Voltage",
+  cross_section_mm2: "Cross section",
+  ampere_rating_a: "Ampere rating (@30°C)",
+  cable_type: "Cable type",
+  manufacturer: "Manufacturer",
+  battery_type: "Battery type",
+  voltage_level_type: "Voltage level",
+  stored_energy_kwh: "Energy",
+  usable_energy_kwh: "Usable energy",
+  max_charge_discharge_rate_c: "Max charge/discharge rate",
+  recommended_charge_discharge_rate_c: "Recommended charge/discharge rate",
+  max_charge_current_a: "Max charge current",
+  max_discharge_current_a: "Max discharge current",
+  dod_percent: "DoD",
+  unit_pack_size_kwh: "Unit pack size",
+  number_of_packs: "Number of packs",
+  eol: "EoL",
+  life_cycle_cycles: "Life cycle",
+  warranty: "Warranty",
+  model_number: "Model number",
+  origin: "Origin",
 };
 
 const HIDDEN_SPEC_KEYS = new Set([
   "pricing_mode",
+  "pricing_method",
   "watt_price_tiers",
   "system_watts",
   "rate_per_watt",
@@ -191,10 +228,23 @@ function lineFromProduct(
   product: Product,
   defaultVatRate: number,
   vatEnabled: boolean,
-  existingLines: QuotationLine[] = []
+  existingLines: QuotationLine[] = [],
+  capacityKw?: number | null
 ): QuotationLine {
   if (isPerWattTieredProduct(product)) {
-    return buildInstallationLineFromProduct(product, existingLines, defaultVatRate, vatEnabled);
+    return buildInstallationLineFromProduct(product, existingLines, defaultVatRate, vatEnabled, capacityKw);
+  }
+
+  if (isSimplePerWattProduct(product)) {
+    return buildSimplePerWattLineFromProduct(product, existingLines, defaultVatRate, vatEnabled, capacityKw);
+  }
+
+  if (isPerMeterProduct(product)) {
+    return buildPerMeterLineFromProduct(product, defaultVatRate, vatEnabled);
+  }
+
+  if (isBatteryProduct(product)) {
+    return buildBatteryLineFromProduct(product, defaultVatRate, vatEnabled);
   }
 
   const specs = enrichPanelLineSpecs(product, productSpecs(product));
@@ -216,9 +266,10 @@ function mergeOrAddProductLine(
   lines: QuotationLine[],
   product: Product,
   defaultVatRate: number,
-  vatEnabled: boolean
+  vatEnabled: boolean,
+  capacityKw?: number | null
 ): QuotationLine[] {
-  if (isPerWattTieredProduct(product)) {
+  if (isPerWattProduct(product)) {
     const existingIndex = lines.findIndex((line) => line.product_id === product.id);
     if (existingIndex >= 0) {
       const next = [...lines];
@@ -226,12 +277,13 @@ function mergeOrAddProductLine(
         product,
         defaultVatRate,
         vatEnabled,
-        lines.filter((_, index) => index !== existingIndex)
+        lines.filter((_, index) => index !== existingIndex),
+        capacityKw
       );
       return next;
     }
 
-    return [...lines, lineFromProduct(product, defaultVatRate, vatEnabled, lines)];
+    return [...lines, lineFromProduct(product, defaultVatRate, vatEnabled, lines, capacityKw)];
   }
 
   const existingIndex = lines.findIndex((line) => line.product_id === product.id);
@@ -245,7 +297,7 @@ function mergeOrAddProductLine(
     return next;
   }
 
-  return [...lines, lineFromProduct(product, defaultVatRate, vatEnabled, lines)];
+  return [...lines, lineFromProduct(product, defaultVatRate, vatEnabled, lines, capacityKw)];
 }
 
 interface ProductPickerDropdownProps {
@@ -294,7 +346,11 @@ function ProductPickerDropdown({ products, isLoading, isError, onSelect }: Produ
           </span>
           <span className="shrink-0 text-right text-xs font-medium text-emerald-700">
             {isPerWattTieredProduct(p) ? (
-              <>Per-watt pricing</>
+              <>Per-watt tiers</>
+            ) : isSimplePerWattProduct(p) ? (
+              <>{formatBdt(p.selling_price)}/Wp</>
+            ) : isPerMeterProduct(p) ? (
+              <>{formatBdt(p.selling_price)}/m</>
             ) : (
               formatBdt(p.selling_price)
             )}
@@ -313,6 +369,7 @@ interface QuotationLineBuilderProps {
   defaultVatRate?: number;
   vatEnabled?: boolean;
   vatInclusive?: boolean;
+  capacityKw?: number | null;
 }
 
 export function QuotationLineBuilder({
@@ -322,6 +379,7 @@ export function QuotationLineBuilder({
   defaultVatRate = 15,
   vatEnabled = true,
   vatInclusive = false,
+  capacityKw = null,
 }: QuotationLineBuilderProps) {
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState<string>("all");
@@ -332,9 +390,9 @@ export function QuotationLineBuilder({
 
   const setLinesWithPricing = useCallback(
     (next: QuotationLine[]) => {
-      onChange(applyInstallationPricingToLines(next));
+      onChange(applyInstallationPricingToLines(next, capacityKw));
     },
-    [onChange]
+    [onChange, capacityKw]
   );
 
   const updateInstallationTier = (
@@ -426,7 +484,7 @@ export function QuotationLineBuilder({
   };
 
   const addFromProduct = (product: Product) => {
-    setLinesWithPricing(mergeOrAddProductLine(lines, product, defaultVatRate, vatEnabled));
+    setLinesWithPricing(mergeOrAddProductLine(lines, product, defaultVatRate, vatEnabled, capacityKw));
     setSearch("");
     setPickerOpen(false);
     setLinePickerIndex(null);
@@ -437,7 +495,7 @@ export function QuotationLineBuilder({
     const withoutCurrent = lines.filter((_, i) => i !== index);
     const existingIndex = withoutCurrent.findIndex((line) => line.product_id === product.id);
 
-    if (existingIndex >= 0 && !isPerWattTieredProduct(product)) {
+    if (existingIndex >= 0 && !isPerWattProduct(product)) {
       const next = [...withoutCurrent];
       const existing = next[existingIndex];
       next[existingIndex] = {
@@ -445,13 +503,19 @@ export function QuotationLineBuilder({
         quantity: (existing.quantity || 0) + (lines[index].quantity || 1),
       };
       setLinesWithPricing(next);
-    } else if (existingIndex >= 0 && isPerWattTieredProduct(product)) {
+    } else if (existingIndex >= 0 && isPerWattProduct(product)) {
       const next = [...withoutCurrent];
-      next[existingIndex] = lineFromProduct(product, defaultVatRate, vatEnabled, withoutCurrent.filter((_, i) => i !== existingIndex));
+      next[existingIndex] = lineFromProduct(
+        product,
+        defaultVatRate,
+        vatEnabled,
+        withoutCurrent.filter((_, i) => i !== existingIndex),
+        capacityKw
+      );
       setLinesWithPricing(next);
     } else {
       const next = [...lines];
-      next[index] = lineFromProduct(product, defaultVatRate, vatEnabled, withoutCurrent);
+      next[index] = lineFromProduct(product, defaultVatRate, vatEnabled, withoutCurrent, capacityKw);
       setLinesWithPricing(next);
     }
 
@@ -461,7 +525,11 @@ export function QuotationLineBuilder({
 
   const updateLine = (index: number, patch: Partial<QuotationLine>) => {
     const next = [...lines];
-    next[index] = { ...next[index], ...patch };
+    const merged = { ...next[index], ...patch };
+    if (isBatteryLine(merged.specifications)) {
+      merged.unit = "Pcs";
+    }
+    next[index] = merged;
     setLinesWithPricing(next);
   };
 
@@ -591,7 +659,9 @@ export function QuotationLineBuilder({
                 />
               </div>
               <div className="lg:col-span-2 space-y-1">
-                <Label className="text-xs">Qty</Label>
+                <Label className="text-xs">
+                  {isPerMeterLine(line) ? "Required length (m)" : "Qty"}
+                </Label>
                 <Input
                   type="number"
                   min={0}
@@ -607,12 +677,18 @@ export function QuotationLineBuilder({
                 <Label className="text-xs">Unit</Label>
                 <Input
                   value={line.unit}
-                  disabled={!editable}
+                  disabled={!editable || isBatteryLine(line.specifications)}
                   onChange={(e) => updateLine(index, { unit: e.target.value })}
                 />
               </div>
               <div className="lg:col-span-2 space-y-1">
-                <Label className="text-xs">Unit price (BDT)</Label>
+                <Label className="text-xs">
+                  {isPerMeterLine(line)
+                    ? "Selling price (BDT/m)"
+                    : isBatteryLine(line.specifications)
+                      ? "Selling price (BDT/Pcs)"
+                      : "Unit price (BDT)"}
+                </Label>
                 <Input
                   type="number"
                   min={0}
@@ -769,6 +845,47 @@ export function QuotationLineBuilder({
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {isSimplePerWattLine(line) && (
+              <div className="rounded-md border border-emerald-200 bg-emerald-50/40 p-3">
+                <div className="flex flex-wrap gap-4 text-xs">
+                  <span>
+                    <span className="text-muted-foreground">System size:</span>{" "}
+                    <strong>{Number(line.specifications?.system_watts ?? 0).toLocaleString()} W</strong>
+                  </span>
+                  <span>
+                    <span className="text-muted-foreground">Rate:</span>{" "}
+                    <strong>{formatBdt(Number(line.specifications?.rate_per_watt ?? line.unit_price))}/Wp</strong>
+                  </span>
+                  <span>
+                    <span className="text-muted-foreground">Line total:</span>{" "}
+                    <strong>{formatBdt(calcLineTotal(line, vatEnabled, vatInclusive))}</strong>
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {isPerMeterLine(line) && (
+              <div className="rounded-md border border-emerald-200 bg-emerald-50/40 p-3">
+                <div className="flex flex-wrap gap-4 text-xs">
+                  <span>
+                    <span className="text-muted-foreground">Length:</span>{" "}
+                    <strong>{Number(line.quantity || 0).toLocaleString()} m</strong>
+                  </span>
+                  <span>
+                    <span className="text-muted-foreground">Rate:</span>{" "}
+                    <strong>{formatBdt(line.unit_price || 0)}/m</strong>
+                  </span>
+                  <span>
+                    <span className="text-muted-foreground">Calculation:</span>{" "}
+                    <strong>
+                      {Number(line.quantity || 0).toLocaleString()}m × {formatBdt(line.unit_price || 0)}/m ={" "}
+                      {formatBdt(calcLineTotal(line, vatEnabled, vatInclusive))}
+                    </strong>
+                  </span>
+                </div>
               </div>
             )}
 

@@ -46,7 +46,8 @@ export interface Product {
   brand?: string | null;
   model?: string | null;
   unit?: string | null;
-  standard_cost: number;
+  pricing_method?: "fixed_quantity" | "per_watt" | "per_meter" | null;
+  standard_cost?: number;
   selling_price: number;
   vat_rate: number;
   track_serial?: boolean;
@@ -123,12 +124,12 @@ export interface WarehouseSummaryItem {
   warehouse_name: string;
   product_count: number;
   total_quantity: number;
-  total_value: number;
+  total_value?: number;
 }
 
 export interface WarehouseSummaryReport {
   warehouses: WarehouseSummaryItem[];
-  grand_total_value: number;
+  grand_total_value?: number | null;
 }
 
 export type CreateProductPayload = Pick<Product, "name"> &

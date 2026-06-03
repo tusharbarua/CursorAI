@@ -2,6 +2,8 @@ import type { Product } from "@/types/inventory";
 import type { QuotationLine } from "@/types/quotations";
 
 export const PRICING_MODE_PER_WATT = "per_watt_tiered";
+export const PRICING_METHOD_FIXED = "fixed_quantity";
+export const PRICING_METHOD_PER_WATT = "per_watt";
 
 export const INSTALLATION_SERVICE_DESCRIPTION =
   "Project Analysis, Engineering Design, System Integration, Commissioning";
@@ -36,8 +38,20 @@ export function isPerWattTieredProduct(product: Product): boolean {
   return product.category?.code === "ITC";
 }
 
+export function isSimplePerWattProduct(product: Product): boolean {
+  return product.pricing_method === PRICING_METHOD_PER_WATT;
+}
+
+export function isPerWattProduct(product: Product): boolean {
+  return isPerWattTieredProduct(product) || isSimplePerWattProduct(product);
+}
+
 export function isPerWattTieredLine(line: QuotationLine): boolean {
   return line.specifications?.pricing_mode === PRICING_MODE_PER_WATT;
+}
+
+export function isSimplePerWattLine(line: QuotationLine): boolean {
+  return line.specifications?.pricing_method === PRICING_METHOD_PER_WATT && !isPerWattTieredLine(line);
 }
 
 export function coerceTiersInput(raw: unknown): WattPriceTier[] | null {
@@ -124,12 +138,12 @@ function panelWattageFromLine(line: QuotationLine): number {
   return numeric ? Number(numeric) : 0;
 }
 
-export function computeSystemWatts(lines: QuotationLine[]): number {
+export function computeSystemWatts(lines: QuotationLine[], capacityKw?: number | null): number {
   let total = 0;
 
   for (const line of lines) {
     if (line.is_optional) continue;
-    if (isPerWattTieredLine(line)) continue;
+    if (isPerWattTieredLine(line) || isSimplePerWattLine(line)) continue;
 
     const panelWatts = panelWattageFromLine(line);
     if (panelWatts > 0) {
@@ -137,14 +151,41 @@ export function computeSystemWatts(lines: QuotationLine[]): number {
     }
   }
 
-  return total;
+  if (total > 0) {
+    return total;
+  }
+
+  if (capacityKw && capacityKw > 0) {
+    return capacityKw * 1000;
+  }
+
+  return 0;
 }
 
-export function applyInstallationPricingToLines(lines: QuotationLine[]): QuotationLine[] {
-  const systemWatts = computeSystemWatts(lines);
+export function applyInstallationPricingToLines(
+  lines: QuotationLine[],
+  capacityKw?: number | null
+): QuotationLine[] {
+  const systemWatts = computeSystemWatts(lines, capacityKw);
   const rateForSystem = (tiers: WattPriceTier[]) => rateForWatts(systemWatts, tiers);
 
   return lines.map((line) => {
+    if (isSimplePerWattLine(line) || isSimplePerWattProductByLine(line)) {
+      const rate = Number(line.unit_price ?? 0);
+      return {
+        ...line,
+        quantity: systemWatts,
+        unit: line.unit ?? "Wp",
+        unit_price: rate,
+        specifications: {
+          ...line.specifications,
+          pricing_method: PRICING_METHOD_PER_WATT,
+          system_watts: systemWatts,
+          rate_per_watt: rate,
+        },
+      };
+    }
+
     if (!isPerWattTieredLine(line)) {
       return line;
     }
@@ -169,14 +210,61 @@ export function applyInstallationPricingToLines(lines: QuotationLine[]): Quotati
   });
 }
 
+function isSimplePerWattProductByLine(line: QuotationLine): boolean {
+  return line.specifications?.pricing_method === PRICING_METHOD_PER_WATT && !isPerWattTieredLine(line);
+}
+
+export function buildSimplePerWattLineFromProduct(
+  product: Product,
+  lines: QuotationLine[],
+  defaultVatRate: number,
+  vatEnabled: boolean,
+  capacityKw?: number | null
+): QuotationLine {
+  const systemWatts = computeSystemWatts(lines, capacityKw);
+  const rate = product.selling_price ?? 0;
+  const specs = enrichPanelLineSpecs(product, productSpecsForLine(product));
+
+  return {
+    product_id: product.id,
+    description: product.name,
+    specifications: {
+      ...specs,
+      pricing_method: PRICING_METHOD_PER_WATT,
+      system_watts: systemWatts,
+      rate_per_watt: rate,
+    },
+    quantity: systemWatts,
+    unit: product.unit ?? "Wp",
+    unit_price: rate,
+    discount_amount: 0,
+    vat_rate: vatEnabled ? product.vat_rate ?? defaultVatRate : 0,
+    item_type: "product",
+  };
+}
+
+function productSpecsForLine(product: Product): Record<string, string | number> {
+  const specs: Record<string, string | number> = {};
+  if (product.brand) specs.brand = product.brand;
+  if (product.model) specs.model = product.model;
+  if (product.description) specs.description = product.description;
+  if (product.specifications && typeof product.specifications === "object") {
+    Object.entries(product.specifications).forEach(([k, v]) => {
+      if (v != null) specs[k] = String(v);
+    });
+  }
+  return specs;
+}
+
 export function buildInstallationLineFromProduct(
   product: Product,
   lines: QuotationLine[],
   defaultVatRate: number,
-  vatEnabled: boolean
+  vatEnabled: boolean,
+  capacityKw?: number | null
 ): QuotationLine {
   const tiers = tiersFromProduct(product);
-  const systemWatts = computeSystemWatts(lines);
+  const systemWatts = computeSystemWatts(lines, capacityKw);
   const rate = rateForWatts(systemWatts, tiers);
 
   return {

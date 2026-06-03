@@ -4,6 +4,8 @@ namespace App\Modules\Procurement\Services;
 
 use App\Modules\Inventory\Models\Product;
 use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Core\Models\User;
+use App\Support\DocumentSequenceService;
 use App\Modules\Procurement\Models\PurchaseOrderApproval;
 use App\Modules\Procurement\Models\PurchaseOrderLine;
 use App\Modules\Procurement\Models\PurchaseOrderVersion;
@@ -17,26 +19,18 @@ use InvalidArgumentException;
 class PurchaseOrderService
 {
     public function __construct(
-        protected QuotationTemplateService $templates
+        protected QuotationTemplateService $templates,
+        protected DocumentSequenceService $sequences
     ) {}
 
-    public function generateNumber(int $organizationId): string
+    public function generateNumber(int $organizationId, ?User $generatedBy = null): string
     {
-        $year = now()->format('Y');
-        $prefix = "PO-{$year}-";
-
-        $last = PurchaseOrder::withTrashed()
-            ->where('organization_id', $organizationId)
-            ->where('po_number', 'like', "{$prefix}%")
-            ->orderByDesc('po_number')
-            ->value('po_number');
-
-        $next = 1;
-        if ($last && preg_match('/-(\d{5})$/', $last, $matches)) {
-            $next = (int) $matches[1] + 1;
-        }
-
-        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+        return $this->sequences->next(
+            $organizationId,
+            DocumentSequenceService::TYPE_PURCHASE_ORDER,
+            null,
+            $generatedBy
+        );
     }
 
     public function paginate(int $organizationId, array $filters = [], int $perPage = 25): LengthAwarePaginator

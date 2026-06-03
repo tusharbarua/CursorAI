@@ -3,6 +3,7 @@
 import { useAuthStore } from "@/stores/auth-store";
 import { useFinancialAccess, usePermission } from "@/hooks/use-permission";
 import { ACTION_PERMISSIONS, type ActionPermissionSpec } from "@/lib/action-permissions";
+import { userCanManageProducts, userCanViewProductCost } from "@/lib/financial-product-access";
 
 export function useIsViewer(): boolean {
   const user = useAuthStore((s) => s.user);
@@ -37,8 +38,21 @@ export function useIsSuperAdmin(): boolean {
   return normalizeUserRoles(user?.roles).includes("super-admin");
 }
 
+export function useCanViewProductCost(): boolean {
+  const user = useAuthStore((s) => s.user);
+  return userCanViewProductCost(user);
+}
+
 export function useCanManageProducts(): boolean {
-  const isSuperAdmin = useIsSuperAdmin();
-  const hasManagePermission = useCanPerformAction(ACTION_PERMISSIONS.inventory.productManage);
-  return isSuperAdmin || hasManagePermission;
+  const user = useAuthStore((s) => s.user);
+  return userCanManageProducts(user);
+}
+
+export function useCanEditCertificate(): boolean {
+  const user = useAuthStore((s) => s.user);
+  return normalizeUserRoles(user?.roles).some((role) => ["super-admin", "director"].includes(role));
+}
+
+export function useCanDeleteCertificate(): boolean {
+  return useIsSuperAdmin();
 }

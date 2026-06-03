@@ -3,6 +3,7 @@
 namespace App\Modules\Sales\Services;
 
 use App\Modules\Sales\Models\QuotationTemplate;
+use App\Support\QuotationProposalSignature;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -126,6 +127,93 @@ class QuotationTemplateService
         $template->update(['styling' => $styling]);
 
         return $template->fresh();
+    }
+
+    public function uploadProposalSignature(QuotationTemplate $template, UploadedFile $file): QuotationTemplate
+    {
+        $this->assertValidProposalSignatureImage($file);
+
+        $path = $file->store(
+            'quotation-templates/' . $template->organization_id,
+            'public'
+        );
+
+        $styling = $template->styling ?? [];
+        $previousPath = $styling['proposal_signature_image_path'] ?? null;
+        $styling['proposal_signature_image_path'] = $path;
+        $template->update(['styling' => $styling]);
+
+        $this->deleteStoredPublicFile($previousPath);
+
+        return $template->fresh();
+    }
+
+    public function removeProposalSignature(QuotationTemplate $template): QuotationTemplate
+    {
+        $styling = $template->styling ?? [];
+        $previousPath = $styling['proposal_signature_image_path'] ?? null;
+        unset($styling['proposal_signature_image_path']);
+        $template->update(['styling' => $styling]);
+
+        $this->deleteStoredPublicFile($previousPath);
+
+        return $template->fresh();
+    }
+
+    /**
+     * @param  array{company_name?: string, designation?: string, department?: string}  $data
+     */
+    public function updateProposalSignatureSettings(QuotationTemplate $template, array $data): QuotationTemplate
+    {
+        $styling = $template->styling ?? [];
+
+        if (array_key_exists('company_name', $data)) {
+            $styling['proposal_signature_company_name'] = $data['company_name'];
+        }
+        if (array_key_exists('designation', $data)) {
+            $styling['proposal_signature_designation'] = $data['designation'];
+        }
+        if (array_key_exists('department', $data)) {
+            $styling['proposal_signature_department'] = $data['department'];
+        }
+
+        $template->update(['styling' => $styling]);
+
+        return $template->fresh();
+    }
+
+    protected function assertValidProposalSignatureImage(UploadedFile $file): void
+    {
+        $info = @getimagesize($file->getRealPath() ?: '');
+
+        if ($info === false) {
+            throw new \InvalidArgumentException('Invalid or corrupted signature image file.');
+        }
+
+        [$width, $height] = $info;
+
+        if ($width < QuotationProposalSignature::MIN_WIDTH_PX || $height < QuotationProposalSignature::MIN_HEIGHT_PX) {
+            throw new \InvalidArgumentException(
+                'Signature image must be at least '
+                . QuotationProposalSignature::MIN_WIDTH_PX
+                . '×'
+                . QuotationProposalSignature::MIN_HEIGHT_PX
+                . ' pixels.'
+            );
+        }
+    }
+
+    protected function deleteStoredPublicFile(?string $relativePath): void
+    {
+        if (! $relativePath) {
+            return;
+        }
+
+        $absolute = storage_path('app/public/' . ltrim($relativePath, '/'));
+
+        if (is_file($absolute)) {
+            @unlink($absolute);
+        }
     }
 
     protected function clearDefault(int $organizationId, ?int $exceptId = null): void

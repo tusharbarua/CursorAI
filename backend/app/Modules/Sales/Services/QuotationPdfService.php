@@ -8,6 +8,7 @@ use App\Support\CompanyBankDetails;
 use App\Support\EnvironmentalImpactCalculator;
 use App\Support\PdfRenderer;
 use App\Support\QuotationCoverPage;
+use App\Support\QuotationProposalSignature;
 use App\Support\QuotationTermsRenderer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
@@ -73,11 +74,13 @@ class QuotationPdfService
         $termsDisclaimer = $this->termsRenderer->render($template?->disclaimer, $quotation);
         $cover = QuotationCoverPage::resolve($quotation, $template);
         $qrUrl = $cover['qrUrl'];
+        $proposalSignature = QuotationProposalSignature::resolve($template);
 
         return PdfRenderer::configure(Pdf::loadView('pdf.quotation', [
             'quotation' => $quotation,
             'template' => $template,
             'cover' => $cover,
+            'proposalSignature' => $proposalSignature,
             'customerName' => $customer?->name ?? $quotation->guest_name ?? 'Valued Customer',
             'contactPerson' => $quotation->contact_person ?? $customer?->contact_person,
             'phone' => $customer?->phone ?? $quotation->guest_phone,

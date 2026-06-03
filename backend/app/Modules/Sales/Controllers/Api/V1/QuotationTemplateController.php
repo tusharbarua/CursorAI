@@ -9,6 +9,7 @@ use App\Modules\Sales\Services\QuotationTemplateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\Response;
 
 class QuotationTemplateController extends ApiController
 {
@@ -144,5 +145,56 @@ class QuotationTemplateController extends ApiController
         $template = $this->templates->uploadSignature($quotationTemplate, $request->file('signature'));
 
         return $this->success(new QuotationTemplateResource($template), 'Signature image uploaded');
+    }
+
+    public function uploadProposalSignature(Request $request, QuotationTemplate $quotationTemplate): JsonResponse
+    {
+        $this->ensureSuperAdmin($request);
+
+        $request->validate([
+            'signature' => ['required', 'file', 'mimes:jpeg,jpg,png', 'max:2048'],
+        ]);
+
+        try {
+            $template = $this->templates->uploadProposalSignature(
+                $quotationTemplate,
+                $request->file('signature')
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        return $this->success(new QuotationTemplateResource($template), 'Proposal signature uploaded');
+    }
+
+    public function removeProposalSignature(Request $request, QuotationTemplate $quotationTemplate): JsonResponse
+    {
+        $this->ensureSuperAdmin($request);
+
+        $template = $this->templates->removeProposalSignature($quotationTemplate);
+
+        return $this->success(new QuotationTemplateResource($template), 'Proposal signature removed');
+    }
+
+    public function updateProposalSignatureSettings(Request $request, QuotationTemplate $quotationTemplate): JsonResponse
+    {
+        $this->ensureSuperAdmin($request);
+
+        $validated = $request->validate([
+            'company_name' => ['required', 'string', 'max:255'],
+            'designation' => ['required', 'string', 'max:255'],
+            'department' => ['required', 'string', 'max:255'],
+        ]);
+
+        $template = $this->templates->updateProposalSignatureSettings($quotationTemplate, $validated);
+
+        return $this->success(new QuotationTemplateResource($template), 'Proposal signature settings saved');
+    }
+
+    protected function ensureSuperAdmin(Request $request): void
+    {
+        if (! $request->user()->hasRole('super-admin')) {
+            abort(Response::HTTP_FORBIDDEN, 'Only super administrators can manage proposal signatures.');
+        }
     }
 }

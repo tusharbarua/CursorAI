@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { Building2, CreditCard, FileText, Shield, Users } from "lucide-react";
+import { Building2, CreditCard, FileText, PenLine, Shield, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -223,6 +223,17 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
               Logo, watermark, cover image, proposal text, and banking
+            </CardContent>
+          </Card>
+        </Link>
+        <Link href="/settings/quotation-signature">
+          <Card className="hover:border-emerald-500/50">
+            <CardHeader>
+              <PenLine className="h-6 w-6 text-emerald-600" />
+              <CardTitle>Proposal signature</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">
+              Authorized signatory image and text for quotation proposal pages
             </CardContent>
           </Card>
         </Link>

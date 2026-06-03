@@ -20,6 +20,9 @@ class QuotationTemplateResource extends BaseApiResource
             'signature_image_url' => ! empty($this->styling['signature_image_path'])
                 ? asset('storage/' . $this->styling['signature_image_path'])
                 : null,
+            'proposal_signature_image_url' => ! empty($this->styling['proposal_signature_image_path'])
+                ? asset('storage/' . $this->styling['proposal_signature_image_path'])
+                : null,
             'watermark_url' => ! empty($this->styling['watermark_path'])
                 ? asset('storage/' . $this->styling['watermark_path'])
                 : ($this->logo_path ? asset('storage/' . $this->logo_path) : null),

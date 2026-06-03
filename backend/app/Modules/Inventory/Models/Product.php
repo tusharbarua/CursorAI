@@ -19,7 +19,7 @@ class Product extends Model
 
     protected $fillable = [
         'organization_id', 'category_id', 'sku', 'name', 'description', 'brand', 'model',
-        'unit', 'standard_cost', 'selling_price', 'vat_rate', 'track_serial', 'track_batch',
+        'unit', 'pricing_method', 'standard_cost', 'selling_price', 'vat_rate', 'track_serial', 'track_batch',
         'reorder_level', 'minimum_stock', 'wattage', 'capacity', 'voltage', 'current_rating',
         'warranty_months', 'barcode', 'qr_code', 'tax_category', 'inventory_account_id',
         'default_supplier_id', 'is_active', 'specifications', 'image_path', 'datasheet_path',

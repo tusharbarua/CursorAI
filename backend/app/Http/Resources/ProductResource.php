@@ -2,13 +2,17 @@
 
 namespace App\Http\Resources;
 
+use App\Support\ProductAuthorization;
+use App\Support\PerWattProductPricing;
 use Illuminate\Http\Request;
 
 class ProductResource extends BaseApiResource
 {
     public function toArray(Request $request): array
     {
-        return [
+        $canViewCost = ProductAuthorization::canViewCost($request->user());
+
+        $data = [
             'id' => $this->id,
             'category_id' => $this->category_id,
             'category' => $this->whenLoaded('category'),
@@ -18,7 +22,7 @@ class ProductResource extends BaseApiResource
             'brand' => $this->brand,
             'model' => $this->model,
             'unit' => $this->unit,
-            'standard_cost' => (float) $this->standard_cost,
+            'pricing_method' => $this->pricing_method ?? PerWattProductPricing::PRICING_METHOD_FIXED,
             'selling_price' => (float) $this->selling_price,
             'vat_rate' => (float) $this->vat_rate,
             'track_serial' => $this->track_serial,
@@ -42,5 +46,11 @@ class ProductResource extends BaseApiResource
             'datasheet_path' => $this->datasheet_path,
             'created_at' => $this->created_at?->toIso8601String(),
         ];
+
+        if ($canViewCost) {
+            $data['standard_cost'] = (float) $this->standard_cost;
+        }
+
+        return $data;
     }
 }

@@ -4,6 +4,7 @@ namespace App\Modules\Projects\Services;
 
 use App\Modules\Procurement\Models\GoodsReceivedNote;
 use App\Modules\Procurement\Models\PurchaseOrder;
+use App\Modules\Core\Models\User;
 use App\Modules\Projects\Models\NetMeteringTracker;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Projects\Models\ProjectExpense;
@@ -13,6 +14,7 @@ use App\Modules\Projects\Models\ProjectTask;
 use App\Modules\Sales\Models\Invoice;
 use App\Modules\Sales\Models\Quotation;
 use App\Modules\Solar\Models\ProjectBom;
+use App\Support\DocumentSequenceService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -37,6 +39,7 @@ class ProjectService
     ];
 
     public function __construct(
+        protected DocumentSequenceService $sequences,
         protected ProjectBomService $bomService
     ) {}
 
@@ -251,14 +254,17 @@ class ProjectService
         return DB::transaction(function () use ($quotation, $userId, $overrides) {
             $quotation->load('lines.product');
 
-            $count = Project::where('organization_id', $quotation->organization_id)->count() + 1;
-
             $project = Project::create([
                 'organization_id' => $quotation->organization_id,
                 'customer_id' => $quotation->customer_id,
                 'lead_id' => $quotation->lead_id,
                 'quotation_id' => $quotation->id,
-                'project_code' => $overrides['project_code'] ?? ('PRJ-' . now()->format('Y') . '-' . str_pad((string) $count, 4, '0', STR_PAD_LEFT)),
+                'project_code' => $overrides['project_code'] ?? $this->sequences->next(
+                    $quotation->organization_id,
+                    DocumentSequenceService::TYPE_PROJECT,
+                    null,
+                    User::query()->find($userId)
+                ),
                 'name' => $overrides['name'] ?? ($quotation->title ?? "Solar Project - {$quotation->quotation_number}"),
                 'capacity_kw' => $overrides['capacity_kw'] ?? $quotation->capacity_kw,
                 'contract_value' => $overrides['contract_value'] ?? $quotation->total_amount,

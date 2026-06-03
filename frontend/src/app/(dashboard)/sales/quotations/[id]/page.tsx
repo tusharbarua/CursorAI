@@ -473,6 +473,7 @@ export default function QuotationDetailPage() {
                 defaultVatRate={form.vat_rate ?? 15}
                 vatEnabled={vatEnabled}
                 vatInclusive={form.vat_inclusive ?? false}
+                capacityKw={form.capacity_kw ?? null}
               />
             </CardContent>
           </Card>
