@@ -11,7 +11,9 @@ use App\Modules\Sales\Models\InvoiceLine;
 use App\Modules\Sales\Models\QuotationLine;
 use App\Support\BatteryProductSpecs;
 use App\Support\CableProductSpecs;
+use App\Support\InverterProductSpecs;
 use App\Support\PerMeterProductPricing;
+use App\Support\SolarPanelProductSpecs;
 use App\Support\ProductPricingMethod;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -109,7 +111,12 @@ class ProductService
                     ->orWhere('specifications->battery_type', 'ilike', "%{$search}%")
                     ->orWhere('specifications->model_number', 'ilike', "%{$search}%")
                     ->orWhere('specifications->origin', 'ilike', "%{$search}%")
-                    ->orWhere('specifications->voltage_level_type', 'ilike', "%{$search}%");
+                    ->orWhere('specifications->voltage_level_type', 'ilike', "%{$search}%")
+                    ->orWhere('specifications->inverter_type', 'ilike', "%{$search}%")
+                    ->orWhere('specifications->brand', 'ilike', "%{$search}%")
+                    ->orWhere('specifications->model', 'ilike', "%{$search}%")
+                    ->orWhere('specifications->capacity_kw', 'ilike', "%{$search}%")
+                    ->orWhere('specifications->efficiency_percent', 'ilike', "%{$search}%");
             });
         }
 
@@ -153,6 +160,36 @@ class ProductService
             $query->where('specifications->model_number', 'ilike', '%' . $modelNumber . '%');
         }
 
+        if ($inverterType = $filters['inverter_type'] ?? null) {
+            $query->where('specifications->inverter_type', $inverterType);
+        }
+
+        if ($brand = $filters['brand'] ?? null) {
+            $query->where(function ($q) use ($brand) {
+                $q->where('brand', 'ilike', '%' . $brand . '%')
+                    ->orWhere('specifications->brand', 'ilike', '%' . $brand . '%');
+            });
+        }
+
+        if ($model = $filters['model'] ?? null) {
+            $query->where(function ($q) use ($model) {
+                $q->where('model', 'ilike', '%' . $model . '%')
+                    ->orWhere('specifications->model', 'ilike', '%' . $model . '%');
+            });
+        }
+
+        if ($capacityKw = $filters['capacity_kw'] ?? null) {
+            $query->where('specifications->capacity_kw', (string) (float) $capacityKw);
+        }
+
+        if ($wattage = $filters['wattage'] ?? null) {
+            $query->where('wattage', (float) $wattage);
+        }
+
+        if ($efficiencyPercent = $filters['efficiency_percent'] ?? null) {
+            $query->where('specifications->efficiency_percent', (string) (float) $efficiencyPercent);
+        }
+
         if ($categoryId = $filters['category_id'] ?? null) {
             $query->where('category_id', $categoryId);
         }
@@ -187,6 +224,14 @@ class ProductService
 
         if (BatteryProductSpecs::isBatteryCategory($category)) {
             return $this->applyBatteryCategoryDefaults($data);
+        }
+
+        if (InverterProductSpecs::isInverterCategory($category)) {
+            return $this->applyInverterCategoryDefaults($data);
+        }
+
+        if (SolarPanelProductSpecs::isPanelCategory($category)) {
+            return $this->applyPanelCategoryDefaults($data);
         }
 
         return $data;
@@ -245,6 +290,91 @@ class ProductService
             $existingSpecs = is_array($data['specifications'] ?? null) ? $data['specifications'] : [];
             $data['specifications'] = array_merge($existingSpecs, $batterySpecs);
         }
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function applyInverterCategoryDefaults(array $data): array
+    {
+        $inverterSpecs = InverterProductSpecs::normalizeInput($data);
+
+        foreach (InverterProductSpecs::INPUT_KEYS as $key) {
+            unset($data[$key]);
+        }
+
+        $existingSpecs = is_array($data['specifications'] ?? null) ? $data['specifications'] : [];
+        $existingSpecs = InverterProductSpecs::mergeLegacySpecs($existingSpecs);
+
+        if ($inverterSpecs !== []) {
+            $data['specifications'] = array_merge($existingSpecs, $inverterSpecs, ['_solar_category' => 'inverter']);
+        } else {
+            $data['specifications'] = array_merge($existingSpecs, ['_solar_category' => 'inverter']);
+        }
+
+        if (($data['specifications']['inverter_type'] ?? null) === 'Ongrid') {
+            unset(
+                $data['specifications']['battery_input_voltage_v'],
+                $data['specifications']['backup_power_capacity_kw']
+            );
+        }
+
+        if (! empty($data['specifications']['brand'])) {
+            $data['brand'] = $data['specifications']['brand'];
+        }
+
+        if (! empty($data['specifications']['model'])) {
+            $data['model'] = $data['specifications']['model'];
+        }
+
+        if (isset($data['specifications']['capacity_kw'])) {
+            $data['capacity'] = $data['specifications']['capacity_kw'];
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function applyPanelCategoryDefaults(array $data): array
+    {
+        if (isset($data['wattage']) && $data['wattage'] !== '') {
+            $data['wattage'] = (float) $data['wattage'];
+        }
+
+        $panelSpecs = SolarPanelProductSpecs::normalizeInput($data);
+
+        foreach (SolarPanelProductSpecs::INPUT_KEYS as $key) {
+            unset($data[$key]);
+        }
+
+        $existingSpecs = is_array($data['specifications'] ?? null) ? $data['specifications'] : [];
+        $existingSpecs = SolarPanelProductSpecs::mergeLegacySpecs($existingSpecs);
+
+        if ($panelSpecs !== []) {
+            $data['specifications'] = array_merge($existingSpecs, $panelSpecs);
+        } else {
+            $data['specifications'] = $existingSpecs;
+        }
+
+        if (! empty($panelSpecs['brand'])) {
+            $data['brand'] = $panelSpecs['brand'];
+        } elseif (! empty($data['brand'])) {
+            $data['specifications']['brand'] = trim((string) $data['brand']);
+        }
+
+        if (! empty($panelSpecs['model'])) {
+            $data['model'] = $panelSpecs['model'];
+        } elseif (! empty($data['model'])) {
+            $data['specifications']['model'] = trim((string) $data['model']);
+        }
+
+        $data['unit'] = $data['unit'] ?? 'pcs';
 
         return $data;
     }

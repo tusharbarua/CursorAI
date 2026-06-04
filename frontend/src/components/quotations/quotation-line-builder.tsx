@@ -44,6 +44,14 @@ import {
   isBatteryLine,
   isBatteryProduct,
 } from "@/lib/battery-product-form";
+import {
+  buildInverterLineFromProduct,
+  isInverterProduct,
+} from "@/lib/inverter-product-form";
+import {
+  buildPanelLineFromProduct,
+  isPanelProduct,
+} from "@/lib/solar-panel-product-form";
 import type { Product } from "@/types/inventory";
 import type { QuotationLine } from "@/types/quotations";
 
@@ -245,6 +253,14 @@ function lineFromProduct(
 
   if (isBatteryProduct(product)) {
     return buildBatteryLineFromProduct(product, defaultVatRate, vatEnabled);
+  }
+
+  if (isInverterProduct(product)) {
+    return buildInverterLineFromProduct(product, defaultVatRate, vatEnabled);
+  }
+
+  if (isPanelProduct(product) && !isPerWattProduct(product)) {
+    return buildPanelLineFromProduct(product, defaultVatRate, vatEnabled);
   }
 
   const specs = enrichPanelLineSpecs(product, productSpecs(product));

@@ -29,6 +29,24 @@ import {
   cableFormValuesToProductPayload,
   isCableCategory,
 } from "@/lib/cable-product-form";
+import {
+  formatInverterSpecValue,
+  INVERTER_SPEC_KEYS,
+  INVERTER_SPEC_LABELS,
+  INVERTER_SUMMARY_KEYS,
+  inverterFormValuesToProductPayload,
+  isInverterCategory,
+  mergeLegacyInverterSpecs,
+} from "@/lib/inverter-product-form";
+import {
+  formatPanelSpecValue,
+  formatPanelWattage,
+  isPanelCategory,
+  mergeLegacyPanelSpecs,
+  PANEL_SPEC_KEYS,
+  PANEL_SPEC_LABELS,
+  panelFormValuesToProductPayload,
+} from "@/lib/solar-panel-product-form";
 import { formatBdt } from "@/lib/format";
 import { formValuesToProductPayload } from "@/lib/product-form";
 import type { ApiSuccessResponse, ChartOfAccount, PaginatedResponse } from "@/types/api";
@@ -122,7 +140,11 @@ export default function ProductDetailPage() {
         ? cableFormValuesToProductPayload(values)
         : isBatteryCategory(category ?? product?.category)
           ? batteryFormValuesToProductPayload(values)
-          : formValuesToProductPayload(values);
+          : isInverterCategory(category ?? product?.category)
+            ? inverterFormValuesToProductPayload(values)
+            : isPanelCategory(category ?? product?.category)
+              ? panelFormValuesToProductPayload(values)
+              : formValuesToProductPayload(values);
       await api.put(`/inventory/products/${id}`, payload);
     },
     onSuccess: () => {
@@ -172,20 +194,36 @@ export default function ProductDetailPage() {
     );
   }
 
-  const specs = product.specifications ?? {};
+  const specs = mergeLegacyPanelSpecs(mergeLegacyInverterSpecs(product.specifications ?? {}));
   const cableProduct = isCableCategory(product.category) || product.pricing_method === "per_meter";
   const batteryProduct = isBatteryCategory(product.category);
+  const inverterProduct = isInverterCategory(product.category);
+  const panelProduct = isPanelCategory(product.category);
   const cableSpecEntries = Object.keys(CABLE_SPEC_LABELS)
     .filter((key) => specs[key] != null && specs[key] !== "")
     .map((key) => [key, specs[key]] as const);
   const batterySpecEntries = BATTERY_SPEC_KEYS.filter(
     (key) => specs[key] != null && specs[key] !== ""
   ).map((key) => [key, specs[key]] as const);
+  const inverterSummaryEntries = INVERTER_SUMMARY_KEYS.filter(
+    (key) => specs[key] != null && specs[key] !== ""
+  ).map((key) => [key, specs[key]] as const);
+  const inverterSpecEntries = INVERTER_SPEC_KEYS.filter(
+    (key) => specs[key] != null && specs[key] !== ""
+  ).map((key) => [key, specs[key]] as const);
+  const panelSpecEntries = PANEL_SPEC_KEYS.filter(
+    (key) => specs[key] != null && specs[key] !== ""
+  ).map((key) => [key, specs[key]] as const);
   const hiddenSpecKeys = new Set([
     ...Object.keys(CABLE_SPEC_LABELS),
     ...BATTERY_SPEC_KEYS,
+    ...INVERTER_SPEC_KEYS,
+    ...PANEL_SPEC_KEYS,
     "pricing_method",
     "_solar_category",
+    "mppt_trackers",
+    "max_dc_input",
+    "battery_compatible",
   ]);
   const otherSpecs = Object.entries(specs).filter(([key]) => !hiddenSpecKeys.has(key));
   const priceSuffix =
@@ -283,7 +321,7 @@ export default function ProductDetailPage() {
           </Card>
         )}
 
-        {batteryProduct && !cableProduct && (
+        {batteryProduct && !cableProduct && !inverterProduct && !panelProduct && (
           <Card className="md:col-span-2 lg:col-span-2">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -306,7 +344,98 @@ export default function ProductDetailPage() {
           </Card>
         )}
 
-        {!cableProduct && !batteryProduct && (
+        {inverterProduct && !cableProduct && (
+          <>
+            <Card className="md:col-span-2">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
+                  Inverter summary
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                {inverterSummaryEntries.length === 0 ? (
+                  <p className="text-muted-foreground sm:col-span-2 lg:col-span-3">
+                    No inverter summary recorded.
+                  </p>
+                ) : (
+                  inverterSummaryEntries.map(([key, value]) => (
+                    <p key={key}>
+                      {INVERTER_SPEC_LABELS[key]}: {formatInverterSpecValue(key, value)}
+                    </p>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="md:col-span-2 lg:col-span-3">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
+                  Inverter specifications
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                {inverterSpecEntries.length === 0 ? (
+                  <p className="text-muted-foreground sm:col-span-2 lg:col-span-3">
+                    No inverter specifications recorded.
+                  </p>
+                ) : (
+                  inverterSpecEntries.map(([key, value]) => (
+                    <p key={key}>
+                      {INVERTER_SPEC_LABELS[key]}: {formatInverterSpecValue(key, value)}
+                    </p>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )}
+
+        {panelProduct && !cableProduct && (
+          <>
+            <Card className="md:col-span-2">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
+                  Panel summary
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                <p>Brand: {formatPanelSpecValue("brand", specs.brand ?? product.brand)}</p>
+                <p>Model: {formatPanelSpecValue("model", specs.model ?? product.model)}</p>
+                <p>Wattage: {formatPanelWattage(product)}</p>
+                {(["voc_v", "isc_a", "efficiency_percent"] as const).map((key) =>
+                  specs[key] != null && specs[key] !== "" ? (
+                    <p key={key}>
+                      {PANEL_SPEC_LABELS[key]}: {formatPanelSpecValue(key, specs[key])}
+                    </p>
+                  ) : null
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="md:col-span-2 lg:col-span-3">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
+                  Panel specifications
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                {panelSpecEntries.length === 0 ? (
+                  <p className="text-muted-foreground sm:col-span-2 lg:col-span-3">
+                    No panel specifications recorded.
+                  </p>
+                ) : (
+                  panelSpecEntries.map(([key, value]) => (
+                    <p key={key}>
+                      {PANEL_SPEC_LABELS[key]}: {formatPanelSpecValue(key, value)}
+                    </p>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )}
+
+        {!cableProduct && !batteryProduct && !inverterProduct && !panelProduct && (
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -339,7 +468,7 @@ export default function ProductDetailPage() {
           </CardContent>
         </Card>
 
-        {!cableProduct && !batteryProduct && (
+        {!cableProduct && !batteryProduct && !inverterProduct && !panelProduct && (
           <>
             <Card>
               <CardHeader className="pb-2">

@@ -39,6 +39,13 @@ import {
   findCableCategory,
   isCableCategory,
 } from "@/lib/cable-product-form";
+import {
+  INVERTER_TYPES,
+  isInverterCategory,
+} from "@/lib/inverter-product-form";
+import {
+  isPanelCategory,
+} from "@/lib/solar-panel-product-form";
 import { formatBdt } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
 import type { Product, ProductCategory } from "@/types/inventory";
@@ -59,6 +66,12 @@ export default function ProductsPage() {
   const [storedEnergyKwh, setStoredEnergyKwh] = useState("");
   const [origin, setOrigin] = useState("");
   const [modelNumber, setModelNumber] = useState("");
+  const [inverterType, setInverterType] = useState("all");
+  const [brand, setBrand] = useState("");
+  const [model, setModel] = useState("");
+  const [capacityKw, setCapacityKw] = useState("");
+  const [wattage, setWattage] = useState("");
+  const [efficiencyPercent, setEfficiencyPercent] = useState("");
   const [page, setPage] = useState(1);
   const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -75,13 +88,19 @@ export default function ProductsPage() {
 
   const cableCategoryRecord = categories?.find((cat) => isCableCategory(cat));
   const batteryCategoryRecord = categories?.find((cat) => isBatteryCategory(cat));
+  const inverterCategoryRecord = categories?.find((cat) => isInverterCategory(cat));
+  const panelCategoryRecord = categories?.find((cat) => isPanelCategory(cat));
   const showCableFilters =
     categoryId !== "all" && cableCategoryRecord && String(cableCategoryRecord.id) === categoryId;
   const showBatteryFilters =
     categoryId !== "all" && batteryCategoryRecord && String(batteryCategoryRecord.id) === categoryId;
+  const showInverterFilters =
+    categoryId !== "all" && inverterCategoryRecord && String(inverterCategoryRecord.id) === categoryId;
+  const showPanelFilters =
+    categoryId !== "all" && panelCategoryRecord && String(panelCategoryRecord.id) === categoryId;
 
   const { data, isLoading } = useQuery({
-    queryKey: ["products", search, categoryId, cableCategory, voltageV, crossSection, manufacturer, cableType, batteryType, voltageLevelType, storedEnergyKwh, origin, modelNumber, page],
+    queryKey: ["products", search, categoryId, cableCategory, voltageV, crossSection, manufacturer, cableType, batteryType, voltageLevelType, storedEnergyKwh, origin, modelNumber, inverterType, brand, model, capacityKw, wattage, efficiencyPercent, page],
     queryFn: async () => {
       const { data: res } = await api.get<PaginatedResponse<Product>>(
         "/inventory/products",
@@ -97,8 +116,17 @@ export default function ProductsPage() {
             battery_type: showBatteryFilters && batteryType !== "all" ? batteryType : undefined,
             voltage_level_type: showBatteryFilters && voltageLevelType !== "all" ? voltageLevelType : undefined,
             stored_energy_kwh: showBatteryFilters && storedEnergyKwh ? storedEnergyKwh : undefined,
-            origin: showBatteryFilters && origin ? origin : undefined,
             model_number: showBatteryFilters && modelNumber ? modelNumber : undefined,
+            inverter_type: showInverterFilters && inverterType !== "all" ? inverterType : undefined,
+            brand: (showInverterFilters || showPanelFilters) && brand ? brand : undefined,
+            model: (showInverterFilters || showPanelFilters) && model ? model : undefined,
+            capacity_kw: showInverterFilters && capacityKw ? capacityKw : undefined,
+            wattage: showPanelFilters && wattage ? wattage : undefined,
+            efficiency_percent: showPanelFilters && efficiencyPercent ? efficiencyPercent : undefined,
+            origin:
+              (showBatteryFilters && origin) || (showInverterFilters && origin) || (showPanelFilters && origin)
+                ? origin
+                : undefined,
             page,
             per_page: 25,
           },
@@ -329,6 +357,114 @@ export default function ProductsPage() {
               value={modelNumber}
               onChange={(e) => {
                 setModelNumber(e.target.value);
+                setPage(1);
+              }}
+            />
+          </>
+        )}
+        {showInverterFilters && (
+          <>
+            <Select
+              value={inverterType}
+              onValueChange={(v) => {
+                setInverterType(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-[140px]">
+                <SelectValue placeholder="Type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                {INVERTER_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {type}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              className="w-[140px]"
+              placeholder="Brand"
+              value={brand}
+              onChange={(e) => {
+                setBrand(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[160px]"
+              placeholder="Model"
+              value={model}
+              onChange={(e) => {
+                setModel(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[120px]"
+              placeholder="Capacity (kW)"
+              value={capacityKw}
+              onChange={(e) => {
+                setCapacityKw(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[140px]"
+              placeholder="Origin"
+              value={origin}
+              onChange={(e) => {
+                setOrigin(e.target.value);
+                setPage(1);
+              }}
+            />
+          </>
+        )}
+        {showPanelFilters && (
+          <>
+            <Input
+              className="w-[140px]"
+              placeholder="Brand"
+              value={brand}
+              onChange={(e) => {
+                setBrand(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[160px]"
+              placeholder="Model"
+              value={model}
+              onChange={(e) => {
+                setModel(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[120px]"
+              placeholder="Wattage (W)"
+              value={wattage}
+              onChange={(e) => {
+                setWattage(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[140px]"
+              placeholder="Origin"
+              value={origin}
+              onChange={(e) => {
+                setOrigin(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              className="w-[120px]"
+              placeholder="Efficiency (%)"
+              value={efficiencyPercent}
+              onChange={(e) => {
+                setEfficiencyPercent(e.target.value);
                 setPage(1);
               }}
             />

@@ -1,9 +1,11 @@
 @php
     use App\Support\BatteryProductSpecs;
     use App\Support\CableProductSpecs;
+    use App\Support\InverterProductSpecs;
     use App\Support\PerMeterProductPricing;
     use App\Support\PerWattProductPricing;
     use App\Support\QuotationSpecFormatter;
+    use App\Support\SolarPanelProductSpecs;
 
     $lineAmount = (float) ($line->line_total ?? 0);
     if ($lineAmount <= 0) {
@@ -18,11 +20,17 @@
     $isSimplePerWatt = PerWattProductPricing::usesSimplePerWattFromLine($lineSpecs);
     $isPerMeter = PerMeterProductPricing::usesPerMeterFromLine($lineSpecs);
     $isBattery = BatteryProductSpecs::isBatteryLine($lineSpecs);
+    $isInverter = InverterProductSpecs::isInverterLine($lineSpecs);
+    $isPanel = SolarPanelProductSpecs::isPanelLine($lineSpecs) && ! $isPerMeter && ! $isBattery && ! $isInverter;
     $cableCompact = $isPerMeter ? CableProductSpecs::compactPdfLine($lineSpecs) : null;
     $cableDescription = $isPerMeter ? CableProductSpecs::pdfDescriptionLine($lineSpecs) : null;
     $batteryCompact = $isBattery ? BatteryProductSpecs::compactPdfLine($lineSpecs) : null;
     $batteryDescription = $isBattery ? BatteryProductSpecs::pdfDescriptionLine($lineSpecs) : null;
-    $specEntries = ($isPerMeter || $isBattery)
+    $inverterPdfEntries = $isInverter ? InverterProductSpecs::pdfEntries($lineSpecs) : [];
+    $inverterDescription = $isInverter ? InverterProductSpecs::pdfDescriptionLine($lineSpecs) : null;
+    $panelPdfEntries = $isPanel ? SolarPanelProductSpecs::pdfEntries($lineSpecs) : [];
+    $panelDescription = $isPanel ? SolarPanelProductSpecs::pdfDescriptionLine($lineSpecs) : null;
+    $specEntries = ($isPerMeter || $isBattery || $isInverter || $isPanel)
         ? []
         : QuotationSpecFormatter::customerEntries($lineSpecs);
     $unitLabel = BatteryProductSpecs::resolveQuotationUnit($lineSpecs, $line->unit ?? 'Pcs');
@@ -42,6 +50,32 @@
         @endif
         @if($batteryDescription)
             <div class="line-spec">{{ $batteryDescription }}</div>
+        @endif
+        @if($inverterPdfEntries !== [])
+            <div class="line-spec line-spec--stacked">
+                @foreach($inverterPdfEntries as $entry)
+                    <div class="line-spec-row">
+                        <span class="line-spec-label">{{ $entry['label'] }}:</span>
+                        {{ $entry['value'] }}
+                    </div>
+                @endforeach
+            </div>
+        @endif
+        @if($inverterDescription)
+            <div class="line-spec">{{ $inverterDescription }}</div>
+        @endif
+        @if($panelPdfEntries !== [])
+            <div class="line-spec line-spec--stacked">
+                @foreach($panelPdfEntries as $entry)
+                    <div class="line-spec-row">
+                        <span class="line-spec-label">{{ $entry['label'] }}:</span>
+                        {{ $entry['value'] }}
+                    </div>
+                @endforeach
+            </div>
+        @endif
+        @if($panelDescription)
+            <div class="line-spec">{{ $panelDescription }}</div>
         @endif
         @if($isSimplePerWatt)
             <div class="line-per-watt-summary">

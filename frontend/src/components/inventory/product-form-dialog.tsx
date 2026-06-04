@@ -35,6 +35,19 @@ import {
   suggestedCableName,
 } from "@/lib/cable-product-form";
 import {
+  buildInverterProductFormFields,
+  filterInverterFieldsByType,
+  inverterFormValuesToProductPayload,
+  inverterProductToFormValues,
+  isInverterCategory,
+} from "@/lib/inverter-product-form";
+import {
+  buildPanelProductFormFields,
+  isPanelCategory,
+  panelFormValuesToProductPayload,
+  panelProductToFormValues,
+} from "@/lib/solar-panel-product-form";
+import {
   buildProductFormFields,
   formValuesToProductPayload,
   productToFormValues,
@@ -71,6 +84,12 @@ function resolveFormValues(
     if (isBatteryCategory(initialProduct.category ?? undefined)) {
       return batteryProductToFormValues(initialProduct);
     }
+    if (isInverterCategory(initialProduct.category ?? undefined)) {
+      return inverterProductToFormValues(initialProduct);
+    }
+    if (isPanelCategory(initialProduct.category ?? undefined)) {
+      return panelProductToFormValues(initialProduct);
+    }
     return productToFormValues(initialProduct);
   }
 
@@ -84,6 +103,7 @@ function resolveFormValues(
     cable_category: "DC",
     battery_type: "LiFePO4",
     voltage_level_type: "Low Voltage",
+    inverter_type: "Ongrid",
     ...initialValues,
   };
 }
@@ -187,6 +207,9 @@ export function ProductFormDialog({
   );
   const cableMode = isCableCategory(selectedCategory);
   const batteryMode = isBatteryCategory(selectedCategory);
+  const inverterMode = isInverterCategory(selectedCategory);
+  const panelMode = isPanelCategory(selectedCategory);
+  const inverterType = String(values.inverter_type ?? "Ongrid");
 
   const fields = useMemo(() => {
     const fieldOptions = { includeCostFields: canViewCost };
@@ -221,6 +244,39 @@ export function ProductFormDialog({
       );
     }
 
+    if (inverterMode) {
+      const inverterFields = filterInverterFieldsByType(
+        buildInverterProductFormFields(fieldOptions),
+        inverterType
+      );
+      return inverterFields.map((field) =>
+        field.name === "category_id"
+          ? {
+              ...field,
+              options: categories.map((category) => ({
+                value: String(category.id),
+                label: category.name,
+              })),
+            }
+          : field
+      );
+    }
+
+    if (panelMode) {
+      const panelFields = buildPanelProductFormFields(fieldOptions);
+      return panelFields.map((field) =>
+        field.name === "category_id"
+          ? {
+              ...field,
+              options: categories.map((category) => ({
+                value: String(category.id),
+                label: category.name,
+              })),
+            }
+          : field
+      );
+    }
+
     return buildProductFormFields(
       {
         categories,
@@ -229,7 +285,7 @@ export function ProductFormDialog({
       },
       { full, includeCostFields: canViewCost }
     );
-  }, [cableMode, batteryMode, canViewCost, categories, full, lookups?.suppliers, lookups?.inventoryAccounts]);
+  }, [cableMode, batteryMode, inverterMode, panelMode, inverterType, canViewCost, categories, full, lookups?.suppliers, lookups?.inventoryAccounts]);
 
   useEffect(() => {
     if (!open) {
@@ -259,7 +315,21 @@ export function ProductFormDialog({
           next.unit = BATTERY_PRODUCT_UNIT;
           next.pricing_method = "fixed_quantity";
           next.track_serial = true;
+        } else if (isInverterCategory(category)) {
+          next.unit = "pcs";
+          next.pricing_method = "fixed_quantity";
+          next.track_serial = true;
+          next.inverter_type = next.inverter_type ?? "Ongrid";
+        } else if (isPanelCategory(category)) {
+          next.unit = "pcs";
+          next.pricing_method = next.pricing_method ?? "fixed_quantity";
+          next.track_batch = true;
         }
+      }
+
+      if (name === "inverter_type" && value === "Ongrid") {
+        next.battery_input_voltage_v = "";
+        next.backup_power_capacity_kw = "";
       }
 
       if (
@@ -279,7 +349,11 @@ export function ProductFormDialog({
       ? cableFormValuesToProductPayload(values)
       : batteryMode
         ? batteryFormValuesToProductPayload(values)
-        : formValuesToProductPayload(values);
+        : inverterMode
+          ? inverterFormValuesToProductPayload(values)
+          : panelMode
+            ? panelFormValuesToProductPayload(values)
+            : formValuesToProductPayload(values);
     onSubmit(payload);
   };
 
@@ -296,7 +370,7 @@ export function ProductFormDialog({
         </DialogHeader>
         <div className="grid grid-cols-2 gap-4 py-2">
           {fields.map((field) => renderField(field, values, setField))}
-          {(cableMode || batteryMode || values.pricing_method === "per_watt") && margin !== null && (
+          {(cableMode || batteryMode || inverterMode || panelMode || values.pricing_method === "per_watt") && margin !== null && (
             <div className="col-span-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
               Margin: <strong>{margin}%</strong>
             </div>
