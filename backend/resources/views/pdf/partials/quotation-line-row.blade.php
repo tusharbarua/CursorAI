@@ -12,23 +12,39 @@
         $lineAmount = max(0, ((float) $line->quantity * (float) $line->unit_price) - (float) ($line->discount_amount ?? 0));
     }
     $lineVat = (float) ($line->vat_amount ?? 0);
+    $lineProduct = $line->relationLoaded('product') ? $line->product : null;
     $lineSpecs = is_array($line->specifications) ? $line->specifications : null;
-    $displayDescription = QuotationSpecFormatter::sanitizeLineDescription(
-        (string) ($line->description ?? ''),
-        $lineSpecs
-    );
     $isSimplePerWatt = PerWattProductPricing::usesSimplePerWattFromLine($lineSpecs);
     $isPerMeter = PerMeterProductPricing::usesPerMeterFromLine($lineSpecs);
-    $isBattery = BatteryProductSpecs::isBatteryLine($lineSpecs);
+    $isCable = CableProductSpecs::isCablePdfLine($lineSpecs, $lineProduct);
+    $isBattery = BatteryProductSpecs::isBatteryPdfLine($lineSpecs, $lineProduct);
     $isInverter = InverterProductSpecs::isInverterLine($lineSpecs);
-    $isPanel = SolarPanelProductSpecs::isPanelLine($lineSpecs) && ! $isPerMeter && ! $isBattery && ! $isInverter;
-    $cableCompact = $isPerMeter ? CableProductSpecs::compactPdfLine($lineSpecs) : null;
-    $cableDescription = $isPerMeter ? CableProductSpecs::pdfDescriptionLine($lineSpecs) : null;
-    $batteryCompact = $isBattery ? BatteryProductSpecs::compactPdfLine($lineSpecs) : null;
-    $batteryDescription = $isBattery ? BatteryProductSpecs::pdfDescriptionLine($lineSpecs) : null;
-    $inverterPdfEntries = $isInverter ? InverterProductSpecs::pdfEntries($lineSpecs) : [];
-    $panelPdfEntries = $isPanel ? SolarPanelProductSpecs::pdfEntries($lineSpecs) : [];
-    $specEntries = ($isPerMeter || $isBattery || $isInverter || $isPanel)
+    $isPanel = ! $isPerMeter
+        && ! $isBattery
+        && ! $isCable
+        && SolarPanelProductSpecs::isPanelPdfLine($lineSpecs, $lineProduct);
+    $displayDescription = ($isPanel || $isBattery || $isCable)
+        ? trim((string) (($line->description ?? '') !== '' ? $line->description : ($lineProduct?->name ?? '')))
+        : QuotationSpecFormatter::sanitizeLineDescription(
+            (string) ($line->description ?? ''),
+            $lineSpecs
+        );
+    $panelLineSpecs = $isPanel
+        ? SolarPanelProductSpecs::resolveSpecsForPdf($lineSpecs, $lineProduct)
+        : null;
+    $batteryLineSpecs = $isBattery
+        ? BatteryProductSpecs::resolveSpecsForPdf($lineSpecs, $lineProduct)
+        : null;
+    $cableLineSpecs = $isCable
+        ? CableProductSpecs::resolveSpecsForPdf($lineSpecs, $lineProduct)
+        : null;
+    $cablePdfEntries = ($isCable && ! $isBattery) ? CableProductSpecs::pdfEntries($cableLineSpecs) : [];
+    $batteryPdfEntries = $isBattery ? BatteryProductSpecs::pdfEntries($batteryLineSpecs) : [];
+    $inverterPdfEntries = ($isInverter && ! $isPanel && ! $isBattery && ! $isCable)
+        ? InverterProductSpecs::pdfEntries($lineSpecs)
+        : [];
+    $panelPdfEntries = $isPanel ? SolarPanelProductSpecs::pdfEntries($panelLineSpecs) : [];
+    $specEntries = ($isPerMeter || $isBattery || $isInverter || $isPanel || $isCable)
         ? []
         : QuotationSpecFormatter::customerEntries($lineSpecs);
     $unitLabel = BatteryProductSpecs::resolveQuotationUnit($lineSpecs, $line->unit ?? 'Pcs');
@@ -37,17 +53,25 @@
     <td>{{ $lineNum }}</td>
     <td>
         <strong>{{ $displayDescription }}</strong>
-        @if($cableCompact)
-            <div class="line-spec">{{ $cableCompact }}</div>
+        @if($cablePdfEntries !== [])
+            <div class="line-spec line-spec--compact">
+                @foreach($cablePdfEntries as $entry)
+                    <span @class(['line-spec-item', 'line-spec-item--long' => $entry['key'] === 'description'])>
+                        <span class="line-spec-label">{{ $entry['label'] }}:</span>
+                        {{ $entry['value'] }}
+                    </span>@if(! $loop->last)<span class="line-spec-sep"> | </span>@endif
+                @endforeach
+            </div>
         @endif
-        @if($cableDescription)
-            <div class="line-spec">{{ $cableDescription }}</div>
-        @endif
-        @if($batteryCompact)
-            <div class="line-spec">{{ $batteryCompact }}</div>
-        @endif
-        @if($batteryDescription)
-            <div class="line-spec">{{ $batteryDescription }}</div>
+        @if($batteryPdfEntries !== [])
+            <div class="line-spec line-spec--compact">
+                @foreach($batteryPdfEntries as $entry)
+                    <span @class(['line-spec-item', 'line-spec-item--long' => $entry['key'] === 'description'])>
+                        <span class="line-spec-label">{{ $entry['label'] }}:</span>
+                        {{ $entry['value'] }}
+                    </span>@if(! $loop->last)<span class="line-spec-sep"> | </span>@endif
+                @endforeach
+            </div>
         @endif
         @if($inverterPdfEntries !== [])
             <div class="line-spec line-spec--compact">

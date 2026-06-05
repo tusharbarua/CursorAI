@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductCategory;
 
 class SolarPanelProductSpecs
@@ -92,6 +93,20 @@ class SolarPanelProductSpecs
      */
     public static function isPanelLine(?array $specifications): bool
     {
+        return self::isPanelPdfLine($specifications, null);
+    }
+
+    /**
+     * Detect solar panel lines for quotation PDF output only.
+     *
+     * @param  array<string, mixed>|null  $specifications
+     */
+    public static function isPanelPdfLine(?array $specifications, ?Product $product = null): bool
+    {
+        if ($product && self::isPanelCategory($product->category)) {
+            return true;
+        }
+
         if (! is_array($specifications)) {
             return false;
         }
@@ -100,13 +115,59 @@ class SolarPanelProductSpecs
             return true;
         }
 
-        foreach (['brand', 'model', 'voc_v', 'isc_a', 'efficiency_percent'] as $key) {
-            if (! empty($specifications[$key])) {
-                return true;
+        return isset($specifications['_panel_wattage']) && $specifications['_panel_wattage'] !== '';
+    }
+
+    /**
+     * Merge quotation line specs with linked product data for PDF display.
+     *
+     * @param  array<string, mixed>|null  $specifications
+     * @return array<string, mixed>
+     */
+    public static function resolveSpecsForPdf(?array $specifications, ?Product $product = null): array
+    {
+        $specs = self::mergeLegacySpecs(is_array($specifications) ? $specifications : []);
+
+        if (! $product) {
+            return $specs;
+        }
+
+        if ($product->brand && empty($specs['brand'])) {
+            $specs['brand'] = $product->brand;
+        }
+
+        if ($product->model && empty($specs['model'])) {
+            $specs['model'] = $product->model;
+        }
+
+        if ($product->wattage !== null && $product->wattage !== '') {
+            $specs['_panel_wattage'] = (float) $product->wattage;
+        }
+
+        if ($product->description && empty($specs['description'])) {
+            $specs['description'] = $product->description;
+        }
+
+        if (is_array($product->specifications)) {
+            $productSpecs = self::mergeLegacySpecs($product->specifications);
+
+            foreach (self::SPEC_KEYS as $key) {
+                if (
+                    (! isset($specs[$key]) || $specs[$key] === '' || $specs[$key] === null)
+                    && isset($productSpecs[$key])
+                    && $productSpecs[$key] !== ''
+                    && $productSpecs[$key] !== null
+                ) {
+                    $specs[$key] = $productSpecs[$key];
+                }
             }
         }
 
-        return isset($specifications['_panel_wattage']) && $specifications['_panel_wattage'] !== '';
+        if (self::isPanelCategory($product->category)) {
+            $specs['_solar_category'] = 'panel';
+        }
+
+        return $specs;
     }
 
     /**

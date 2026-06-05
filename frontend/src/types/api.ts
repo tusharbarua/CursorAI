@@ -40,6 +40,7 @@ export interface User {
   permissions?: string[];
   has_financial_access?: boolean;
   can_view_product_cost?: boolean;
+  can_view_quotation_costing?: boolean;
   can_manage_products?: boolean;
   organization_id?: number;
   organization?: Organization;

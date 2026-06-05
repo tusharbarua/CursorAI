@@ -24,7 +24,9 @@ class QuotationPdfService
     {
         $quotation->load([
             'customer', 'template', 'termsSet.clauses',
+            'lines.product.category',
             'lines' => fn ($q) => $q->where('is_optional', false)->orderBy('sort_order'),
+            'itemGroups.lines.product.category',
             'itemGroups.lines' => fn ($q) => $q->where('is_optional', false)->orderBy('sort_order'),
         ]);
 

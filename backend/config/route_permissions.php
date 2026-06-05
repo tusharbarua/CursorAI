@@ -233,6 +233,8 @@ return [
         'inventory.products.image' => 'inventory.products.manage',
         'sales.quotations.products.lookup' => 'sales.quotations.view',
         'sales.quotations.products.categories' => 'sales.quotations.view',
+        'sales.quotations.costing.show' => 'sales.quotation-costing.view',
+        'sales.quotations.costing.update' => 'sales.quotation-costing.update',
         'core.sessions.index' => 'core.audit-logs.view',
         'core.fiscal-periods.closePeriod' => 'accounting.fiscal-periods.update',
         'core.users.reactivate' => 'core.users.update',

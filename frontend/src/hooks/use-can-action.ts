@@ -4,6 +4,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { useFinancialAccess, usePermission } from "@/hooks/use-permission";
 import { ACTION_PERMISSIONS, type ActionPermissionSpec } from "@/lib/action-permissions";
 import { userCanManageProducts, userCanViewProductCost } from "@/lib/financial-product-access";
+import { userCanViewQuotationCosting } from "@/lib/quotation-costing-access";
 
 export function useIsViewer(): boolean {
   const user = useAuthStore((s) => s.user);
@@ -41,6 +42,11 @@ export function useIsSuperAdmin(): boolean {
 export function useCanViewProductCost(): boolean {
   const user = useAuthStore((s) => s.user);
   return userCanViewProductCost(user);
+}
+
+export function useCanViewQuotationCosting(): boolean {
+  const user = useAuthStore((s) => s.user);
+  return userCanViewQuotationCosting(user);
 }
 
 export function useCanManageProducts(): boolean {

@@ -118,6 +118,11 @@ class Quotation extends Model
         return $this->hasMany(QuotationApproval::class)->orderByDesc('created_at');
     }
 
+    public function costing(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(QuotationCosting::class);
+    }
+
     public function isEditable(): bool
     {
         return in_array($this->status, ['draft', 'rejected'], true);

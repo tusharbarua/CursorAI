@@ -2,6 +2,9 @@
 
 namespace App\Support;
 
+use App\Modules\Inventory\Models\Product;
+use App\Modules\Inventory\Models\ProductCategory;
+
 class CableProductSpecs
 {
     /** @var list<string> */
@@ -62,7 +65,7 @@ class CableProductSpecs
             return false;
         }
 
-        foreach (self::SPEC_KEYS as $key) {
+        foreach (['cable_category', 'cross_section_mm2', 'cable_type', 'conductor_size', 'ampere_rating_a'] as $key) {
             if (! empty($specifications[$key])) {
                 return true;
             }
@@ -71,37 +74,108 @@ class CableProductSpecs
         return false;
     }
 
+    public static function isCableCategory(?ProductCategory $category): bool
+    {
+        return PerMeterProductPricing::isCableCategory($category);
+    }
+
+    /**
+     * Detect DC/AC cable lines for quotation PDF output.
+     *
+     * @param  array<string, mixed>|null  $specifications
+     */
+    public static function isCablePdfLine(?array $specifications, ?Product $product = null): bool
+    {
+        if ($product && BatteryProductSpecs::isBatteryCategory($product->category)) {
+            return false;
+        }
+
+        if (is_array($specifications) && ($specifications['_solar_category'] ?? null) === 'battery') {
+            return false;
+        }
+
+        if ($product && self::isCableCategory($product->category)) {
+            return true;
+        }
+
+        if (PerMeterProductPricing::usesPerMeterFromLine($specifications)) {
+            return true;
+        }
+
+        return self::isCableSpecifications($specifications);
+    }
+
+    /**
+     * @param  array<string, mixed>  $specifications
+     * @return array<string, mixed>
+     */
+    public static function mergeLegacySpecs(array $specifications): array
+    {
+        if (empty($specifications['cross_section_mm2']) && ! empty($specifications['conductor_size'])) {
+            $specifications['cross_section_mm2'] = preg_replace('/[^0-9.]/', '', (string) $specifications['conductor_size']);
+        }
+
+        if (empty($specifications['manufacturer']) && ! empty($specifications['brand'])) {
+            $specifications['manufacturer'] = $specifications['brand'];
+        }
+
+        if (empty($specifications['voltage_v']) && isset($specifications['voltage']) && $specifications['voltage'] !== '') {
+            $specifications['voltage_v'] = self::parseNumericValue($specifications['voltage']);
+        }
+
+        return $specifications;
+    }
+
+    /**
+     * Merge quotation line specs with linked product data for PDF display.
+     *
+     * @param  array<string, mixed>|null  $specifications
+     * @return array<string, mixed>
+     */
+    public static function resolveSpecsForPdf(?array $specifications, ?Product $product = null): array
+    {
+        $specs = self::mergeLegacySpecs(is_array($specifications) ? $specifications : []);
+
+        if (! $product) {
+            return $specs;
+        }
+
+        if ($product->brand && empty($specs['manufacturer'])) {
+            $specs['manufacturer'] = $product->brand;
+        }
+
+        if ($product->description && empty($specs['description'])) {
+            $specs['description'] = $product->description;
+        }
+
+        if ($product->voltage !== null && $product->voltage !== '' && empty($specs['voltage_v'])) {
+            $specs['voltage_v'] = (float) $product->voltage;
+        }
+
+        if (is_array($product->specifications)) {
+            $productSpecs = self::mergeLegacySpecs($product->specifications);
+
+            foreach (self::SPEC_KEYS as $key) {
+                if (
+                    (! isset($specs[$key]) || $specs[$key] === '' || $specs[$key] === null)
+                    && isset($productSpecs[$key])
+                    && $productSpecs[$key] !== ''
+                    && $productSpecs[$key] !== null
+                ) {
+                    $specs[$key] = $productSpecs[$key];
+                }
+            }
+        }
+
+        return $specs;
+    }
+
     /**
      * @param  array<string, mixed>|null  $specifications
      */
     public static function compactPdfLine(?array $specifications): ?string
     {
-        if (! is_array($specifications)) {
-            return null;
-        }
-
-        $parts = [];
-
-        if (! empty($specifications['cable_category'])) {
-            $parts[] = 'Category: ' . $specifications['cable_category'];
-        }
-        if (! empty($specifications['voltage_v'])) {
-            $parts[] = 'Voltage: ' . self::formatNumber($specifications['voltage_v']) . 'V';
-        }
-        if (! empty($specifications['cross_section_mm2'])) {
-            $parts[] = 'Cross Section: ' . $specifications['cross_section_mm2'] . 'mm²';
-        }
-        if (! empty($specifications['ampere_rating_a'])) {
-            $parts[] = 'Ampere Rating: ' . self::formatNumber($specifications['ampere_rating_a']) . 'A';
-        }
-        if (! empty($specifications['cable_type'])) {
-            $parts[] = 'Cable Type: ' . $specifications['cable_type'];
-        }
-        if (! empty($specifications['manufacturer'])) {
-            $parts[] = 'Manufacturer: ' . $specifications['manufacturer'];
-        }
-
-        return $parts !== [] ? implode(' | ', $parts) : null;
+        return null;
     }
 
     /**
@@ -109,13 +183,7 @@ class CableProductSpecs
      */
     public static function pdfDescriptionLine(?array $specifications): ?string
     {
-        if (! is_array($specifications)) {
-            return null;
-        }
-
-        $description = trim((string) ($specifications['description'] ?? ''));
-
-        return $description !== '' ? 'Description: ' . $description : null;
+        return null;
     }
 
     /**
@@ -128,18 +196,20 @@ class CableProductSpecs
             return [];
         }
 
-        $entries = [];
+        $specifications = self::mergeLegacySpecs($specifications);
+
         $map = [
-            'cable_category' => 'Cable Category',
+            'cable_type' => 'Cable Type',
             'voltage_v' => 'Voltage',
             'cross_section_mm2' => 'Cross Section',
             'ampere_rating_a' => 'Ampere Rating (@30°C)',
-            'cable_type' => 'Cable Type',
             'manufacturer' => 'Manufacturer',
         ];
 
+        $entries = [];
+
         foreach ($map as $key => $label) {
-            if (empty($specifications[$key])) {
+            if (! isset($specifications[$key]) || $specifications[$key] === '' || $specifications[$key] === null) {
                 continue;
             }
 
@@ -151,6 +221,11 @@ class CableProductSpecs
             };
 
             $entries[] = ['key' => $key, 'label' => $label, 'value' => $value];
+        }
+
+        $description = trim((string) ($specifications['description'] ?? ''));
+        if ($description !== '') {
+            $entries[] = ['key' => 'description', 'label' => 'Description', 'value' => $description];
         }
 
         return $entries;
@@ -166,6 +241,13 @@ class CableProductSpecs
         }
 
         return sprintf('%s Cable 1x%smm²', $category, $section);
+    }
+
+    protected static function parseNumericValue(mixed $value): float
+    {
+        $numeric = preg_replace('/[^0-9.]/', '', (string) $value);
+
+        return $numeric !== '' ? (float) $numeric : 0.0;
     }
 
     protected static function formatNumber(mixed $value): string

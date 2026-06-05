@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductCategory;
 
 class BatteryProductSpecs
@@ -121,6 +122,20 @@ class BatteryProductSpecs
      */
     public static function isBatteryLine(?array $specifications): bool
     {
+        return self::isBatteryPdfLine($specifications, null);
+    }
+
+    /**
+     * Detect battery lines for quotation PDF output.
+     *
+     * @param  array<string, mixed>|null  $specifications
+     */
+    public static function isBatteryPdfLine(?array $specifications, ?Product $product = null): bool
+    {
+        if ($product && self::isBatteryCategory($product->category)) {
+            return true;
+        }
+
         if (! is_array($specifications)) {
             return false;
         }
@@ -130,6 +145,95 @@ class BatteryProductSpecs
         }
 
         return ! empty($specifications['battery_type']);
+    }
+
+    /**
+     * Merge quotation line specs with linked product data for PDF display.
+     *
+     * @param  array<string, mixed>|null  $specifications
+     * @return array<string, mixed>
+     */
+    public static function resolveSpecsForPdf(?array $specifications, ?Product $product = null): array
+    {
+        $specs = self::mergeLegacySpecs(is_array($specifications) ? $specifications : []);
+
+        if (! $product) {
+            return $specs;
+        }
+
+        if ($product->brand && empty($specs['manufacturer'])) {
+            $specs['manufacturer'] = $product->brand;
+        }
+
+        if ($product->model && empty($specs['model_number'])) {
+            $specs['model_number'] = $product->model;
+        }
+
+        if ($product->description && empty($specs['description'])) {
+            $specs['description'] = $product->description;
+        }
+
+        if ($product->voltage !== null && $product->voltage !== '' && empty($specs['voltage_v'])) {
+            $specs['voltage_v'] = (float) $product->voltage;
+        }
+
+        if ($product->capacity !== null && $product->capacity !== '' && empty($specs['stored_energy_kwh'])) {
+            $specs['stored_energy_kwh'] = (float) $product->capacity;
+        }
+
+        if (is_array($product->specifications)) {
+            $productSpecs = self::mergeLegacySpecs($product->specifications);
+
+            foreach (self::SPEC_KEYS as $key) {
+                if (
+                    (! isset($specs[$key]) || $specs[$key] === '' || $specs[$key] === null)
+                    && isset($productSpecs[$key])
+                    && $productSpecs[$key] !== ''
+                    && $productSpecs[$key] !== null
+                ) {
+                    $specs[$key] = $productSpecs[$key];
+                }
+            }
+        }
+
+        if (self::isBatteryCategory($product->category)) {
+            $specs['_solar_category'] = 'battery';
+        }
+
+        return $specs;
+    }
+
+    /**
+     * @param  array<string, mixed>  $specifications
+     * @return array<string, mixed>
+     */
+    public static function mergeLegacySpecs(array $specifications): array
+    {
+        if (empty($specifications['model_number']) && ! empty($specifications['model'])) {
+            $specifications['model_number'] = $specifications['model'];
+        }
+
+        if (empty($specifications['manufacturer']) && ! empty($specifications['brand'])) {
+            $specifications['manufacturer'] = $specifications['brand'];
+        }
+
+        if (empty($specifications['stored_energy_kwh']) && isset($specifications['capacity']) && $specifications['capacity'] !== '') {
+            $specifications['stored_energy_kwh'] = self::parseNumericValue($specifications['capacity']);
+        }
+
+        if (empty($specifications['voltage_v']) && isset($specifications['voltage']) && $specifications['voltage'] !== '') {
+            $specifications['voltage_v'] = self::parseNumericValue($specifications['voltage']);
+        }
+
+        if (empty($specifications['life_cycle_cycles']) && isset($specifications['cycle_life']) && $specifications['cycle_life'] !== '') {
+            $specifications['life_cycle_cycles'] = self::parseNumericValue($specifications['cycle_life']);
+        }
+
+        if (empty($specifications['battery_type']) && ! empty($specifications['chemistry'])) {
+            $specifications['battery_type'] = (string) $specifications['chemistry'];
+        }
+
+        return $specifications;
     }
 
     public static function resolveQuotationUnit(?array $specifications, ?string $fallback = null): string
@@ -142,38 +246,7 @@ class BatteryProductSpecs
      */
     public static function compactPdfLine(?array $specifications): ?string
     {
-        if (! is_array($specifications)) {
-            return null;
-        }
-
-        $parts = [];
-
-        if (! empty($specifications['battery_type'])) {
-            $parts[] = 'Type: ' . $specifications['battery_type'];
-        }
-        if (! empty($specifications['voltage_v'])) {
-            $parts[] = 'Voltage: ' . self::formatNumber($specifications['voltage_v']) . 'V';
-        }
-        if (! empty($specifications['stored_energy_kwh'])) {
-            $parts[] = 'Stored Energy: ' . self::formatNumber($specifications['stored_energy_kwh']) . 'kWh';
-        }
-        if (! empty($specifications['usable_energy_kwh'])) {
-            $parts[] = 'Usable Energy: ' . self::formatNumber($specifications['usable_energy_kwh']) . 'kWh';
-        }
-        if (! empty($specifications['dod_percent'])) {
-            $parts[] = 'DoD: ' . self::formatNumber($specifications['dod_percent']) . '%';
-        }
-        if (! empty($specifications['life_cycle_cycles'])) {
-            $parts[] = 'Life Cycle: ' . self::formatNumber($specifications['life_cycle_cycles']) . ' Cycles';
-        }
-        if (! empty($specifications['warranty'])) {
-            $parts[] = 'Warranty: ' . $specifications['warranty'];
-        }
-        if (! empty($specifications['manufacturer'])) {
-            $parts[] = 'Manufacturer: ' . $specifications['manufacturer'];
-        }
-
-        return $parts !== [] ? implode(' | ', $parts) : null;
+        return null;
     }
 
     /**
@@ -181,13 +254,7 @@ class BatteryProductSpecs
      */
     public static function pdfDescriptionLine(?array $specifications): ?string
     {
-        if (! is_array($specifications)) {
-            return null;
-        }
-
-        $description = trim((string) ($specifications['description'] ?? ''));
-
-        return $description !== '' ? 'Description: ' . $description : null;
+        return null;
     }
 
     /**
@@ -200,52 +267,49 @@ class BatteryProductSpecs
             return [];
         }
 
+        $specifications = self::mergeLegacySpecs($specifications);
+
         $map = [
-            'battery_type' => 'Battery Type',
-            'voltage_level_type' => 'Voltage Level',
-            'voltage_v' => 'Voltage',
-            'stored_energy_kwh' => 'Energy',
-            'usable_energy_kwh' => 'Usable Energy',
-            'max_charge_discharge_rate_c' => 'Max Charge/Discharge Rate',
-            'recommended_charge_discharge_rate_c' => 'Recommended Charge/Discharge Rate',
-            'max_charge_current_a' => 'Max Charge Current',
-            'max_discharge_current_a' => 'Max Discharge Current',
-            'dod_percent' => 'DoD',
-            'unit_pack_size_kwh' => 'Unit Pack Size',
-            'number_of_packs' => 'Number of Packs',
-            'eol' => 'EoL',
-            'life_cycle_cycles' => 'Life Cycle',
-            'warranty' => 'Warranty',
-            'model_number' => 'Model Number',
+            'battery_type' => 'Battery type',
+            'model_number' => 'Model number',
             'manufacturer' => 'Manufacturer',
             'origin' => 'Origin',
+            'voltage_v' => 'Voltage',
+            'stored_energy_kwh' => 'Stored Energy',
+            'life_cycle_cycles' => 'Lifecycle',
+            'warranty' => 'Warranty',
         ];
 
         $entries = [];
 
         foreach ($map as $key => $label) {
-            if (empty($specifications[$key]) && ! isset($specifications[$key])) {
-                continue;
-            }
-            if ($specifications[$key] === '' || $specifications[$key] === null) {
+            if (! isset($specifications[$key]) || $specifications[$key] === '' || $specifications[$key] === null) {
                 continue;
             }
 
             $value = match ($key) {
                 'voltage_v' => self::formatNumber($specifications[$key]) . ' V',
-                'stored_energy_kwh', 'usable_energy_kwh', 'unit_pack_size_kwh' => self::formatNumber($specifications[$key]) . ' kWh',
-                'max_charge_discharge_rate_c', 'recommended_charge_discharge_rate_c' => self::formatNumber($specifications[$key]) . ' C',
-                'max_charge_current_a', 'max_discharge_current_a' => self::formatNumber($specifications[$key]) . ' A',
-                'dod_percent' => self::formatNumber($specifications[$key]) . ' %',
+                'stored_energy_kwh' => self::formatNumber($specifications[$key]) . ' kWh',
                 'life_cycle_cycles' => self::formatNumber($specifications[$key]) . ' Cycles',
-                'number_of_packs' => (string) (int) $specifications[$key],
                 default => (string) $specifications[$key],
             };
 
             $entries[] = ['key' => $key, 'label' => $label, 'value' => $value];
         }
 
+        $description = trim((string) ($specifications['description'] ?? ''));
+        if ($description !== '') {
+            $entries[] = ['key' => 'description', 'label' => 'Description', 'value' => $description];
+        }
+
         return $entries;
+    }
+
+    protected static function parseNumericValue(mixed $value): float
+    {
+        $numeric = preg_replace('/[^0-9.]/', '', (string) $value);
+
+        return $numeric !== '' ? (float) $numeric : 0.0;
     }
 
     protected static function formatNumber(mixed $value): string

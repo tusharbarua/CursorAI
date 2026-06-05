@@ -6,6 +6,19 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 use App\Support\SolarPanelProductSpecs;
 
+if (! SolarPanelProductSpecs::isPanelPdfLine([
+    '_panel_wattage' => 710,
+    '_solar_category' => 'panel',
+], null)) {
+    fwrite(STDERR, "Panel PDF detection failed for marked panel specs\n");
+    exit(1);
+}
+
+if (SolarPanelProductSpecs::isPanelPdfLine(['brand' => 'Growatt', 'model' => 'X'], null)) {
+    fwrite(STDERR, "Brand-only specs must not be treated as panel\n");
+    exit(1);
+}
+
 $legacy = SolarPanelProductSpecs::mergeLegacySpecs([
     'cell_type' => 'Mono PERC',
     'efficiency' => '21.3%',

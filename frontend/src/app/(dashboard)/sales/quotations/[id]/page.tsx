@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ApprovalTimeline } from "@/components/quotations/approval-timeline";
 import { PdfPreview } from "@/components/quotations/pdf-preview";
+import { ProjectCostingPanel } from "@/components/quotations/project-costing-panel";
 import { QuotationLineBuilder } from "@/components/quotations/quotation-line-builder";
 import { QuotationStatusBadge } from "@/components/quotations/quotation-status-badge";
 import { VatControls } from "@/components/quotations/vat-controls";
@@ -42,7 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/api";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
-import { useCanPerformAction } from "@/hooks/use-can-action";
+import { useCanPerformAction, useCanViewQuotationCosting } from "@/hooks/use-can-action";
 import { fetchQuotationPdfBlob, openPdfBlob } from "@/lib/quotation-api";
 import { formatBdt } from "@/lib/format";
 import { computeQuotationPreviewTotals } from "@/lib/quotation-totals";
@@ -69,6 +70,7 @@ export default function QuotationDetailPage() {
   const [approveComment, setApproveComment] = useState("");
   const [approveLevel, setApproveLevel] = useState("internal");
   const canUpdateQuotation = useCanPerformAction(ACTION_PERMISSIONS.quotation.update);
+  const canViewProjectCosting = useCanViewQuotationCosting();
 
   const { data: quotation, isLoading } = useQuery({
     queryKey: ["quotation", id],
@@ -322,6 +324,10 @@ export default function QuotationDetailPage() {
           <CardContent className="text-2xl font-bold text-emerald-700">{formatBdt(displayTotal)}</CardContent>
         </Card>
       </div>
+
+      {canViewProjectCosting && quotation && (
+        <ProjectCostingPanel quotationId={id} quotationValue={displayTotal} />
+      )}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>

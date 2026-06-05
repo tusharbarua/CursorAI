@@ -46,6 +46,7 @@ use App\Modules\Sales\Controllers\Api\V1\DeliveryChallanController;
 use App\Modules\Sales\Controllers\Api\V1\InvoiceController;
 use App\Modules\Sales\Controllers\Api\V1\LeadController;
 use App\Modules\Sales\Controllers\Api\V1\QuotationController;
+use App\Modules\Sales\Controllers\Api\V1\QuotationCostingController;
 use App\Modules\Sales\Controllers\Api\V1\QuotationTemplateController;
 use App\Modules\Sales\Controllers\Api\V1\QuotationTermsController;
 use App\Modules\Solar\Controllers\Api\V1\CalculatorController;
@@ -139,6 +140,8 @@ Route::prefix('v1')->group(function () {
             Route::post('quotations/{quotation}/convert-invoice', [QuotationController::class, 'convertInvoice'])->name('quotations.convert-invoice');
             Route::post('quotations/{quotation}/convert-project', [QuotationController::class, 'convertProject'])->name('quotations.convert-project');
             Route::get('quotations/{quotation}/versions', [QuotationController::class, 'versions'])->name('quotations.versions');
+            Route::get('quotations/{quotation}/costing', [QuotationCostingController::class, 'show'])->name('quotations.costing.show');
+            Route::put('quotations/{quotation}/costing', [QuotationCostingController::class, 'update'])->name('quotations.costing.update');
             Route::apiResource('quotations', QuotationController::class);
 
             Route::post('quotation-templates/{quotation_template}/logo', [QuotationTemplateController::class, 'uploadLogo'])->name('quotation-templates.logo');
