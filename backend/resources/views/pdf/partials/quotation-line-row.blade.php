@@ -27,9 +27,7 @@
     $batteryCompact = $isBattery ? BatteryProductSpecs::compactPdfLine($lineSpecs) : null;
     $batteryDescription = $isBattery ? BatteryProductSpecs::pdfDescriptionLine($lineSpecs) : null;
     $inverterPdfEntries = $isInverter ? InverterProductSpecs::pdfEntries($lineSpecs) : [];
-    $inverterDescription = $isInverter ? InverterProductSpecs::pdfDescriptionLine($lineSpecs) : null;
     $panelPdfEntries = $isPanel ? SolarPanelProductSpecs::pdfEntries($lineSpecs) : [];
-    $panelDescription = $isPanel ? SolarPanelProductSpecs::pdfDescriptionLine($lineSpecs) : null;
     $specEntries = ($isPerMeter || $isBattery || $isInverter || $isPanel)
         ? []
         : QuotationSpecFormatter::customerEntries($lineSpecs);
@@ -52,30 +50,24 @@
             <div class="line-spec">{{ $batteryDescription }}</div>
         @endif
         @if($inverterPdfEntries !== [])
-            <div class="line-spec line-spec--stacked">
+            <div class="line-spec line-spec--compact">
                 @foreach($inverterPdfEntries as $entry)
-                    <div class="line-spec-row">
+                    <span @class(['line-spec-item', 'line-spec-item--long' => $entry['key'] === 'description'])>
                         <span class="line-spec-label">{{ $entry['label'] }}:</span>
                         {{ $entry['value'] }}
-                    </div>
+                    </span>@if(! $loop->last)<span class="line-spec-sep"> | </span>@endif
                 @endforeach
             </div>
-        @endif
-        @if($inverterDescription)
-            <div class="line-spec">{{ $inverterDescription }}</div>
         @endif
         @if($panelPdfEntries !== [])
-            <div class="line-spec line-spec--stacked">
+            <div class="line-spec line-spec--compact">
                 @foreach($panelPdfEntries as $entry)
-                    <div class="line-spec-row">
+                    <span @class(['line-spec-item', 'line-spec-item--long' => $entry['key'] === 'description'])>
                         <span class="line-spec-label">{{ $entry['label'] }}:</span>
                         {{ $entry['value'] }}
-                    </div>
+                    </span>@if(! $loop->last)<span class="line-spec-sep"> | </span>@endif
                 @endforeach
             </div>
-        @endif
-        @if($panelDescription)
-            <div class="line-spec">{{ $panelDescription }}</div>
         @endif
         @if($isSimplePerWatt)
             <div class="line-per-watt-summary">

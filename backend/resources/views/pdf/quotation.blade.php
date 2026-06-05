@@ -70,7 +70,8 @@
         .line-spec-item--long { white-space: normal; }
         .line-spec-label { font-weight: bold; color: #475569; }
         .line-spec-sep { white-space: normal; }
-        .line-spec--stacked .line-spec-row { display: block; margin-top: 2px; white-space: normal; }
+        .line-spec--compact { white-space: normal; word-wrap: break-word; }
+        .line-spec--compact .line-spec-item { white-space: normal; }
         .line-per-watt-summary { font-size: 8px; color: #334155; margin-top: 4px; line-height: 1.45; font-weight: bold; }
         .line-per-meter-summary { font-size: 8px; color: #334155; margin-top: 4px; line-height: 1.45; }
 

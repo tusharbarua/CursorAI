@@ -25,8 +25,25 @@ $entries = InverterProductSpecs::pdfEntries([
     'backup_power_capacity_kw' => 25,
 ]);
 
-if (count($entries) < 16) {
-    fwrite(STDERR, 'Expected at least 16 PDF entries, got ' . count($entries) . PHP_EOL);
+$labels = array_column($entries, 'label');
+foreach (['Type', 'Brand', 'Model', 'Capacity', 'Number of MPPTs', 'IP Rating'] as $expected) {
+    if (! in_array($expected, $labels, true)) {
+        fwrite(STDERR, 'PDF entries missing label ' . $expected . ': ' . implode(', ', $labels) . PHP_EOL);
+        exit(1);
+    }
+}
+if (in_array('Max DC Input Current per MPPT', $labels, true) || in_array('Communication', $labels, true)) {
+    fwrite(STDERR, 'PDF should only show compact inverter fields' . PHP_EOL);
+    exit(1);
+}
+
+$withDescription = InverterProductSpecs::pdfEntries([
+    'inverter_type' => 'Hybrid',
+    'brand' => 'Sungrow',
+    'description' => 'Includes monitoring',
+]);
+if (! in_array('Description', array_column($withDescription, 'label'), true)) {
+    fwrite(STDERR, "Description should append when populated\n");
     exit(1);
 }
 

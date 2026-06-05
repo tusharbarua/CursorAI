@@ -156,50 +156,42 @@ class InverterProductSpecs
             return [];
         }
 
-        $inverterType = (string) ($specifications['inverter_type'] ?? '');
-        $showBatteryFields = self::showsBatteryFields($inverterType);
+        $specifications = self::mergeLegacySpecs($specifications);
 
         $map = [
             'inverter_type' => 'Type',
             'brand' => 'Brand',
             'model' => 'Model',
+            'origin' => 'Origin',
             'capacity_kw' => 'Capacity',
             'mppt_count' => 'Number of MPPTs',
             'strings_per_inverter' => 'Total Number of Strings',
-            'max_dc_input_current_per_mppt_a' => 'Max DC Input Current per MPPT',
-            'max_output_current_a' => 'Max Output Current',
-            'max_input_voltage_v' => 'Max Input Voltage',
-            'rated_input_voltage_v' => 'Rated Input Voltage',
             'mppt_voltage_range' => 'MPPT Voltage Range',
-            'output_voltage_v' => 'Output Voltage',
+            'rated_input_voltage_v' => 'Rated Input Voltage',
             'ip_rating' => 'IP Rating',
-            'communication' => 'Communication',
-            'origin' => 'Origin',
-            'battery_input_voltage_v' => 'Battery Input Voltage',
-            'backup_power_capacity_kw' => 'Backup Power Capacity',
         ];
 
         $entries = [];
 
         foreach ($map as $key => $label) {
-            if (in_array($key, self::CONDITIONAL_SPEC_KEYS, true) && ! $showBatteryFields) {
-                continue;
-            }
-
             if (! isset($specifications[$key]) || $specifications[$key] === '' || $specifications[$key] === null) {
                 continue;
             }
 
             $value = match ($key) {
-                'capacity_kw', 'backup_power_capacity_kw' => self::formatNumber($specifications[$key]) . ' kW',
+                'capacity_kw' => self::formatNumber($specifications[$key]) . ' kW',
                 'mppt_count', 'strings_per_inverter' => (string) (int) $specifications[$key],
-                'max_dc_input_current_per_mppt_a', 'max_output_current_a' => self::formatNumber($specifications[$key]) . ' A',
-                'max_input_voltage_v', 'rated_input_voltage_v', 'output_voltage_v', 'battery_input_voltage_v' => self::formatNumber($specifications[$key]) . ' V',
+                'rated_input_voltage_v' => self::formatNumber($specifications[$key]) . ' V',
                 'mppt_voltage_range' => self::formatMpptRange($specifications[$key]),
                 default => (string) $specifications[$key],
             };
 
             $entries[] = ['key' => $key, 'label' => $label, 'value' => $value];
+        }
+
+        $description = trim((string) ($specifications['description'] ?? ''));
+        if ($description !== '') {
+            $entries[] = ['key' => 'description', 'label' => 'Description', 'value' => $description];
         }
 
         return $entries;
@@ -210,13 +202,7 @@ class InverterProductSpecs
      */
     public static function pdfDescriptionLine(?array $specifications): ?string
     {
-        if (! is_array($specifications)) {
-            return null;
-        }
-
-        $description = trim((string) ($specifications['description'] ?? ''));
-
-        return $description !== '' ? 'Description: ' . $description : null;
+        return null;
     }
 
     /**

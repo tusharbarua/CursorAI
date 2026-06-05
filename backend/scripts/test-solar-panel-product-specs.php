@@ -29,8 +29,14 @@ $entries = SolarPanelProductSpecs::pdfEntries(array_merge($legacy, [
 ]));
 
 $labels = array_column($entries, 'label');
-if (! in_array('Wattage', $labels, true) || ! in_array('Voc', $labels, true)) {
-    fwrite(STDERR, 'PDF entries missing expected labels: ' . implode(', ', $labels) . PHP_EOL);
+foreach (['Brand', 'Model', 'Watt', 'Voc', 'Isc'] as $expected) {
+    if (! in_array($expected, $labels, true)) {
+        fwrite(STDERR, 'PDF entries missing label ' . $expected . ': ' . implode(', ', $labels) . PHP_EOL);
+        exit(1);
+    }
+}
+if (in_array('Vmp', $labels, true) || in_array('Wattage', $labels, true)) {
+    fwrite(STDERR, 'PDF should not include Vmp or Wattage labels' . PHP_EOL);
     exit(1);
 }
 

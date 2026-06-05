@@ -125,15 +125,12 @@ class SolarPanelProductSpecs
             'brand' => 'Brand',
             'model' => 'Model',
             'origin' => 'Origin',
-            'wattage' => 'Wattage',
+            'wattage' => 'Watt',
             'voc_v' => 'Voc',
             'isc_a' => 'Isc',
-            'vmp_v' => 'Vmp',
-            'imp_a' => 'Imp',
+            'efficiency_percent' => 'Efficiency',
             'dimension' => 'Dimension',
             'weight_kg' => 'Weight',
-            'number_of_cells' => 'Number of Cells',
-            'efficiency_percent' => 'Efficiency',
         ];
 
         $entries = [];
@@ -164,6 +161,11 @@ class SolarPanelProductSpecs
             $entries[] = ['key' => $key, 'label' => $label, 'value' => $value];
         }
 
+        $description = trim((string) ($specifications['description'] ?? ''));
+        if ($description !== '') {
+            $entries[] = ['key' => 'description', 'label' => 'Description', 'value' => $description];
+        }
+
         return $entries;
     }
 
@@ -172,13 +174,7 @@ class SolarPanelProductSpecs
      */
     public static function pdfDescriptionLine(?array $specifications): ?string
     {
-        if (! is_array($specifications)) {
-            return null;
-        }
-
-        $description = trim((string) ($specifications['description'] ?? ''));
-
-        return $description !== '' ? 'Description: ' . $description : null;
+        return null;
     }
 
     /**
