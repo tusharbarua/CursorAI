@@ -5,6 +5,10 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
+import {
+  SupplierBalanceSummary,
+  SupplierLedgerPanel,
+} from "@/components/procurement/supplier-ledger-panel";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -113,6 +117,8 @@ export default function SupplierDetailPage() {
         </PageHeader>
       </div>
 
+      <SupplierBalanceSummary ledger={ledger} />
+
       <Tabs defaultValue="overview">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -192,56 +198,7 @@ export default function SupplierDetailPage() {
         </TabsContent>
 
         <TabsContent value="ledger" className="mt-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Accounts payable ledger</CardTitle>
-              {ledger && (
-                <p className="text-sm text-muted-foreground">
-                  Opening {formatBdt(ledger.opening_balance)} → Closing{" "}
-                  {formatBdt(ledger.closing_balance)}
-                </p>
-              )}
-            </CardHeader>
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Reference</TableHead>
-                    <TableHead className="text-right">Debit</TableHead>
-                    <TableHead className="text-right">Credit</TableHead>
-                    <TableHead className="text-right">Balance</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {!ledger?.movements?.length && (
-                    <TableRow>
-                      <TableCell colSpan={6} className="text-center text-muted-foreground">
-                        No ledger entries
-                      </TableCell>
-                    </TableRow>
-                  )}
-                  {ledger?.movements?.map((entry, i) => (
-                    <TableRow key={`${entry.reference}-${i}`}>
-                      <TableCell>{formatDate(entry.date)}</TableCell>
-                      <TableCell className="capitalize">{entry.type}</TableCell>
-                      <TableCell className="font-mono text-sm">{entry.reference}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {entry.debit ? formatBdt(entry.debit) : "—"}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {entry.credit ? formatBdt(entry.credit) : "—"}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums font-medium">
-                        {entry.balance != null ? formatBdt(entry.balance) : "—"}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+          <SupplierLedgerPanel supplierId={id} ledger={ledger} />
         </TabsContent>
 
         <TabsContent value="aging" className="mt-6">

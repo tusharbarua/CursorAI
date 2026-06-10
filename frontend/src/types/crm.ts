@@ -73,14 +73,30 @@ export interface Supplier {
 }
 
 export interface LedgerEntry {
+  id?: number | string;
   date: string;
-  type: string;
+  type?: string;
+  entry_type?: string;
+  source_type?: string;
+  source_id?: number | null;
   reference: string;
-  reference_id: number;
+  reference_id?: number | string;
   debit: number;
   credit: number;
   description: string;
+  notes?: string | null;
   balance?: number;
+  is_editable?: boolean;
+  created_by?: string | null;
+  updated_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SupplierLedgerSummary {
+  amount_we_owe: number;
+  advance_balance: number;
+  net_balance: number;
 }
 
 export interface LedgerReport {
@@ -91,8 +107,41 @@ export interface LedgerReport {
   customer_name?: string;
   supplier_name?: string;
   opening_balance: number;
+  opening_net_balance?: number;
   closing_balance: number;
+  summary?: SupplierLedgerSummary;
   movements: LedgerEntry[];
+}
+
+export type SupplierLedgerEntryType = "payment_made" | "supplier_due" | "advance_paid";
+
+export interface SupplierLedgerEntryRecord {
+  id: number;
+  supplier_id: number;
+  transaction_date: string;
+  entry_type: SupplierLedgerEntryType;
+  source_type: string;
+  source_id?: number | null;
+  reference?: string | null;
+  description?: string | null;
+  notes?: string | null;
+  debit: number;
+  credit: number;
+  amount: number;
+  is_editable: boolean;
+  created_by?: { id: number; name: string } | null;
+  updated_by?: { id: number; name: string } | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface StoreSupplierLedgerEntryPayload {
+  transaction_date: string;
+  entry_type: SupplierLedgerEntryType;
+  amount: number;
+  reference?: string;
+  description?: string;
+  notes?: string;
 }
 
 export interface AgingBuckets {

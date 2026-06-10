@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -34,6 +36,9 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { Skeleton } from "@/components/ui/skeleton";
+import { getDefaultHomeRoute, userHasExecutiveDashboard } from "@/lib/default-home-route";
+import { useAuthStore } from "@/stores/auth-store";
 
 const revenueData = [
   { month: "Jan", revenue: 4200000, target: 4000000 },
@@ -118,6 +123,30 @@ function formatBdt(value: number) {
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+  const showExecutiveDashboard = userHasExecutiveDashboard(user);
+
+  useEffect(() => {
+    if (!user) return;
+    if (!showExecutiveDashboard) {
+      router.replace(getDefaultHomeRoute(user));
+    }
+  }, [user, showExecutiveDashboard, router]);
+
+  if (!user || !showExecutiveDashboard) {
+    return (
+      <div className="flex flex-1 flex-col gap-4 p-6">
+        <Skeleton className="h-8 w-64" />
+        <div className="grid gap-4 md:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-28" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

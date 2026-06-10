@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { Package, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { EntityFormDialog } from "@/components/shared/entity-form-dialog";
+import { ProductFormDialog } from "@/components/inventory/product-form-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,7 +25,6 @@ import {
 } from "@/components/ui/table";
 import api from "@/lib/api";
 import { formatBdt } from "@/lib/format";
-import { buildProductFormFields } from "@/lib/product-form";
 import {
   fetchProcurementProductCategories,
   fetchProcurementProducts,
@@ -95,12 +94,7 @@ export function PoLineBuilder({
   });
 
   const createProductMutation = useMutation({
-    mutationFn: async (payload: Record<string, unknown>) => {
-      const body = {
-        ...payload,
-        category_id: payload.category_id ? Number(payload.category_id) : undefined,
-        selling_price: payload.selling_price || undefined,
-      };
+    mutationFn: async (body: Record<string, unknown>) => {
       const { data: res } = await api.post<{ data: Product }>("/inventory/products", body);
       return res.data;
     },
@@ -134,7 +128,6 @@ export function PoLineBuilder({
   );
 
   const grandTotal = lines.reduce((sum, line) => sum + lineTotal(line), 0);
-  const productFields = buildProductFormFields({ categories });
 
   return (
     <div className="space-y-4">
@@ -319,11 +312,11 @@ export function PoLineBuilder({
         </div>
       </div>
 
-      <EntityFormDialog
+      <ProductFormDialog
         open={productDialogOpen}
         onOpenChange={setProductDialogOpen}
         title="Create new product"
-        fields={productFields}
+        categories={categories}
         onSubmit={(values) => createProductMutation.mutate(values)}
         isSubmitting={createProductMutation.isPending}
         submitLabel="Create product"

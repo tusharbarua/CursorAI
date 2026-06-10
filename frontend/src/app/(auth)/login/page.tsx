@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import api from "@/lib/api";
+import { getDefaultHomeRoute } from "@/lib/default-home-route";
 import { useAuthStore } from "@/stores/auth-store";
 import type { ApiSuccessResponse, AuthLoginResponse } from "@/types/api";
 
@@ -54,7 +55,7 @@ export default function LoginPage() {
       const payload = response.data.data;
       setAuth(payload.token, payload.user);
       toast.success("Welcome back!");
-      router.push("/");
+      router.push(getDefaultHomeRoute(payload.user));
     } catch {
       toast.error("Invalid credentials or server unavailable");
     }

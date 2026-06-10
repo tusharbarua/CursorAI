@@ -42,4 +42,9 @@ class Supplier extends Model
     {
         return $this->hasMany(VendorBill::class);
     }
+
+    public function ledgerEntries(): HasMany
+    {
+        return $this->hasMany(SupplierLedgerEntry::class);
+    }
 }

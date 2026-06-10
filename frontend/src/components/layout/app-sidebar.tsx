@@ -16,6 +16,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { useFinancialAccess } from "@/hooks/use-permission";
+import { userHasExecutiveDashboard } from "@/lib/default-home-route";
 import { mainNavItems } from "@/lib/navigation";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -26,6 +27,7 @@ export function AppSidebar() {
 
   const visibleItems = mainNavItems.filter((item) => {
     if (item.requireFinancial && !hasFinancial) return false;
+    if (item.href === "/" && !userHasExecutiveDashboard(user)) return false;
     if (user?.roles?.includes("super-admin")) return true;
     return Boolean(user?.permissions?.includes(item.permission));
   });

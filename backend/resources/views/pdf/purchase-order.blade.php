@@ -48,7 +48,7 @@
         .totals-box { width: 55%; max-width: 260px; margin-left: auto; margin-top: 10px; border: 1px solid #cbd5e1; table-layout: fixed; }
         .totals-box td { padding: 5px 8px; }
         .totals-box .grand { background: #059669; color: #fff; font-weight: bold; font-size: 11px; }
-        .terms-box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; margin-top: 8px; font-size: 9px; white-space: pre-wrap; }
+        .terms-box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; margin-top: 8px; font-size: 9px; line-height: 1.35; white-space: pre-line; }
         .signature-area { margin-top: 24px; }
         .sig-line { border-top: 1px solid #94a3b8; margin-top: 40px; padding-top: 4px; font-size: 9px; }
         .qr-box { text-align: center; }

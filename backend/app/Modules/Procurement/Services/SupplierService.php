@@ -3,6 +3,7 @@
 namespace App\Modules\Procurement\Services;
 
 use App\Modules\Procurement\Models\Supplier;
+use App\Modules\Procurement\Models\SupplierLedgerEntry;
 use App\Modules\Procurement\Models\VendorBill;
 use App\Modules\Procurement\Models\VendorBillPayment;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -67,6 +68,20 @@ class SupplierService
 
     public function ledger(Supplier $supplier, ?string $from = null, ?string $to = null): array
     {
+        $entries = collect();
+
+        $manualEntries = SupplierLedgerEntry::query()
+            ->where('supplier_id', $supplier->id)
+            ->when($from, fn ($q) => $q->where('transaction_date', '>=', $from))
+            ->when($to, fn ($q) => $q->where('transaction_date', '<=', $to))
+            ->with(['createdBy:id,name', 'updatedBy:id,name'])
+            ->orderBy('transaction_date')
+            ->get();
+
+        foreach ($manualEntries as $entry) {
+            $entries->push($this->formatManualLedgerMovement($entry));
+        }
+
         $bills = VendorBill::query()
             ->where('supplier_id', $supplier->id)
             ->whereIn('status', ['posted', 'partial', 'paid'])
@@ -75,6 +90,27 @@ class SupplierService
             ->orderBy('bill_date')
             ->get();
 
+        foreach ($bills as $bill) {
+            $entries->push([
+                'id' => 'vendor-bill-' . $bill->id,
+                'date' => $bill->bill_date->format('Y-m-d'),
+                'entry_type' => SupplierLedgerEntry::ENTRY_SUPPLIER_DUE,
+                'source_type' => 'VENDOR_BILL',
+                'source_id' => $bill->id,
+                'reference' => $bill->bill_number,
+                'reference_id' => $bill->id,
+                'debit' => (float) $bill->total_amount,
+                'credit' => 0,
+                'description' => 'Vendor bill ' . $bill->bill_number,
+                'notes' => null,
+                'is_editable' => false,
+                'created_by' => null,
+                'updated_by' => null,
+                'created_at' => null,
+                'updated_at' => null,
+            ]);
+        }
+
         $payments = VendorBillPayment::query()
             ->whereHas('vendorBill', fn ($q) => $q->where('supplier_id', $supplier->id))
             ->when($from, fn ($q) => $q->where('payment_date', '>=', $from))
@@ -82,34 +118,33 @@ class SupplierService
             ->orderBy('payment_date')
             ->get();
 
-        $entries = collect();
-
-        foreach ($bills as $bill) {
-            $entries->push([
-                'date' => $bill->bill_date->format('Y-m-d'),
-                'type' => 'bill',
-                'reference' => $bill->bill_number,
-                'reference_id' => $bill->id,
-                'debit' => 0,
-                'credit' => (float) $bill->total_amount,
-                'description' => 'Vendor bill ' . $bill->bill_number,
-            ]);
-        }
-
         foreach ($payments as $payment) {
             $entries->push([
+                'id' => 'vendor-payment-' . $payment->id,
                 'date' => $payment->payment_date->format('Y-m-d'),
-                'type' => 'payment',
+                'entry_type' => SupplierLedgerEntry::ENTRY_PAYMENT_MADE,
+                'source_type' => SupplierLedgerEntry::SOURCE_PAYMENT,
+                'source_id' => $payment->id,
                 'reference' => $payment->payment_number,
                 'reference_id' => $payment->id,
-                'debit' => (float) $payment->amount,
-                'credit' => 0,
+                'debit' => 0,
+                'credit' => (float) $payment->amount,
                 'description' => 'Payment ' . $payment->payment_number,
+                'notes' => null,
+                'is_editable' => false,
+                'created_by' => null,
+                'updated_by' => null,
+                'created_at' => null,
+                'updated_at' => null,
             ]);
         }
 
-        $sorted = $entries->sortBy('date')->values();
-        $running = (float) $supplier->opening_balance;
+        $sorted = $entries
+            ->sortBy(fn (array $entry) => sprintf('%s-%s', $entry['date'], $entry['id']))
+            ->values();
+
+        $running = -(float) $supplier->opening_balance;
+        $openingNetBalance = round($running, 4);
         $movements = [];
 
         foreach ($sorted as $entry) {
@@ -117,13 +152,43 @@ class SupplierService
             $movements[] = array_merge($entry, ['balance' => round($running, 4)]);
         }
 
+        $netBalance = round($running, 4);
+
         return [
             'supplier_id' => $supplier->id,
             'supplier_code' => $supplier->code,
             'supplier_name' => $supplier->name,
             'opening_balance' => (float) $supplier->opening_balance,
-            'closing_balance' => round($running, 4),
+            'opening_net_balance' => $openingNetBalance,
+            'closing_balance' => $netBalance,
+            'summary' => [
+                'amount_we_owe' => round(max(0, -$netBalance), 4),
+                'advance_balance' => round(max(0, $netBalance), 4),
+                'net_balance' => $netBalance,
+            ],
             'movements' => $movements,
+        ];
+    }
+
+    protected function formatManualLedgerMovement(SupplierLedgerEntry $entry): array
+    {
+        return [
+            'id' => $entry->id,
+            'date' => $entry->transaction_date->format('Y-m-d'),
+            'entry_type' => $entry->entry_type,
+            'source_type' => $entry->source_type,
+            'source_id' => $entry->source_id,
+            'reference' => $entry->reference,
+            'reference_id' => $entry->id,
+            'debit' => (float) $entry->debit,
+            'credit' => (float) $entry->credit,
+            'description' => $entry->description,
+            'notes' => $entry->notes,
+            'is_editable' => $entry->source_type === SupplierLedgerEntry::SOURCE_MANUAL,
+            'created_by' => $entry->createdBy?->name,
+            'updated_by' => $entry->updatedBy?->name,
+            'created_at' => $entry->created_at?->toIso8601String(),
+            'updated_at' => $entry->updated_at?->toIso8601String(),
         ];
     }
 

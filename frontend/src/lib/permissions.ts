@@ -62,7 +62,13 @@ export function canAccessRoute(
   roles: string[] | undefined,
   hasFinancialAccess: boolean
 ): boolean {
+  const normalized = pathname.split("?")[0] || "/";
+
   if (roles?.includes("super-admin")) return true;
+
+  if (normalized === "/") {
+    return true;
+  }
 
   const rule = resolveRoutePermission(pathname);
   if (!rule) return true;

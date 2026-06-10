@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -20,6 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+
+const EMPTY_INITIAL_VALUES: Record<string, unknown> = {};
 
 export type FormFieldType = "text" | "email" | "number" | "select" | "textarea" | "checkbox";
 
@@ -51,25 +53,27 @@ export function EntityFormDialog({
   onOpenChange,
   title,
   fields,
-  initialValues = {},
+  initialValues,
   onSubmit,
   isSubmitting,
   submitLabel = "Save",
   dialogClassName,
 }: EntityFormDialogProps) {
   const [values, setValues] = useState<Record<string, unknown>>({});
+  const stableInitialValues = initialValues ?? EMPTY_INITIAL_VALUES;
+  const fieldKey = useMemo(() => fields.map((field) => field.name).join("|"), [fields]);
 
   useEffect(() => {
     if (open) {
       const defaults: Record<string, unknown> = {};
       for (const field of fields) {
         defaults[field.name] =
-          initialValues[field.name] ??
+          stableInitialValues[field.name] ??
           (field.type === "checkbox" ? false : field.type === "number" ? "" : "");
       }
       setValues(defaults);
     }
-  }, [open, fields, initialValues]);
+  }, [open, fieldKey, stableInitialValues, fields]);
 
   const setField = (name: string, value: unknown) => {
     setValues((prev) => ({ ...prev, [name]: value }));
@@ -118,21 +122,30 @@ export function EntityFormDialog({
                     {field.required && <span className="text-destructive"> *</span>}
                   </Label>
                   {field.type === "select" ? (
-                    <Select
-                      value={String(values[field.name] ?? "")}
-                      onValueChange={(v) => setField(field.name, v)}
-                    >
-                      <SelectTrigger id={field.name}>
-                        <SelectValue placeholder={field.placeholder ?? "Select…"} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {field.options?.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    (() => {
+                      const rawValue = String(values[field.name] ?? "");
+                      const options = field.options ?? [];
+                      const hasOption = options.some((option) => option.value === rawValue);
+                      const selectValue = hasOption ? rawValue : undefined;
+
+                      return (
+                        <Select
+                          value={selectValue}
+                          onValueChange={(v) => setField(field.name, v)}
+                        >
+                          <SelectTrigger id={field.name}>
+                            <SelectValue placeholder={field.placeholder ?? "Select…"} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {options.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      );
+                    })()
                   ) : field.type === "textarea" ? (
                     <Textarea
                       id={field.name}

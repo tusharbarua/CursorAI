@@ -41,6 +41,7 @@ class PurchaseOrderPdfService
 
         $settingsTerms = $this->procurementSettings->getPoGeneralTerms($po->organization_id);
         $generalTerms = ProcurementPoTerms::resolveGeneralTerms($po->terms, $settingsTerms);
+        $paymentTerms = ProcurementPoTerms::normalizeForPdf((string) ($po->payment_terms ?? ''));
 
         return PdfRenderer::configure(Pdf::loadView('pdf.purchase-order', [
             'po' => $po,
@@ -49,7 +50,7 @@ class PurchaseOrderPdfService
             'lines' => $po->lines,
             'template' => $template,
             'approvals' => $po->approvals,
-            'paymentTerms' => $po->payment_terms,
+            'paymentTerms' => $paymentTerms,
             'generalTerms' => $generalTerms,
             'qrUrl' => $qrUrl,
             'verificationCode' => $po->verification_code,

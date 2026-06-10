@@ -29,6 +29,7 @@ return [
         'procurement.suppliers.ledger',
         'procurement.suppliers.aging',
         'procurement.suppliers.transactions',
+        'procurement.suppliers.ledger-entries.*',
         'projects.financials',
     ],
 
@@ -65,6 +66,7 @@ return [
         'warehouse-summary' => 'stock-levels',
         'trial-balance' => 'reports',
         'ledger' => 'reports',
+        'ledger-entries' => 'suppliers',
         'permission-matrix' => 'roles',
         'search' => 'documents',
         'net-metering' => 'net-metering',

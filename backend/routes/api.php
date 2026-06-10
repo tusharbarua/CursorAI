@@ -23,6 +23,7 @@ use App\Modules\Procurement\Controllers\Api\V1\GoodsReceivedNoteController;
 use App\Modules\Procurement\Controllers\Api\V1\ProcurementSettingsController;
 use App\Modules\Procurement\Controllers\Api\V1\PurchaseOrderController;
 use App\Modules\Procurement\Controllers\Api\V1\SupplierController;
+use App\Modules\Procurement\Controllers\Api\V1\SupplierLedgerEntryController;
 use App\Modules\Procurement\Controllers\Api\V1\SupplierQuotationController;
 use App\Modules\Procurement\Controllers\Api\V1\VendorBillController;
 use App\Modules\Projects\Controllers\Api\V1\InstallationCertificateController;
@@ -192,6 +193,9 @@ Route::prefix('v1')->group(function () {
             Route::get('suppliers/export', [SupplierController::class, 'export'])->name('suppliers.export');
             Route::apiResource('suppliers', SupplierController::class);
             Route::get('suppliers/{supplier}/ledger', [SupplierController::class, 'ledger'])->name('suppliers.ledger');
+            Route::post('suppliers/{supplier}/ledger-entries', [SupplierLedgerEntryController::class, 'store'])->name('suppliers.ledger-entries.store');
+            Route::put('suppliers/{supplier}/ledger-entries/{ledger_entry}', [SupplierLedgerEntryController::class, 'update'])->name('suppliers.ledger-entries.update');
+            Route::delete('suppliers/{supplier}/ledger-entries/{ledger_entry}', [SupplierLedgerEntryController::class, 'destroy'])->name('suppliers.ledger-entries.destroy');
             Route::get('suppliers/{supplier}/aging', [SupplierController::class, 'aging'])->name('suppliers.aging');
             Route::get('suppliers/{supplier}/transactions', [SupplierController::class, 'transactions'])->name('suppliers.transactions');
 
