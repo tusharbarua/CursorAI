@@ -47,8 +47,16 @@ const ENTRY_TYPE_OPTIONS: { value: SupplierLedgerEntryType; label: string }[] = 
   { value: "advance_paid", label: "Advance paid" },
 ];
 
+const ENTRY_TYPE_LABELS: Record<string, string> = {
+  payment_made: "Payment made",
+  supplier_due: "Supplier due",
+  advance_paid: "Advance paid",
+  po_approved: "Purchase order approved",
+};
+
 function entryTypeLabel(entryType?: string): string {
-  return ENTRY_TYPE_OPTIONS.find((option) => option.value === entryType)?.label ?? entryType ?? "—";
+  if (!entryType) return "—";
+  return ENTRY_TYPE_LABELS[entryType] ?? entryType.replace(/_/g, " ");
 }
 
 function formatSignedBalance(value: number): string {

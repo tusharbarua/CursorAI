@@ -19,6 +19,8 @@ export const ACTION_PERMISSIONS = {
     update: { permission: "sales.quotations.update" },
     create: { permission: "sales.quotations.create" },
     convert: { permission: "sales.quotations.create" },
+    outcome: { permission: "sales.quotations.update" },
+    archive: { permission: "sales.quotations.delete" },
     email: { permission: "sales.quotations.create" },
   },
   purchaseOrder: {
@@ -69,7 +71,12 @@ export const ACTION_PERMISSIONS = {
   },
   project: {
     advanceStage: { permission: "projects.projects.update" },
+    approveStage: { permission: "projects.projects.approve" },
+    bomManage: { permission: "projects.project-boms.update" },
+    bomApprove: { permission: "projects.project-boms.approve" },
+    bomCosting: { permission: "projects.project-boms.view", requireFinancial: true },
     bomReserve: { permission: "projects.project-boms.update" },
+    complete: { permission: "projects.projects.approve" },
   },
   certificate: {
     create: { permission: "projects.installation-certificates.create" },

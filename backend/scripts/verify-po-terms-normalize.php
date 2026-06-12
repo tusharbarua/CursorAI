@@ -17,7 +17,11 @@ $input = <<<'TEXT'
 TEXT;
 
 $output = ProcurementPoTerms::normalizeForPdf($input);
-$expectedBlankRuns = preg_match('/\n{3,}/', $output) === 0;
+$lines = explode("\n", $output);
+
+$pass = ! in_array('', $lines, true)
+    && count($lines) === 3
+    && str_starts_with($lines[0], '1. Delivery ASAP');
 
 echo $output . PHP_EOL . PHP_EOL;
-echo $expectedBlankRuns ? "PASS: no triple blank lines\n" : "FAIL: excessive blank lines remain\n";
+echo $pass ? "PASS: terms normalized to compact numbered lines\n" : "FAIL: blank lines or line count mismatch\n";

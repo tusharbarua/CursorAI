@@ -38,19 +38,46 @@ class ProjectService
         ['stage_code' => 'amc_warranty', 'stage_name' => 'AMC & Warranty', 'stage_number' => 15, 'sla_days' => null, 'requires_approval' => false],
     ];
 
+    public const EXECUTION_STAGE_DEFINITIONS = [
+        ['stage_code' => 'advance_collection', 'stage_name' => 'Advance Collection', 'stage_number' => 1, 'sla_days' => 14, 'requires_approval' => false],
+        ['stage_code' => 'site_visit', 'stage_name' => 'Site Visit', 'stage_number' => 2, 'sla_days' => 7, 'requires_approval' => false],
+        ['stage_code' => 'bom_preparation', 'stage_name' => 'BOM Preparation', 'stage_number' => 3, 'sla_days' => 10, 'requires_approval' => true],
+        ['stage_code' => 'material_procurement', 'stage_name' => 'Material Procurement', 'stage_number' => 4, 'sla_days' => 21, 'requires_approval' => false],
+        ['stage_code' => 'material_delivery', 'stage_name' => 'Material Delivery / Dispatch', 'stage_number' => 5, 'sla_days' => 7, 'requires_approval' => false],
+        ['stage_code' => 'installation', 'stage_name' => 'Installation', 'stage_number' => 6, 'sla_days' => 14, 'requires_approval' => false],
+        ['stage_code' => 'testing', 'stage_name' => 'Testing', 'stage_number' => 7, 'sla_days' => 7, 'requires_approval' => false],
+        ['stage_code' => 'commissioning', 'stage_name' => 'Commissioning', 'stage_number' => 8, 'sla_days' => 7, 'requires_approval' => true],
+        ['stage_code' => 'net_metering', 'stage_name' => 'Net Metering Application', 'stage_number' => 9, 'sla_days' => 30, 'requires_approval' => false],
+        ['stage_code' => 'handover', 'stage_name' => 'Handover', 'stage_number' => 10, 'sla_days' => 7, 'requires_approval' => true],
+        ['stage_code' => 'warranty_amc', 'stage_name' => 'Warranty / AMC', 'stage_number' => 11, 'sla_days' => null, 'requires_approval' => false],
+    ];
+
     public function __construct(
         protected DocumentSequenceService $sequences,
-        protected ProjectBomService $bomService
+        protected ProjectBomService $bomService,
+        protected ProjectActivityLogService $activity
     ) {}
 
-    public function seedDefaultStages(Project $project, int $completedUpTo = 1): void
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function stageDefinitionsFor(Project $project): array
     {
-        $nextStageNumber = min($completedUpTo + 1, count(self::STAGE_DEFINITIONS));
+        return $project->stage_template === 'execution'
+            ? self::EXECUTION_STAGE_DEFINITIONS
+            : self::STAGE_DEFINITIONS;
+    }
 
-        foreach (self::STAGE_DEFINITIONS as $def) {
+    public function seedDefaultStages(Project $project, int $completedUpTo = 1, ?string $template = null): void
+    {
+        $template = $template ?? ($project->stage_template ?: 'legacy');
+        $definitions = $template === 'execution' ? self::EXECUTION_STAGE_DEFINITIONS : self::STAGE_DEFINITIONS;
+        $nextStageNumber = min($completedUpTo + 1, count($definitions));
+
+        foreach ($definitions as $def) {
             $num = $def['stage_number'];
             $status = match (true) {
-                $num <= $completedUpTo => 'completed',
+                $num <= $completedUpTo => 'approved',
                 $num === $nextStageNumber => 'in_progress',
                 default => 'pending',
             };
@@ -66,25 +93,27 @@ class ProjectService
                 'target_date' => $def['sla_days'] ? now()->addDays($def['sla_days'])->toDateString() : null,
                 'status' => $status,
                 'started_at' => $status !== 'pending' ? now() : null,
-                'completed_at' => $status === 'completed' ? now() : null,
+                'completed_at' => $status === 'approved' ? now() : null,
             ]);
         }
 
-        $currentDef = collect(self::STAGE_DEFINITIONS)->firstWhere('stage_number', $nextStageNumber)
-            ?? self::STAGE_DEFINITIONS[count(self::STAGE_DEFINITIONS) - 1];
+        $currentDef = collect($definitions)->firstWhere('stage_number', $nextStageNumber)
+            ?? $definitions[count($definitions) - 1];
 
         $project->update([
             'current_stage' => $currentDef['stage_code'],
             'stage_number' => $currentDef['stage_number'],
+            'stage_template' => $template,
         ]);
     }
 
     public function advanceStage(Project $project, int $userId, ?string $comments = null): Project
     {
         return DB::transaction(function () use ($project, $userId, $comments) {
+            $definitions = $this->stageDefinitionsFor($project);
             $currentNumber = (int) $project->stage_number;
 
-            if ($currentNumber >= count(self::STAGE_DEFINITIONS)) {
+            if ($currentNumber >= count($definitions)) {
                 throw new InvalidArgumentException('Project is already at the final stage.');
             }
 
@@ -93,14 +122,14 @@ class ProjectService
 
             if ($currentStage) {
                 $currentStage->update([
-                    'status' => 'completed',
+                    'status' => 'approved',
                     'completed_at' => now(),
                     'completed_by' => $userId,
                 ]);
             }
 
             $nextNumber = $currentNumber + 1;
-            $nextDef = collect(self::STAGE_DEFINITIONS)->firstWhere('stage_number', $nextNumber);
+            $nextDef = collect($definitions)->firstWhere('stage_number', $nextNumber);
 
             $nextStage = $project->stages()->where('stage_number', $nextNumber)->first();
             $nextStage?->update([
@@ -132,12 +161,15 @@ class ProjectService
     public function loadFull(Project $project): Project
     {
         return $project->load([
-            'customer', 'lead', 'quotation', 'salesOrder', 'projectManager', 'siteSupervisor',
-            'stages.completedByUser', 'milestones', 'tasks.assignee', 'tasks.subtasks',
-            'teamMembers.user', 'boms.lineItems.product', 'boms.approver', 'boms.creator',
+            'customer', 'lead', 'quotation', 'quotation.costing', 'salesOrder', 'projectManager',
+            'siteSupervisor', 'salesPerson', 'creator', 'completedByUser',
+            'stages.completedByUser', 'stages.approvedByUser', 'stages.assignments.user',
+            'stages.comments.user', 'stages.tasks.assignee', 'milestones',
+            'tasks.assignee', 'tasks.stage', 'tasks.subtasks',
+            'teamMembers.user', 'boms.lineItems.product', 'boms.approver', 'boms.creator', 'boms.costing.items',
             'materialDispatches.items.product', 'materialDispatches.warehouse',
             'stageLogs.user', 'expenses.creator', 'siteReports.engineer',
-            'netMeteringTracker', 'netMeteringApplication',
+            'netMeteringTracker', 'netMeteringApplication', 'activityLogs.user',
         ]);
     }
 
@@ -252,7 +284,15 @@ class ProjectService
     public function createFromQuotation(Quotation $quotation, int $userId, array $overrides = []): Project
     {
         return DB::transaction(function () use ($quotation, $userId, $overrides) {
-            $quotation->load('lines.product');
+            $quotation->load(['lines.product', 'costing', 'creator']);
+
+            $costing = $quotation->costing;
+            $projectedCost = $costing ? (float) $costing->total_cost : 0.0;
+            $quotationValue = (float) $quotation->total_amount;
+            $projectedProfit = $costing ? (float) $costing->profit : ($quotationValue - $projectedCost);
+            $projectedMargin = $costing
+                ? (float) $costing->profit_margin_percent
+                : ($quotationValue > 0 ? round(($projectedProfit / $quotationValue) * 100, 2) : 0);
 
             $project = Project::create([
                 'organization_id' => $quotation->organization_id,
@@ -268,16 +308,38 @@ class ProjectService
                 'name' => $overrides['name'] ?? ($quotation->title ?? "Solar Project - {$quotation->quotation_number}"),
                 'capacity_kw' => $overrides['capacity_kw'] ?? $quotation->capacity_kw,
                 'contract_value' => $overrides['contract_value'] ?? $quotation->total_amount,
+                'quotation_value' => $quotationValue,
+                'projected_cost' => $projectedCost,
+                'projected_profit' => $projectedProfit,
+                'projected_profit_margin_percent' => $projectedMargin,
                 'vat_amount' => $overrides['vat_amount'] ?? $quotation->vat_amount,
                 'budget_amount' => $overrides['budget_amount'] ?? $quotation->total_amount,
                 'project_type' => $overrides['project_type'] ?? 'on_grid',
                 'site_address' => $overrides['site_address'] ?? $quotation->project_location ?? $quotation->customer?->site_address,
                 'district' => $overrides['district'] ?? $quotation->customer?->district,
                 'status' => 'active',
+                'stage_template' => 'execution',
                 'project_manager_id' => $overrides['project_manager_id'] ?? $userId,
+                'sales_person_id' => $quotation->created_by,
+                'created_by' => $quotation->created_by ?? $userId,
+                'metadata' => [
+                    'quotation_number' => $quotation->quotation_number,
+                    'vat_mode' => [
+                        'vat_enabled' => (bool) ($quotation->vat_enabled ?? true),
+                        'vat_inclusive' => (bool) $quotation->vat_inclusive,
+                        'vat_rate' => (float) $quotation->vat_rate,
+                    ],
+                    'contact_person' => $quotation->contact_person,
+                    'guest_customer' => $quotation->is_guest_customer ? [
+                        'name' => $quotation->guest_name,
+                        'email' => $quotation->guest_email,
+                        'phone' => $quotation->guest_phone,
+                        'address' => $quotation->guest_address,
+                    ] : null,
+                ],
             ]);
 
-            $this->seedDefaultStages($project, 4);
+            $this->seedDefaultStages($project, 0, 'execution');
             $this->createBomFromQuotation($quotation, $project, $userId);
 
             NetMeteringTracker::create([
@@ -285,6 +347,14 @@ class ProjectService
                 'project_id' => $project->id,
                 'application_status' => 'not_started',
             ]);
+
+            $this->activity->log(
+                $project,
+                'project_created',
+                'Project created from quotation',
+                $userId,
+                ['quotation_number' => $quotation->quotation_number]
+            );
 
             return $this->loadFull($project);
         });
@@ -350,10 +420,113 @@ class ProjectService
 
     public function activityTimeline(Project $project): array
     {
-        return ProjectStageLog::where('project_id', $project->id)
+        $stageLogs = ProjectStageLog::where('project_id', $project->id)
             ->with(['user', 'stage'])
             ->orderByDesc('created_at')
-            ->get()
-            ->all();
+            ->get();
+
+        $activityLogs = $project->activityLogs()
+            ->with(['user', 'stage', 'task', 'bom'])
+            ->orderByDesc('created_at')
+            ->get();
+
+        return $activityLogs->concat($stageLogs)->sortByDesc('created_at')->values()->all();
+    }
+
+    public function dashboardSummary(Project $project): array
+    {
+        $project->load(['stages.assignments.user', 'tasks.assignee', 'boms', 'teamMembers.user', 'quotation']);
+        $stageCount = $project->stageCount();
+        $approvedStages = $project->stages->where('status', 'approved')->count();
+        $currentStage = $project->stages->firstWhere('stage_number', $project->stage_number);
+        $pendingTasks = $project->tasks->whereNotIn('status', ['completed', 'cancelled', 'done']);
+        $overdueTasks = $pendingTasks->filter(fn ($t) => $t->due_date && $t->due_date->isPast());
+        $bom = $project->boms->first();
+
+        return [
+            'overall_progress_percent' => $stageCount > 0
+                ? round(($approvedStages / $stageCount) * 100, 1)
+                : 0,
+            'current_stage' => $currentStage ? [
+                'code' => $currentStage->stage_code,
+                'name' => $currentStage->stage_name,
+                'status' => $currentStage->status,
+                'target_date' => $currentStage->target_date?->format('Y-m-d'),
+            ] : null,
+            'assigned_team' => $project->teamMembers->map(fn ($m) => [
+                'user_id' => $m->user_id,
+                'name' => $m->user?->name,
+                'role' => $m->role,
+            ])->values(),
+            'pending_tasks_count' => $pendingTasks->count(),
+            'overdue_tasks_count' => $overdueTasks->count(),
+            'overdue_tasks' => $overdueTasks->take(10)->map(fn ($t) => [
+                'id' => $t->id,
+                'title' => $t->title,
+                'due_date' => $t->due_date?->format('Y-m-d'),
+                'assignee' => $t->assignee?->name,
+            ])->values(),
+            'bom_status' => $bom?->status,
+            'procurement_status' => $project->procurement_status,
+            'financial_summary' => $this->financialSummary($project),
+            'profitability' => $this->profitabilityAnalysis($project),
+        ];
+    }
+
+    public function profitabilityAnalysis(Project $project): array
+    {
+        $quotationValue = (float) ($project->quotation_value ?: $project->contract_value);
+        $projectedCost = (float) $project->projected_cost;
+        $projectedProfit = (float) ($project->projected_profit ?: ($quotationValue - $projectedCost));
+        $projectedMargin = (float) $project->projected_profit_margin_percent;
+        if ($projectedMargin <= 0 && $quotationValue > 0) {
+            $projectedMargin = round(($projectedProfit / $quotationValue) * 100, 2);
+        }
+
+        $actualBomCost = (float) ($project->actual_bom_cost ?: $project->boms()->value('actual_cost') ?: 0);
+        $actualProfit = $quotationValue - $actualBomCost;
+        $actualMargin = $quotationValue > 0 ? round(($actualProfit / $quotationValue) * 100, 2) : 0;
+        $costVariance = $actualBomCost - $projectedCost;
+        $variancePercent = $projectedCost > 0 ? round(($costVariance / $projectedCost) * 100, 2) : 0;
+
+        return [
+            'quotation_value' => round($quotationValue, 4),
+            'projected_cost' => round($projectedCost, 4),
+            'projected_profit' => round($projectedProfit, 4),
+            'projected_profit_margin_percent' => $projectedMargin,
+            'actual_bom_cost' => round($actualBomCost, 4),
+            'actual_profit' => round($actualProfit, 4),
+            'actual_profit_margin_percent' => $actualMargin,
+            'cost_variance' => round($costVariance, 4),
+            'cost_variance_percent' => $variancePercent,
+            'variance_status' => $actualBomCost > $projectedCost
+                ? 'cost_overrun'
+                : ($actualBomCost < $projectedCost && $actualBomCost > 0 ? 'cost_saving' : 'neutral'),
+        ];
+    }
+
+    public function completeProject(Project $project, int $userId): Project
+    {
+        $definitions = $this->stageDefinitionsFor($project);
+        $approvedCount = $project->stages()->where('status', 'approved')->count();
+
+        if ($approvedCount < count($definitions)) {
+            throw new InvalidArgumentException('All stages must be approved before completing the project.');
+        }
+
+        $project->update([
+            'status' => 'completed',
+            'actual_completion_date' => now()->toDateString(),
+            'completed_by' => $userId,
+        ]);
+
+        $this->activity->log(
+            $project,
+            'project_completed',
+            'Project marked as completed',
+            $userId
+        );
+
+        return $this->loadFull($project->fresh());
     }
 }

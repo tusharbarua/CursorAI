@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ProductFormDialog } from "@/components/inventory/product-form-dialog";
@@ -79,7 +79,15 @@ function pricingMethodLabel(method?: string | null): string {
 export default function ProductDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const id = params.id as string;
+  const returnTo = searchParams.get("returnTo");
+  const backHref = returnTo && returnTo.startsWith("/") ? returnTo : "/inventory/products";
+  const backLabel = returnTo?.includes("/projects/") && returnTo.includes("tab=bom")
+    ? "Back to BOM"
+    : returnTo?.includes("/projects/")
+      ? "Back to Project"
+      : "Back to list";
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -187,8 +195,8 @@ export default function ProductDetailPage() {
     return (
       <div className="p-6 text-muted-foreground">
         Product not found.{" "}
-        <Link href="/inventory/products" className="text-emerald-600 hover:underline">
-          Back to list
+        <Link href={backHref} className="text-emerald-600 hover:underline">
+          {backLabel}
         </Link>
       </div>
     );
@@ -232,9 +240,10 @@ export default function ProductDetailPage() {
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
       <div className="flex flex-wrap items-start gap-3">
-        <Button variant="ghost" size="icon" asChild>
-          <Link href="/inventory/products">
+        <Button variant="ghost" size={returnTo ? "sm" : "icon"} asChild>
+          <Link href={backHref}>
             <ArrowLeft className="h-4 w-4" />
+            {returnTo ? backLabel : null}
           </Link>
         </Button>
         <PageHeader

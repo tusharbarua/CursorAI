@@ -99,6 +99,131 @@ class NotificationService
         );
     }
 
+    public function notifyProjectCreatedFromQuotation(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director', 'sales'],
+            [
+                'type' => 'project_created',
+                'title' => 'Project Created from Sold Quotation',
+                'module' => 'projects',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
+    public function notifyProjectTaskAssigned(int $organizationId, int $userId, array $context): void
+    {
+        $this->notifyUser($organizationId, $userId, [
+            'type' => 'project_task_assigned',
+            'title' => 'New Project Task Assigned',
+            'module' => 'projects',
+            'data' => $context,
+        ]);
+    }
+
+    public function notifyProjectStageAssigned(int $organizationId, int $userId, array $context): void
+    {
+        $this->notifyUser($organizationId, $userId, [
+            'type' => 'project_stage_assigned',
+            'title' => 'Project Stage Assignment',
+            'module' => 'projects',
+            'data' => $context,
+        ]);
+    }
+
+    public function notifyProjectTaskDone(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director'],
+            [
+                'type' => 'project_task_done',
+                'title' => 'Project Task Completed',
+                'module' => 'projects',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
+    public function notifyProjectStageSubmitted(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director'],
+            [
+                'type' => 'project_stage_submitted',
+                'title' => 'Stage Submitted for Approval',
+                'module' => 'projects',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
+    public function notifyProjectStageApproved(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director'],
+            [
+                'type' => 'project_stage_approved',
+                'title' => 'Project Stage Approved',
+                'module' => 'projects',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
+    public function notifyProjectStageRejected(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director'],
+            [
+                'type' => 'project_stage_rejected',
+                'title' => 'Project Stage Rejected',
+                'module' => 'projects',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
+    public function notifyProjectBomApproved(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director'],
+            [
+                'type' => 'project_bom_approved',
+                'title' => 'Project BOM Approved',
+                'module' => 'projects',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
+    public function notifyProjectBomCostingFinalized(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director'],
+            [
+                'type' => 'project_bom_costing_finalized',
+                'title' => 'BOM Costing Finalized',
+                'module' => 'projects',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
     public function paginateForUser(int $organizationId, int $userId, int $perPage = 20): LengthAwarePaginator
     {
         return DB::table('notifications')

@@ -17,7 +17,7 @@ class ProjectBomItem extends Model
     protected $fillable = [
         'organization_id', 'project_bom_id', 'product_id', 'line_number', 'description',
         'unit', 'required_quantity', 'reserved_quantity', 'delivered_quantity',
-        'installed_quantity', 'unit_cost', 'procurement_category',
+        'installed_quantity', 'unit_cost', 'procurement_category', 'remarks',
     ];
 
     protected function casts(): array

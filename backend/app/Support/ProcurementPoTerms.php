@@ -28,40 +28,23 @@ TEXT;
     }
 
     /**
-     * Collapse excessive blank lines while preserving numbering and user content.
+     * Normalize terms text for PDF: strip blank lines and excess whitespace.
      */
     public static function normalizeForPdf(string $text): string
     {
         $normalized = preg_replace("/\r\n|\r/", "\n", $text) ?? $text;
-        $normalized = preg_replace("/[ \t]+\n/", "\n", $normalized) ?? $normalized;
-        $normalized = preg_replace("/\n[ \t]+/", "\n", $normalized) ?? $normalized;
+        $normalized = preg_replace('/[ \t]+/u', ' ', $normalized) ?? $normalized;
 
         $lines = explode("\n", $normalized);
         $cleaned = [];
-        $blankRun = 0;
 
         foreach ($lines as $line) {
-            $trimmed = rtrim($line);
-
+            $trimmed = trim($line);
             if ($trimmed === '') {
-                $blankRun++;
-                if ($blankRun > 1) {
-                    continue;
-                }
-                $cleaned[] = '';
                 continue;
             }
 
-            $blankRun = 0;
             $cleaned[] = $trimmed;
-        }
-
-        while ($cleaned !== [] && $cleaned[0] === '') {
-            array_shift($cleaned);
-        }
-
-        while ($cleaned !== [] && $cleaned[array_key_last($cleaned)] === '') {
-            array_pop($cleaned);
         }
 
         return implode("\n", $cleaned);

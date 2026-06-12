@@ -28,6 +28,7 @@ class Quotation extends Model
         'internal_notes', 'customer_notes', 'solar_summary',
         'converted_invoice_id', 'converted_project_id',
         'sent_at', 'approved_at', 'rejected_at', 'approved_by', 'verification_code', 'created_by',
+        'outcome_status', 'outcome_at', 'outcome_by', 'archived_at',
     ];
 
     protected function casts(): array
@@ -45,7 +46,14 @@ class Quotation extends Model
             'sent_at' => 'datetime',
             'approved_at' => 'datetime',
             'rejected_at' => 'datetime',
+            'outcome_at' => 'datetime',
+            'archived_at' => 'datetime',
         ]);
+    }
+
+    public function outcomeByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'outcome_by');
     }
 
     public function customer(): BelongsTo

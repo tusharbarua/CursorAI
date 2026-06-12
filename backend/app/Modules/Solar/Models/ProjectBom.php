@@ -22,7 +22,8 @@ class ProjectBom extends Model
     protected $fillable = [
         'organization_id', 'project_id', 'quotation_id', 'bom_template_id', 'version',
         'status', 'items', 'estimated_cost', 'actual_cost', 'created_by', 'approved_by',
-        'approved_at',
+        'approved_at', 'submitted_at', 'rejected_by', 'rejected_at', 'rejection_reason',
+        'is_locked', 'finalized_by', 'finalized_at',
     ];
 
     protected function casts(): array
@@ -30,6 +31,10 @@ class ProjectBom extends Model
         return array_merge($this->moneyCasts(), [
             'items' => 'array',
             'approved_at' => 'datetime',
+            'submitted_at' => 'datetime',
+            'rejected_at' => 'datetime',
+            'finalized_at' => 'datetime',
+            'is_locked' => 'boolean',
         ]);
     }
 
@@ -61,5 +66,10 @@ class ProjectBom extends Model
     public function lineItems(): HasMany
     {
         return $this->hasMany(ProjectBomItem::class, 'project_bom_id')->orderBy('line_number');
+    }
+
+    public function costing(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(\App\Modules\Projects\Models\ProjectBomCosting::class, 'project_bom_id');
     }
 }

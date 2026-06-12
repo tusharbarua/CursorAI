@@ -66,6 +66,19 @@ class QuotationService
             $query->where('status', $status);
         }
 
+        $includeArchived = filter_var($filters['include_archived'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $outcome = $filters['outcome_status'] ?? null;
+
+        if ($outcome === 'archived') {
+            $query->where('outcome_status', 'archived');
+        } elseif ($outcome) {
+            $query->where('outcome_status', $outcome);
+        } elseif (! $includeArchived) {
+            $query->where(function ($q) {
+                $q->whereNull('outcome_status')->orWhere('outcome_status', '!=', 'archived');
+            });
+        }
+
         if ($customerId = $filters['customer_id'] ?? null) {
             $query->where('customer_id', $customerId);
         }
@@ -333,23 +346,124 @@ class QuotationService
 
     public function convertToProject(Quotation $quotation, int $userId, array $overrides = []): Project
     {
-        if (! $quotation->isConvertible()) {
+        if ($quotation->converted_project_id) {
+            return $this->projectService->loadFull(
+                Project::query()->findOrFail($quotation->converted_project_id)
+            );
+        }
+
+        if (! $quotation->isConvertible() && $quotation->outcome_status !== 'sold') {
             throw new InvalidArgumentException('Only approved or sent quotations can be converted to project.');
         }
 
-        if ($quotation->converted_project_id) {
-            throw new InvalidArgumentException('Quotation has already been converted to a project.');
-        }
-
         return DB::transaction(function () use ($quotation, $userId, $overrides) {
+            $quotation = $this->ensureCustomerForProjectConversion($quotation);
             $project = $this->projectService->createFromQuotation($quotation, $userId, $overrides);
 
             $quotation->update([
                 'project_id' => $project->id,
                 'converted_project_id' => $project->id,
+                'outcome_status' => 'sold',
+                'outcome_at' => now(),
+                'outcome_by' => $userId,
             ]);
 
+            $this->recordApproval($quotation, $userId, 'sold');
+
             return $project;
+        });
+    }
+
+    public function markPendingDecision(Quotation $quotation, int $userId, ?string $comments = null): Quotation
+    {
+        if ($quotation->converted_project_id) {
+            throw new InvalidArgumentException('Sold quotations cannot be marked pending decision.');
+        }
+
+        return DB::transaction(function () use ($quotation, $userId, $comments) {
+            $quotation->update([
+                'outcome_status' => 'pending_decision',
+                'outcome_at' => now(),
+                'outcome_by' => $userId,
+            ]);
+
+            $this->recordApproval($quotation, $userId, 'pending_decision', $comments);
+
+            return $this->loadFull($quotation->fresh());
+        });
+    }
+
+    public function markUnsold(Quotation $quotation, int $userId, ?string $comments = null): Quotation
+    {
+        if ($quotation->converted_project_id) {
+            throw new InvalidArgumentException('Sold quotations cannot be marked unsold.');
+        }
+
+        return DB::transaction(function () use ($quotation, $userId, $comments) {
+            $quotation->update([
+                'outcome_status' => 'unsold',
+                'outcome_at' => now(),
+                'outcome_by' => $userId,
+            ]);
+
+            $this->recordApproval($quotation, $userId, 'unsold', $comments);
+
+            return $this->loadFull($quotation->fresh());
+        });
+    }
+
+    public function markSold(Quotation $quotation, int $userId, array $overrides = []): array
+    {
+        if ($quotation->converted_project_id) {
+            $project = $this->projectService->loadFull(
+                Project::query()->findOrFail($quotation->converted_project_id)
+            );
+
+            return [
+                'quotation' => $this->loadFull($quotation->fresh()),
+                'project' => $project,
+                'created' => false,
+            ];
+        }
+
+        if (! in_array($quotation->status, ['approved', 'sent'], true)) {
+            throw new InvalidArgumentException('Only approved or sent quotations can be marked as sold.');
+        }
+
+        $project = $this->convertToProject($quotation, $userId, $overrides);
+
+        $this->notifications->notifyProjectCreatedFromQuotation(
+            $quotation->organization_id,
+            [
+                'project_id' => $project->id,
+                'project_code' => $project->project_code,
+                'quotation_number' => $quotation->quotation_number,
+                'customer' => $quotation->customer?->name ?? $quotation->guest_name,
+                'href' => "/projects/{$project->id}",
+            ],
+            $userId
+        );
+
+        return [
+            'quotation' => $this->loadFull($quotation->fresh()),
+            'project' => $project,
+            'created' => true,
+        ];
+    }
+
+    public function archive(Quotation $quotation, int $userId, ?string $comments = null): Quotation
+    {
+        return DB::transaction(function () use ($quotation, $userId, $comments) {
+            $quotation->update([
+                'outcome_status' => 'archived',
+                'outcome_at' => now(),
+                'outcome_by' => $userId,
+                'archived_at' => now(),
+            ]);
+
+            $this->recordApproval($quotation, $userId, 'archived', $comments);
+
+            return $this->loadFull($quotation->fresh());
         });
     }
 
@@ -358,7 +472,7 @@ class QuotationService
         return $quotation->load([
             'customer', 'lead', 'project', 'template', 'termsSet.clauses',
             'lines.product', 'lines.group', 'itemGroups.lines',
-            'versions.creator', 'approvals.user', 'creator', 'approver',
+            'versions.creator', 'approvals.user', 'creator', 'approver', 'outcomeByUser',
             'convertedInvoice', 'convertedProject',
         ]);
     }
@@ -621,6 +735,38 @@ class QuotationService
         }
 
         return $merged;
+    }
+
+    protected function ensureCustomerForProjectConversion(Quotation $quotation): Quotation
+    {
+        if ($quotation->customer_id) {
+            return $quotation;
+        }
+
+        $guestName = trim((string) ($quotation->guest_name ?? ''));
+        if ($guestName === '') {
+            throw new InvalidArgumentException(
+                'Link a customer or enter guest details before marking this quotation as sold.'
+            );
+        }
+
+        $customer = $this->customers->create($quotation->organization_id, [
+            'name' => $guestName,
+            'contact_person' => $quotation->contact_person ?? $guestName,
+            'email' => $quotation->guest_email,
+            'phone' => $quotation->guest_phone,
+            'billing_address' => $quotation->guest_address,
+            'site_address' => $quotation->project_location ?? $quotation->guest_address,
+            'customer_type' => 'commercial',
+            'status' => 'active',
+        ]);
+
+        $quotation->update([
+            'customer_id' => $customer->id,
+            'is_guest_customer' => false,
+        ]);
+
+        return $quotation->fresh(['customer']);
     }
 
     protected function recordApproval(

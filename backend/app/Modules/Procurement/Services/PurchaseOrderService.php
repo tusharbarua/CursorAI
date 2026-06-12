@@ -3,14 +3,16 @@
 namespace App\Modules\Procurement\Services;
 
 use App\Modules\Inventory\Models\Product;
-use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Core\Models\User;
-use App\Support\DocumentSequenceService;
+use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\PurchaseOrderApproval;
 use App\Modules\Procurement\Models\PurchaseOrderLine;
 use App\Modules\Procurement\Models\PurchaseOrderVersion;
 use App\Modules\Procurement\Models\SupplierQuotation;
+use App\Modules\Procurement\Models\VendorBillPayment;
 use App\Modules\Sales\Services\QuotationTemplateService;
+use App\Services\AuditService;
+use App\Support\DocumentSequenceService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -18,9 +20,15 @@ use InvalidArgumentException;
 
 class PurchaseOrderService
 {
+    /** @var list<string> */
+    protected const BLOCKED_DELETE_STATUSES = ['partial_received', 'received', 'closed'];
+
+    protected const DOWNSTREAM_BLOCK_MESSAGE = 'Purchase Order cannot be deleted because it has downstream transactions. Please reverse dependent transactions first.';
+
     public function __construct(
         protected QuotationTemplateService $templates,
-        protected DocumentSequenceService $sequences
+        protected DocumentSequenceService $sequences,
+        protected SupplierLedgerEntryService $supplierLedger
     ) {}
 
     public function generateNumber(int $organizationId, ?User $generatedBy = null): string
@@ -124,13 +132,75 @@ class PurchaseOrderService
         });
     }
 
-    public function delete(PurchaseOrder $po): void
+    public function delete(PurchaseOrder $po, User $user): void
     {
-        if ($po->status !== 'draft') {
-            throw new InvalidArgumentException('Only draft purchase orders can be deleted.');
+        if (in_array($po->status, self::BLOCKED_DELETE_STATUSES, true)) {
+            throw new InvalidArgumentException(
+                'Purchase orders with goods receipt activity cannot be deleted.'
+            );
         }
 
-        $po->delete();
+        $po->loadMissing('supplier');
+
+        DB::transaction(function () use ($po, $user) {
+            if ($po->status !== 'draft') {
+                $this->assertNoDownstreamDependencies($po);
+            }
+
+            $previousStatus = $po->status;
+            $ledgerReversed = $this->supplierLedger->reversePurchaseOrderApproval($po);
+
+            $auditSnapshot = [
+                'po_number' => $po->po_number,
+                'supplier_id' => $po->supplier_id,
+                'supplier_name' => $po->supplier?->name,
+                'total_amount' => (float) $po->total_amount,
+                'currency' => $po->currency,
+                'previous_status' => $previousStatus,
+                'deleted_by' => $user->id,
+                'deleted_at' => now()->toIso8601String(),
+                'ledger_reversal' => $ledgerReversed ? 'completed' : 'not_required',
+            ];
+
+            $po->update(['deleted_by' => $user->id]);
+            $po->lines()->each(fn (PurchaseOrderLine $line) => $line->delete());
+            $po->delete();
+
+            AuditService::logSensitiveAction(
+                event: 'purchase_order.deleted',
+                module: 'procurement',
+                model: $po,
+                oldValues: $auditSnapshot,
+                description: sprintf(
+                    "PO Deleted\nPO: %s\nDeleted By: %s\nAmount: %s %s\nStatus: %s\nLedger Reversal: %s",
+                    $po->po_number,
+                    $user->name,
+                    number_format((float) $po->total_amount, 2),
+                    $po->currency,
+                    $previousStatus,
+                    $ledgerReversed ? 'Completed' : 'Not required'
+                ),
+            );
+        });
+    }
+
+    protected function assertNoDownstreamDependencies(PurchaseOrder $po): void
+    {
+        if ($po->goodsReceivedNotes()->exists()) {
+            throw new InvalidArgumentException(self::DOWNSTREAM_BLOCK_MESSAGE);
+        }
+
+        if ($po->vendorBills()->exists()) {
+            throw new InvalidArgumentException(self::DOWNSTREAM_BLOCK_MESSAGE);
+        }
+
+        $hasPayments = VendorBillPayment::query()
+            ->whereHas('vendorBill', fn ($query) => $query->where('purchase_order_id', $po->id))
+            ->exists();
+
+        if ($hasPayments) {
+            throw new InvalidArgumentException(self::DOWNSTREAM_BLOCK_MESSAGE);
+        }
     }
 
     public function createRevision(PurchaseOrder $po, int $userId, ?string $changeSummary = null): PurchaseOrderVersion
@@ -176,15 +246,20 @@ class PurchaseOrderService
             throw new InvalidArgumentException('Purchase order must be pending approval or sent to approve.');
         }
 
-        $po->update([
-            'status' => 'approved',
-            'approved_at' => now(),
-            'approved_by' => $userId,
-        ]);
+        return DB::transaction(function () use ($po, $userId, $comments, $level) {
+            $po->update([
+                'status' => 'approved',
+                'approved_at' => now(),
+                'approved_by' => $userId,
+            ]);
 
-        $this->recordApproval($po, $userId, 'approved', $comments, $level);
+            $this->recordApproval($po, $userId, 'approved', $comments, $level);
 
-        return $this->loadFull($po->fresh());
+            $approved = $po->fresh();
+            $this->supplierLedger->recordPurchaseOrderApproval($approved, $userId);
+
+            return $this->loadFull($approved);
+        });
     }
 
     public function reject(PurchaseOrder $po, int $userId, ?string $comments = null): PurchaseOrder

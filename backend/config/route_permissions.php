@@ -31,6 +31,11 @@ return [
         'procurement.suppliers.transactions',
         'procurement.suppliers.ledger-entries.*',
         'projects.financials',
+        'projects.profitability',
+        'projects.boms.costing.*',
+        'projects.boms.costing.show',
+        'projects.boms.costing.update',
+        'projects.boms.costing.finalize',
     ],
 
     /*
@@ -195,7 +200,9 @@ return [
         'cancel' => 'delete',
         'archive' => 'delete',
         'approve' => 'approve',
+        'complete' => 'approve',
         'reject' => 'reject',
+        'reopen' => 'approve',
         'export' => 'export',
         'post' => 'approve',
         'reverse' => 'approve',

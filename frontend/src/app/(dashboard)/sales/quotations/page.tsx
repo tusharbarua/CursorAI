@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FileText, Plus } from "lucide-react";
 import { PermissionGate } from "@/components/auth/permission-gate";
+import { QuotationOutcomeBadge } from "@/components/quotations/quotation-outcome-actions";
 import { QuotationStatusBadge } from "@/components/quotations/quotation-status-badge";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaginationBar } from "@/components/shared/pagination-bar";
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/table";
 import api from "@/lib/api";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
+import { useIsSuperAdmin } from "@/hooks/use-can-action";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
 import type { Quotation, QuotationStatus } from "@/types/quotations";
@@ -36,15 +38,19 @@ export default function QuotationsPage() {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<string>("all");
+  const [outcome, setOutcome] = useState<string>("active");
   const [page, setPage] = useState(1);
+  const isSuperAdmin = useIsSuperAdmin();
 
   const { data, isLoading } = useQuery({
-    queryKey: ["quotations", search, status, page],
+    queryKey: ["quotations", search, status, outcome, page],
     queryFn: async () => {
       const { data: res } = await api.get<PaginatedResponse<Quotation>>("/sales/quotations", {
         params: {
           search: search || undefined,
-          "filter[status]": status === "all" ? undefined : status,
+          status: status === "all" ? undefined : status,
+          outcome_status: outcome === "active" ? undefined : outcome === "archived" ? "archived" : outcome,
+          include_archived: outcome === "archived" ? true : undefined,
           page,
           per_page: 20,
           sort: "-created_at",
@@ -84,6 +90,18 @@ export default function QuotationsPage() {
             ))}
           </SelectContent>
         </Select>
+        <Select value={outcome} onValueChange={(v) => { setOutcome(v); setPage(1); }}>
+          <SelectTrigger className="w-44">
+            <SelectValue placeholder="Outcome" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="active">Active list</SelectItem>
+            <SelectItem value="pending_decision">Pending decision</SelectItem>
+            <SelectItem value="unsold">Unsold</SelectItem>
+            <SelectItem value="sold">Sold</SelectItem>
+            {isSuperAdmin && <SelectItem value="archived">Archived</SelectItem>}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="rounded-lg border">
@@ -116,7 +134,12 @@ export default function QuotationsPage() {
                 <TableCell>{q.display_customer_name ?? q.customer?.name ?? q.guest_name ?? "—"}</TableCell>
                 <TableCell className="max-w-xs truncate">{q.title ?? "Solar proposal"}</TableCell>
                 <TableCell>{formatDate(q.quotation_date)}</TableCell>
-                <TableCell><QuotationStatusBadge status={q.status} /></TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-1">
+                    <QuotationStatusBadge status={q.status} />
+                    <QuotationOutcomeBadge outcome={q.outcome_status} />
+                  </div>
+                </TableCell>
                 <TableCell className="text-right tabular-nums font-medium">{formatBdt(q.total_amount)}</TableCell>
                 <TableCell className="text-right">
                   <Button variant="ghost" size="sm" asChild>

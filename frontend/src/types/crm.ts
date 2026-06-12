@@ -113,7 +113,7 @@ export interface LedgerReport {
   movements: LedgerEntry[];
 }
 
-export type SupplierLedgerEntryType = "payment_made" | "supplier_due" | "advance_paid";
+export type SupplierLedgerEntryType = "payment_made" | "supplier_due" | "advance_paid" | "po_approved";
 
 export interface SupplierLedgerEntryRecord {
   id: number;

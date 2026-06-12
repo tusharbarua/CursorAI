@@ -32,6 +32,7 @@ use App\Modules\Projects\Controllers\Api\V1\ProjectBomController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectMaterialDispatchController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectSiteReportController;
+use App\Modules\Projects\Controllers\Api\V1\ProjectStageController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectTaskController;
 use App\Modules\Documents\Controllers\Api\V1\DocumentBundleController;
 use App\Modules\Documents\Controllers\Api\V1\DocumentChecklistController;
@@ -140,6 +141,10 @@ Route::prefix('v1')->group(function () {
             Route::post('quotations/{quotation}/revision', [QuotationController::class, 'revision'])->name('quotations.revision');
             Route::post('quotations/{quotation}/convert-invoice', [QuotationController::class, 'convertInvoice'])->name('quotations.convert-invoice');
             Route::post('quotations/{quotation}/convert-project', [QuotationController::class, 'convertProject'])->name('quotations.convert-project');
+            Route::post('quotations/{quotation}/outcome/pending-decision', [QuotationController::class, 'markPendingDecision'])->name('quotations.outcome.pending-decision');
+            Route::post('quotations/{quotation}/outcome/unsold', [QuotationController::class, 'markUnsold'])->name('quotations.outcome.unsold');
+            Route::post('quotations/{quotation}/outcome/sold', [QuotationController::class, 'markSold'])->name('quotations.outcome.sold');
+            Route::post('quotations/{quotation}/outcome/archive', [QuotationController::class, 'archive'])->name('quotations.outcome.archive');
             Route::get('quotations/{quotation}/versions', [QuotationController::class, 'versions'])->name('quotations.versions');
             Route::get('quotations/{quotation}/costing', [QuotationCostingController::class, 'show'])->name('quotations.costing.show');
             Route::put('quotations/{quotation}/costing', [QuotationCostingController::class, 'update'])->name('quotations.costing.update');
@@ -241,13 +246,33 @@ Route::prefix('v1')->group(function () {
             Route::post('', [ProjectController::class, 'store'])->name('store');
 
             Route::get('{project}/financials', [ProjectController::class, 'financials'])->name('financials');
+            Route::get('{project}/dashboard-summary', [ProjectController::class, 'dashboardSummary'])->name('dashboard-summary');
+            Route::get('{project}/profitability', [ProjectController::class, 'profitability'])->name('profitability');
+            Route::post('{project}/complete', [ProjectController::class, 'complete'])->name('complete');
             Route::post('{project}/advance-stage', [ProjectController::class, 'advanceStage'])->name('advance-stage');
             Route::get('{project}/activity', [ProjectController::class, 'activityTimeline'])->name('activity');
 
+            Route::match(['put', 'patch'], '{project}/stages/{stage}', [ProjectStageController::class, 'update'])->name('stages.update');
+            Route::post('{project}/stages/{stage}/assign', [ProjectStageController::class, 'assign'])->name('stages.assign');
+            Route::post('{project}/stages/{stage}/comments', [ProjectStageController::class, 'comment'])->name('stages.comment');
+            Route::post('{project}/stages/{stage}/submit', [ProjectStageController::class, 'submit'])->name('stages.submit');
+            Route::post('{project}/stages/{stage}/approve', [ProjectStageController::class, 'approve'])->name('stages.approve');
+            Route::post('{project}/stages/{stage}/complete', [ProjectStageController::class, 'complete'])->name('stages.complete');
+            Route::post('{project}/stages/{stage}/reject', [ProjectStageController::class, 'reject'])->name('stages.reject');
+
             Route::get('{project}/tasks/kanban', [ProjectTaskController::class, 'kanban'])->name('tasks.kanban');
+            Route::post('{project}/tasks/{task}/assign', [ProjectTaskController::class, 'assign'])->name('tasks.assign');
+            Route::post('{project}/tasks/{task}/done', [ProjectTaskController::class, 'markDone'])->name('tasks.done');
             Route::apiResource('{project}/tasks', ProjectTaskController::class);
 
             Route::post('{project}/boms/{bom}/approve', [ProjectBomController::class, 'approve'])->name('boms.approve');
+            Route::post('{project}/boms/{bom}/submit', [ProjectBomController::class, 'submit'])->name('boms.submit');
+            Route::post('{project}/boms/{bom}/reject', [ProjectBomController::class, 'reject'])->name('boms.reject');
+            Route::post('{project}/boms/{bom}/reopen', [ProjectBomController::class, 'reopen'])->name('boms.reopen');
+            Route::put('{project}/boms/{bom}/items', [ProjectBomController::class, 'syncItems'])->name('boms.items');
+            Route::get('{project}/boms/{bom}/costing', [ProjectBomController::class, 'costing'])->name('boms.costing.show');
+            Route::put('{project}/boms/{bom}/costing', [ProjectBomController::class, 'saveCosting'])->name('boms.costing.update');
+            Route::post('{project}/boms/{bom}/finalize-costing', [ProjectBomController::class, 'finalizeCosting'])->name('boms.costing.finalize');
             Route::post('{project}/boms/{bom}/reserve', [ProjectBomController::class, 'reserve'])->name('boms.reserve');
             Route::apiResource('{project}/boms', ProjectBomController::class)->only(['index', 'store']);
 

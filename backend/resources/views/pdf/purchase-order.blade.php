@@ -33,6 +33,8 @@
         .company-name { font-size: 16px; font-weight: bold; color: #059669; }
         .doc-title { font-size: 13px; font-weight: bold; color: #0f172a; text-align: right; }
         .doc-meta { font-size: 9px; color: #64748b; text-align: right; }
+        .po-number-label { font-size: 8px; color: #64748b; text-transform: uppercase; text-align: right; letter-spacing: 0.4px; }
+        .po-number-value { font-size: 14px; font-weight: bold; color: #0f172a; text-align: right; margin: 2px 0 6px; }
         .section { margin-bottom: 14px; }
         .section-title { font-size: 11px; font-weight: bold; color: #059669; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #d1fae5; padding-bottom: 4px; margin-bottom: 8px; }
         .info-grid { width: 100%; border-collapse: collapse; }
@@ -48,7 +50,7 @@
         .totals-box { width: 55%; max-width: 260px; margin-left: auto; margin-top: 10px; border: 1px solid #cbd5e1; table-layout: fixed; }
         .totals-box td { padding: 5px 8px; }
         .totals-box .grand { background: #059669; color: #fff; font-weight: bold; font-size: 11px; }
-        .terms-box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; margin-top: 8px; font-size: 9px; line-height: 1.35; white-space: pre-line; }
+        .terms-box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 8px 10px; margin-top: 6px; font-size: 9px; line-height: 1.25; white-space: pre-line; }
         .signature-area { margin-top: 24px; }
         .sig-line { border-top: 1px solid #94a3b8; margin-top: 40px; padding-top: 4px; font-size: 9px; }
         .qr-box { text-align: center; }
@@ -70,8 +72,10 @@
                 </td>
                 <td width="45%">
                     <div class="doc-title">{{ $template?->header_title ?? 'Purchase Order' }}</div>
+                    <div class="po-number-label">Purchase Order No:</div>
+                    <div class="po-number-value">{{ $po->po_number }}</div>
                     <div class="doc-meta">
-                        <strong>PO Ref: {{ $po->po_number }}</strong> &nbsp;|&nbsp; Rev {{ $po->revision_number }}<br>
+                        Rev {{ $po->revision_number }}<br>
                         Date: {{ $po->order_date?->format('d M Y') }}
                         @if($po->expected_delivery_date) &nbsp;|&nbsp; Expected: {{ $po->expected_delivery_date->format('d M Y') }} @endif
                     </div>
@@ -194,14 +198,14 @@
     @if(!empty($paymentTerms))
     <div class="section">
         <div class="section-title">Payment Terms &amp; Conditions</div>
-        <div class="terms-box">{!! nl2br(e($paymentTerms)) !!}</div>
+        <div class="terms-box">{{ $paymentTerms }}</div>
     </div>
     @endif
 
     @if(!empty($generalTerms))
     <div class="section">
         <div class="section-title">General Terms &amp; Conditions</div>
-        <div class="terms-box">{!! nl2br(e($generalTerms)) !!}</div>
+        <div class="terms-box">{{ $generalTerms }}</div>
     </div>
     @endif
 

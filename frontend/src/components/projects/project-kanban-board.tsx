@@ -6,9 +6,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDate } from "@/lib/format";
 
 const columns: { key: keyof KanbanBoard; label: string }[] = [
-  { key: "todo", label: "To do" },
+  { key: "pending", label: "To do" },
   { key: "in_progress", label: "In progress" },
-  { key: "review", label: "Review" },
+  { key: "on_hold", label: "On hold" },
   { key: "done", label: "Done" },
   { key: "blocked", label: "Blocked" },
 ];

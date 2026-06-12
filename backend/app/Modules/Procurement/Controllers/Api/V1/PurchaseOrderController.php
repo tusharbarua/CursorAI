@@ -14,6 +14,7 @@ use App\Modules\Procurement\Requests\UpdatePurchaseOrderRequest;
 use App\Modules\Procurement\Services\PurchaseOrderMailService;
 use App\Modules\Procurement\Services\PurchaseOrderPdfService;
 use App\Modules\Procurement\Services\PurchaseOrderService;
+use App\Support\PurchaseOrderAuthorization;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -100,10 +101,12 @@ class PurchaseOrderController extends ApiController
         }
     }
 
-    public function destroy(PurchaseOrder $purchaseOrder): JsonResponse
+    public function destroy(Request $request, PurchaseOrder $purchaseOrder): JsonResponse
     {
+        PurchaseOrderAuthorization::assertCanDelete($request->user());
+
         try {
-            $this->purchaseOrders->delete($purchaseOrder);
+            $this->purchaseOrders->delete($purchaseOrder, $request->user());
 
             return $this->success(null, 'Purchase order deleted');
         } catch (InvalidArgumentException $e) {

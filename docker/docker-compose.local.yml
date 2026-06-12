@@ -76,6 +76,8 @@ services:
       dockerfile: ../docker/frontend/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
+        # Change this value to force a clean frontend rebuild when Docker cache is stale.
+        APP_BUILD_ID: ${APP_BUILD_ID:-project-workflow-2026-06-12}
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
     networks:

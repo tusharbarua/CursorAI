@@ -33,7 +33,7 @@ class QuotationController extends ApiController
     {
         $paginator = $this->quotations->paginate(
             $request->user()->organization_id,
-            $request->only(['search', 'status', 'customer_id', 'sort']),
+            $request->only(['search', 'status', 'customer_id', 'sort', 'outcome_status', 'include_archived']),
             $request->integer('per_page', 25)
         );
 
@@ -321,6 +321,86 @@ class QuotationController extends ApiController
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         }
+    }
+
+    public function markPendingDecision(Request $request, Quotation $quotation): JsonResponse
+    {
+        if (! \App\Support\QuotationOutcomeAuthorization::canSetOutcome($request->user())) {
+            return $this->error('You are not allowed to set quotation outcome.', 403);
+        }
+
+        try {
+            $quotation = $this->quotations->markPendingDecision(
+                $quotation,
+                $request->user()->id,
+                $request->input('comments')
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success(new QuotationResource($quotation), 'Quotation marked pending decision');
+    }
+
+    public function markUnsold(Request $request, Quotation $quotation): JsonResponse
+    {
+        if (! \App\Support\QuotationOutcomeAuthorization::canSetOutcome($request->user())) {
+            return $this->error('You are not allowed to set quotation outcome.', 403);
+        }
+
+        try {
+            $quotation = $this->quotations->markUnsold(
+                $quotation,
+                $request->user()->id,
+                $request->input('comments')
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success(new QuotationResource($quotation), 'Quotation marked unsold');
+    }
+
+    public function markSold(Request $request, Quotation $quotation): JsonResponse
+    {
+        if (! \App\Support\QuotationOutcomeAuthorization::canSetOutcome($request->user())) {
+            return $this->error('You are not allowed to mark quotation as sold.', 403);
+        }
+
+        try {
+            $result = $this->quotations->markSold(
+                $quotation,
+                $request->user()->id,
+                $request->only(['name', 'capacity_kw', 'contract_value', 'project_type', 'site_address', 'district', 'project_manager_id'])
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success([
+            'project' => $result['project'],
+            'quotation' => new QuotationResource($result['quotation']),
+            'created' => $result['created'],
+        ], $result['created'] ? 'Quotation marked sold and project created' : 'Quotation already linked to project');
+    }
+
+    public function archive(Request $request, Quotation $quotation): JsonResponse
+    {
+        if (! \App\Support\QuotationOutcomeAuthorization::canArchive($request->user())) {
+            return $this->error('Only Super Admin can archive quotations.', 403);
+        }
+
+        try {
+            $quotation = $this->quotations->archive(
+                $quotation,
+                $request->user()->id,
+                $request->input('comments')
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success(new QuotationResource($quotation), 'Quotation archived');
     }
 
     public function versions(Quotation $quotation): JsonResponse

@@ -15,10 +15,11 @@ class ProjectTask extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'organization_id', 'project_id', 'milestone_id', 'parent_id', 'depends_on_task_id',
-        'title', 'description', 'status', 'progress_percent', 'priority', 'assigned_to',
-        'start_date', 'due_date', 'completed_date', 'estimated_hours', 'actual_hours',
-        'sort_order', 'checklist', 'attachments',
+        'organization_id', 'project_id', 'project_stage_id', 'milestone_id', 'parent_id',
+        'depends_on_task_id', 'title', 'description', 'notes', 'status', 'progress_percent',
+        'priority', 'assigned_to', 'assigned_by', 'start_date', 'due_date', 'completed_date',
+        'estimated_hours', 'actual_hours', 'sort_order', 'checklist', 'attachments',
+        'completion_evidence',
     ];
 
     protected function casts(): array
@@ -29,7 +30,13 @@ class ProjectTask extends Model
             'completed_date' => 'date',
             'checklist' => 'array',
             'attachments' => 'array',
+            'completion_evidence' => 'array',
         ];
+    }
+
+    public function stage(): BelongsTo
+    {
+        return $this->belongsTo(ProjectStage::class, 'project_stage_id');
     }
 
     public function project(): BelongsTo

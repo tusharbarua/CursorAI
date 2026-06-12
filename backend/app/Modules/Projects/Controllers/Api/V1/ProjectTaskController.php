@@ -7,6 +7,7 @@ use App\Http\Resources\ProjectResource;
 use App\Http\Resources\ProjectTaskResource;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Projects\Models\ProjectTask;
+use App\Modules\Projects\Services\ProjectStageWorkflowService;
 use App\Modules\Projects\Services\ProjectTaskService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,8 @@ use Illuminate\Http\Request;
 class ProjectTaskController extends ApiController
 {
     public function __construct(
-        protected ProjectTaskService $tasks
+        protected ProjectTaskService $tasks,
+        protected ProjectStageWorkflowService $workflow
     ) {}
 
     public function index(Request $request, Project $project): JsonResponse
@@ -33,6 +35,7 @@ class ProjectTaskController extends ApiController
             'priority' => 'nullable|in:low,medium,high,urgent',
             'assigned_to' => 'nullable|exists:users,id',
             'milestone_id' => 'nullable|exists:project_milestones,id',
+            'project_stage_id' => 'nullable|exists:project_stages,id',
             'parent_id' => 'nullable|exists:project_tasks,id',
             'depends_on_task_id' => 'nullable|exists:project_tasks,id',
             'start_date' => 'nullable|date',
@@ -95,5 +98,29 @@ class ProjectTaskController extends ApiController
         ])->values();
 
         return $this->success($formatted);
+    }
+
+    public function assign(Request $request, Project $project, ProjectTask $task): JsonResponse
+    {
+        if ($task->project_id !== $project->id) {
+            return $this->error('Task does not belong to this project.', 404);
+        }
+
+        $validated = $request->validate(['assigned_to' => 'required|exists:users,id']);
+
+        $task = $this->workflow->assignTask($task, (int) $validated['assigned_to'], $request->user()->id);
+
+        return $this->success(new ProjectTaskResource($task), 'Task assigned');
+    }
+
+    public function markDone(Request $request, Project $project, ProjectTask $task): JsonResponse
+    {
+        if ($task->project_id !== $project->id) {
+            return $this->error('Task does not belong to this project.', 404);
+        }
+
+        $task = $this->workflow->markTaskDone($task, $request->user()->id);
+
+        return $this->success(new ProjectTaskResource($task), 'Task marked done');
     }
 }

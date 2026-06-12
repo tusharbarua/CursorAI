@@ -9,6 +9,8 @@ export type QuotationStatus =
   | "expired"
   | "converted";
 
+export type QuotationOutcomeStatus = "pending_decision" | "unsold" | "sold" | "archived";
+
 export interface SolarSummary {
   capacity_kw?: number;
   monthly_generation_kwh?: number;
@@ -97,6 +99,9 @@ export interface Quotation {
   verification_code?: string;
   converted_invoice_id?: number;
   converted_project_id?: number;
+  outcome_status?: QuotationOutcomeStatus | null;
+  outcome_at?: string | null;
+  archived_at?: string | null;
   sent_at?: string;
   approved_at?: string;
   lines?: QuotationLine[];

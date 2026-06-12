@@ -2,8 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { Download, Mail, Package, Send } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { Download, Mail, Package, Send, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PoApprovalTimeline } from "@/components/procurement/po-approval-timeline";
@@ -42,6 +42,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { useIsSuperAdmin } from "@/hooks/use-can-action";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { fetchPurchaseOrderPdfBlob, openPdfBlob } from "@/lib/procurement-api";
 import { formatBdt, formatDate } from "@/lib/format";
@@ -50,12 +51,15 @@ import type { GoodsReceivedNote, PurchaseOrder, PurchaseOrderLine, VendorBill } 
 
 export default function PurchaseOrderDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const id = Number(params.id);
   const queryClient = useQueryClient();
+  const isSuperAdmin = useIsSuperAdmin();
   const [tab, setTab] = useState("lines");
   const [emailOpen, setEmailOpen] = useState(false);
   const [grnOpen, setGrnOpen] = useState(false);
   const [approveOpen, setApproveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [emailTo, setEmailTo] = useState("");
   const [approveComment, setApproveComment] = useState("");
   const [approveLevel, setApproveLevel] = useState("procurement");
@@ -215,6 +219,17 @@ export default function PurchaseOrderDetailPage() {
     onError: () => toast.error("Vendor bill failed"),
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: () => api.delete(`/procurement/purchase-orders/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["procurement-dashboard"] });
+      toast.success("Purchase order deleted");
+      router.push("/procurement/purchase-orders");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to delete purchase order")),
+  });
+
   const downloadPdf = async () => {
     const blob = await fetchPurchaseOrderPdfBlob(id, true);
     openPdfBlob(blob, `${po?.po_number}.pdf`);
@@ -227,6 +242,8 @@ export default function PurchaseOrderDetailPage() {
   const isDraft = po.status === "draft";
   const canReceive = ["approved", "sent", "partial_received"].includes(po.status);
   const canGrn = canReceive && grnWarehouse;
+  const canDeletePo =
+    isSuperAdmin && !["partial_received", "received", "closed"].includes(po.status);
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
@@ -279,6 +296,12 @@ export default function PurchaseOrderDetailPage() {
               <Mail className="mr-2 h-4 w-4" /> Email
             </Button>
           </PermissionGate>
+          {canDeletePo && (
+            <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
+              <Trash2 className="mr-2 h-4 w-4" />
+              Delete purchase order
+            </Button>
+          )}
         </div>
       </PageHeader>
 
@@ -532,6 +555,33 @@ export default function PurchaseOrderDetailPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setEmailOpen(false)}>Cancel</Button>
             <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => emailMutation.mutate()}>Send</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete purchase order</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 text-sm">
+            <p>
+              Purchase Order:
+              <span className="ml-2 font-mono font-semibold">{po.po_number}</span>
+            </p>
+            <p className="text-muted-foreground">This action cannot be undone.</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteMutation.isPending}
+              onClick={() => deleteMutation.mutate()}
+            >
+              {deleteMutation.isPending ? "Deleting…" : "Delete"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

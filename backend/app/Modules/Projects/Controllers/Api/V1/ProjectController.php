@@ -10,6 +10,7 @@ use App\Modules\Projects\Requests\StoreProjectRequest;
 use App\Modules\Projects\Requests\UpdateProjectRequest;
 use App\Modules\Projects\Services\ProjectService;
 use App\Repositories\Contracts\ProjectRepositoryInterface;
+use App\Support\ProjectWorkflowAuthorization;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -87,5 +88,46 @@ class ProjectController extends ApiController
     public function activityTimeline(Project $project): JsonResponse
     {
         return $this->success($this->projectService->activityTimeline($project));
+    }
+
+    public function dashboardSummary(Request $request, Project $project): JsonResponse
+    {
+        $summary = $this->projectService->dashboardSummary($project);
+
+        if (! ProjectWorkflowAuthorization::canViewBomCosting($request->user())) {
+            unset($summary['profitability']);
+            if (isset($summary['financial_summary'])) {
+                $summary['financial_summary'] = array_diff_key(
+                    $summary['financial_summary'],
+                    array_flip(['quotation_total'])
+                );
+            }
+        }
+
+        return $this->success($summary);
+    }
+
+    public function profitability(Request $request, Project $project): JsonResponse
+    {
+        if (! ProjectWorkflowAuthorization::canViewBomCosting($request->user())) {
+            return $this->error('Profitability analysis is restricted.', 403);
+        }
+
+        return $this->success($this->projectService->profitabilityAnalysis($project));
+    }
+
+    public function complete(Request $request, Project $project): JsonResponse
+    {
+        if (! ProjectWorkflowAuthorization::canCompleteProject($request->user())) {
+            return $this->error('Only Super Admin or Director can complete projects.', 403);
+        }
+
+        try {
+            $project = $this->projectService->completeProject($project, $request->user()->id);
+        } catch (\InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success(new ProjectResource($project), 'Project completed');
     }
 }

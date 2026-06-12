@@ -12,7 +12,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useCanViewProductCost } from "@/hooks/use-can-action";
 import api from "@/lib/api";
 import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
 import type { AppNotification } from "@/types/notifications";
@@ -24,6 +23,9 @@ function notificationHref(notification: AppNotification): string {
   }
   if (notification.type === "installation_certificate_issued" && notification.data.certificate_id) {
     return `/projects/certificates/${notification.data.certificate_id}`;
+  }
+  if (notification.data.project_id) {
+    return `/projects/${notification.data.project_id}`;
   }
   return "#";
 }
@@ -52,12 +54,21 @@ function notificationSummary(notification: AppNotification): string {
       .filter(Boolean)
       .join(" · ");
   }
+  if (notification.type === "project_task_assigned") {
+    return [
+      data.project_code && `Project: ${data.project_code}`,
+      data.stage_name && `Stage: ${data.stage_name}`,
+      data.task_name && `Task: ${data.task_name}`,
+      data.due_date && `Due: ${data.due_date}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   return Object.values(data).filter(Boolean).slice(0, 2).join(" · ");
 }
 
 export function NotificationBell() {
   const queryClient = useQueryClient();
-  const canReceiveFinancialNotifications = useCanViewProductCost();
 
   const { data: unreadCount = 0 } = useQuery({
     queryKey: ["notifications-unread-count"],
@@ -67,7 +78,6 @@ export function NotificationBell() {
       );
       return res.data.unread_count;
     },
-    enabled: canReceiveFinancialNotifications,
     refetchInterval: 60_000,
   });
 
@@ -80,7 +90,6 @@ export function NotificationBell() {
       );
       return res.data;
     },
-    enabled: canReceiveFinancialNotifications,
   });
 
   const markReadMutation = useMutation({
@@ -102,10 +111,6 @@ export function NotificationBell() {
       queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
     },
   });
-
-  if (!canReceiveFinancialNotifications) {
-    return null;
-  }
 
   return (
     <DropdownMenu>

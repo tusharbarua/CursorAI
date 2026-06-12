@@ -10,7 +10,9 @@ import { NetMeteringTrackerPanel } from "@/components/projects/net-metering-trac
 import { ProjectBomManager } from "@/components/projects/project-bom-manager";
 import { ProjectFinancialWidgets } from "@/components/projects/project-financial-widgets";
 import { ProjectKanbanBoard } from "@/components/projects/project-kanban-board";
+import { ProjectProfitabilityPanel } from "@/components/projects/project-profitability-panel";
 import { ProjectStageTimeline } from "@/components/projects/project-stage-timeline";
+import { ProjectStageWorkflowPanel } from "@/components/projects/project-stage-workflow-panel";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -19,20 +21,33 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import api from "@/lib/api";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { formatBdt, formatDate } from "@/lib/format";
+import { useCanViewQuotationCosting } from "@/hooks/use-can-action";
 import type { ApiSuccessResponse } from "@/types/api";
-import type { KanbanBoard, Project, ProjectFinancialSummary } from "@/types/projects";
+import type { KanbanBoard, Project, ProjectDashboardSummary, ProjectFinancialSummary } from "@/types/projects";
 
 export default function ProjectDetailPage() {
   const params = useParams();
   const id = Number(params.id);
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("overview");
+  const canViewProfitability = useCanViewQuotationCosting();
 
   const { data: project, isLoading } = useQuery({
     queryKey: ["project", id],
     queryFn: async () => {
       const { data: res } = await api.get<ApiSuccessResponse<Project>>(`/projects/${id}`);
+      return res.data;
+    },
+  });
+
+  const { data: dashboardSummary } = useQuery({
+    queryKey: ["project-dashboard-summary", id],
+    queryFn: async () => {
+      const { data: res } = await api.get<ApiSuccessResponse<ProjectDashboardSummary>>(
+        `/projects/${id}/dashboard-summary`
+      );
       return res.data;
     },
   });
@@ -64,7 +79,7 @@ export default function ProjectDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["project", id] });
       toast.success("Stage advanced");
     },
-    onError: () => toast.error("Could not advance stage"),
+    onError: (err) => toast.error(getApiErrorMessage(err, "Could not advance stage")),
   });
 
   const reserveBomMutation = useMutation({
@@ -79,7 +94,9 @@ export default function ProjectDetailPage() {
     return <div className="flex flex-1 items-center justify-center p-6 text-muted-foreground">Loading project…</div>;
   }
 
-  const progressPct = Math.round((project.stage_number / 15) * 100);
+  const stageCount = project.stage_template === "execution" ? 11 : 15;
+  const progressPct = dashboardSummary?.overall_progress_percent
+    ?? Math.round((project.stage_number / stageCount) * 100);
   const bom = project.boms?.[0];
 
   return (
@@ -101,7 +118,7 @@ export default function ProjectDetailPage() {
       <Card>
         <CardContent className="space-y-2 pt-6">
           <div className="flex justify-between text-sm">
-            <span>Lifecycle progress (stage {project.stage_number}/15)</span>
+            <span>Lifecycle progress (stage {project.stage_number}/{stageCount})</span>
             <span className="font-medium">{progressPct}%</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-muted">
@@ -130,6 +147,14 @@ export default function ProjectDetailPage() {
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4">
+          {dashboardSummary && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+              <Card><CardHeader className="pb-1"><CardTitle className="text-xs text-muted-foreground">Pending tasks</CardTitle></CardHeader><CardContent>{dashboardSummary.pending_tasks_count}</CardContent></Card>
+              <Card><CardHeader className="pb-1"><CardTitle className="text-xs text-muted-foreground">Overdue tasks</CardTitle></CardHeader><CardContent className={dashboardSummary.overdue_tasks_count ? "text-red-600 font-semibold" : ""}>{dashboardSummary.overdue_tasks_count}</CardContent></Card>
+              <Card><CardHeader className="pb-1"><CardTitle className="text-xs text-muted-foreground">BOM status</CardTitle></CardHeader><CardContent className="capitalize">{dashboardSummary.bom_status ?? "—"}</CardContent></Card>
+              <Card><CardHeader className="pb-1"><CardTitle className="text-xs text-muted-foreground">Current stage</CardTitle></CardHeader><CardContent className="capitalize">{dashboardSummary.current_stage?.name ?? project.current_stage.replace(/_/g, " ")}</CardContent></Card>
+            </div>
+          )}
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
               <CardHeader><CardTitle className="text-base">Site & technical</CardTitle></CardHeader>
@@ -161,7 +186,8 @@ export default function ProjectDetailPage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="stages">
+        <TabsContent value="stages" className="space-y-4">
+          {project.stages && <ProjectStageWorkflowPanel projectId={id} stages={project.stages} />}
           {project.stages && <ProjectStageTimeline stages={project.stages} />}
         </TabsContent>
 
@@ -170,7 +196,7 @@ export default function ProjectDetailPage() {
         </TabsContent>
 
         <TabsContent value="bom" className="space-y-4">
-          <ProjectBomManager boms={project.boms ?? []} />
+          <ProjectBomManager projectId={id} boms={project.boms ?? []} />
           {bom && bom.status === "approved" && (
             <PermissionGate action={ACTION_PERMISSIONS.project.bomReserve}>
               <Button variant="outline" onClick={() => reserveBomMutation.mutate(bom.id)}>
@@ -196,8 +222,11 @@ export default function ProjectDetailPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="financials">
+        <TabsContent value="financials" className="space-y-4">
           <ProjectFinancialWidgets financials={financials} />
+          {canViewProfitability && dashboardSummary?.profitability && (
+            <ProjectProfitabilityPanel data={dashboardSummary.profitability} />
+          )}
         </TabsContent>
 
         <TabsContent value="net-metering">

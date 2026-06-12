@@ -31,6 +31,9 @@ class Project extends Model
         'project_manager_id', 'site_supervisor_id', 'metadata', 'technical_specs',
         'engineering_notes', 'procurement_status', 'installation_progress', 'testing_progress',
         'commissioning_status', 'net_metering_status', 'delivery_status',
+        'stage_template', 'sales_person_id', 'created_by', 'quotation_value',
+        'projected_cost', 'projected_profit', 'projected_profit_margin_percent',
+        'actual_bom_cost', 'completed_by',
     ];
 
     protected function casts(): array
@@ -160,5 +163,30 @@ class Project extends Model
     public function documentChecklists(): HasMany
     {
         return $this->hasMany(\App\Modules\Documents\Models\ProjectDocumentChecklist::class);
+    }
+
+    public function activityLogs(): HasMany
+    {
+        return $this->hasMany(ProjectActivityLog::class)->orderByDesc('created_at');
+    }
+
+    public function salesPerson(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'sales_person_id');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function completedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'completed_by');
+    }
+
+    public function stageCount(): int
+    {
+        return $this->stage_template === 'execution' ? 11 : 15;
     }
 }

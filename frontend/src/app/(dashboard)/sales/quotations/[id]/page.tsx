@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { QuotationOutcomeActions } from "@/components/quotations/quotation-outcome-actions";
 import { ApprovalTimeline } from "@/components/quotations/approval-timeline";
 import { PdfPreview } from "@/components/quotations/pdf-preview";
 import { ProjectCostingPanel } from "@/components/quotations/project-costing-panel";
@@ -195,13 +196,6 @@ export default function QuotationDetailPage() {
     },
   });
 
-  const convertProjectMutation = useMutation({
-    mutationFn: () => api.post(`/sales/quotations/${id}/convert-project`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["quotation", id] });
-      toast.success("Converted to project");
-    },
-  });
 
   const downloadPdf = async () => {
     setPdfDownloading(true);
@@ -289,22 +283,19 @@ export default function QuotationDetailPage() {
               </PermissionGate>
             </>
           )}
-          {quotation.status === "approved" && (
+          {["approved", "sent"].includes(quotation.status) && (
             <>
               <PermissionGate action={ACTION_PERMISSIONS.quotation.convert}>
                 <Button variant="outline" onClick={() => convertInvoiceMutation.mutate()}>
                   To invoice
                 </Button>
               </PermissionGate>
-              <PermissionGate action={ACTION_PERMISSIONS.quotation.convert}>
-                <Button variant="outline" onClick={() => convertProjectMutation.mutate()}>
-                  To project
-                </Button>
-              </PermissionGate>
             </>
           )}
         </div>
       </PageHeader>
+
+      <QuotationOutcomeActions quotationId={id} quotation={quotation} />
 
       <div className="grid gap-4 md:grid-cols-4">
         <Card>

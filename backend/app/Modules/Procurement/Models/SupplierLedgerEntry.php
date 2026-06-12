@@ -19,6 +19,8 @@ class SupplierLedgerEntry extends Model
 
     public const ENTRY_ADVANCE_PAID = 'advance_paid';
 
+    public const ENTRY_PO_APPROVED = 'po_approved';
+
     public const SOURCE_MANUAL = 'MANUAL';
 
     public const SOURCE_PO = 'PO';

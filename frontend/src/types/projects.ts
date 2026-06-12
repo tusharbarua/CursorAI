@@ -3,9 +3,23 @@ import type { User } from "./api";
 
 export type ProjectStatus = "planning" | "active" | "on_hold" | "completed" | "cancelled";
 
-export type ProjectStageStatus = "pending" | "in_progress" | "completed" | "skipped";
+export type ProjectStageStatus =
+  | "pending"
+  | "in_progress"
+  | "submitted_for_approval"
+  | "approved"
+  | "rejected"
+  | "blocked"
+  | "completed"
+  | "skipped";
 
-export type TaskStatus = "todo" | "in_progress" | "review" | "done" | "blocked";
+export type TaskStatus = "pending" | "in_progress" | "on_hold" | "completed" | "cancelled" | "done" | "blocked";
+
+export interface ProjectStageAssignment {
+  id: number;
+  user_id: number;
+  user?: User | null;
+}
 
 export interface ProjectStage {
   id: number;
@@ -17,7 +31,13 @@ export interface ProjectStage {
   target_date?: string | null;
   started_at?: string | null;
   completed_at?: string | null;
+  submitted_at?: string | null;
+  approved_at?: string | null;
   notes?: string | null;
+  completion_notes?: string | null;
+  rejection_reason?: string | null;
+  assignments?: ProjectStageAssignment[];
+  tasks?: ProjectTask[];
 }
 
 export interface ProjectTask {
@@ -36,6 +56,7 @@ export interface ProjectTask {
 
 export interface ProjectBomItem {
   id: number;
+  product_id?: number | null;
   description: string;
   unit: string;
   required_quantity: number;
@@ -44,6 +65,7 @@ export interface ProjectBomItem {
   installed_quantity: number;
   unit_cost: number;
   procurement_category?: string | null;
+  remarks?: string | null;
 }
 
 export interface ProjectBom {
@@ -110,8 +132,14 @@ export interface Project {
   status: ProjectStatus;
   current_stage: string;
   stage_number: number;
+  stage_template?: "legacy" | "execution";
   capacity_kw?: number | null;
   contract_value: number;
+  quotation_value?: number;
+  projected_cost?: number;
+  projected_profit?: number;
+  projected_profit_margin_percent?: number;
+  actual_bom_cost?: number;
   budget_amount?: number;
   payment_status?: string;
   installation_progress?: number;
@@ -151,6 +179,38 @@ export interface ProjectFinancialSummary {
   misc_cost: number;
   purchase_orders_total: number;
   retention_amount: number;
+  quotation_total?: number | null;
+}
+
+export interface ProjectProfitability {
+  quotation_value: number;
+  projected_cost: number;
+  projected_profit: number;
+  projected_profit_margin_percent: number;
+  actual_bom_cost: number;
+  actual_profit: number;
+  actual_profit_margin_percent: number;
+  cost_variance: number;
+  cost_variance_percent: number;
+  variance_status: "cost_overrun" | "cost_saving" | "neutral";
+}
+
+export interface ProjectDashboardSummary {
+  overall_progress_percent: number;
+  current_stage?: {
+    code: string;
+    name: string;
+    status: string;
+    target_date?: string | null;
+  } | null;
+  assigned_team: Array<{ user_id: number; name?: string; role?: string }>;
+  pending_tasks_count: number;
+  overdue_tasks_count: number;
+  overdue_tasks: Array<{ id: number; title: string; due_date?: string; assignee?: string }>;
+  bom_status?: string | null;
+  procurement_status?: string | null;
+  financial_summary: ProjectFinancialSummary;
+  profitability: ProjectProfitability;
 }
 
 export interface ProjectDashboard {

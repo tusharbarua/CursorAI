@@ -2,6 +2,7 @@
 
 namespace App\Modules\Procurement\Services;
 
+use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\Supplier;
 use App\Modules\Procurement\Models\SupplierLedgerEntry;
 use Illuminate\Support\Facades\DB;
@@ -68,6 +69,53 @@ class SupplierLedgerEntryService
         $entry->delete();
     }
 
+    public function reversePurchaseOrderApproval(PurchaseOrder $po): bool
+    {
+        return SupplierLedgerEntry::query()
+            ->where('source_type', SupplierLedgerEntry::SOURCE_PO)
+            ->where('source_id', $po->id)
+            ->delete() > 0;
+    }
+
+    public function recordPurchaseOrderApproval(PurchaseOrder $po, int $userId): ?SupplierLedgerEntry
+    {
+        if (! $po->supplier_id) {
+            return null;
+        }
+
+        $amount = round((float) $po->total_amount, 4);
+        if ($amount <= 0) {
+            return null;
+        }
+
+        $existing = SupplierLedgerEntry::query()
+            ->where('source_type', SupplierLedgerEntry::SOURCE_PO)
+            ->where('source_id', $po->id)
+            ->first();
+
+        if ($existing) {
+            return $existing;
+        }
+
+        $approvalDate = $po->approved_at ?? now();
+
+        return SupplierLedgerEntry::create([
+            'organization_id' => $po->organization_id,
+            'supplier_id' => $po->supplier_id,
+            'transaction_date' => $approvalDate->toDateString(),
+            'entry_type' => SupplierLedgerEntry::ENTRY_PO_APPROVED,
+            'source_type' => SupplierLedgerEntry::SOURCE_PO,
+            'source_id' => $po->id,
+            'reference' => $po->po_number,
+            'description' => 'Purchase Order Approved',
+            'notes' => null,
+            'debit' => 0,
+            'credit' => $amount,
+            'created_by' => $userId,
+            'updated_by' => $userId,
+        ]);
+    }
+
     /**
      * @return array{0: float, 1: float}
      */
@@ -78,7 +126,8 @@ class SupplierLedgerEntryService
         return match ($entryType) {
             SupplierLedgerEntry::ENTRY_SUPPLIER_DUE => [$amount, 0.0],
             SupplierLedgerEntry::ENTRY_PAYMENT_MADE,
-            SupplierLedgerEntry::ENTRY_ADVANCE_PAID => [0.0, $amount],
+            SupplierLedgerEntry::ENTRY_ADVANCE_PAID,
+            SupplierLedgerEntry::ENTRY_PO_APPROVED => [0.0, $amount],
             default => abort(422, "Unsupported supplier ledger entry type [{$entryType}]."),
         };
     }
@@ -89,6 +138,7 @@ class SupplierLedgerEntryService
             SupplierLedgerEntry::ENTRY_PAYMENT_MADE => 'Payment made',
             SupplierLedgerEntry::ENTRY_SUPPLIER_DUE => 'Supplier due',
             SupplierLedgerEntry::ENTRY_ADVANCE_PAID => 'Advance paid',
+            SupplierLedgerEntry::ENTRY_PO_APPROVED => 'Purchase order approved',
             default => ucfirst(str_replace('_', ' ', $entryType)),
         };
     }
