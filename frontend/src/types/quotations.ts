@@ -148,7 +148,11 @@ export interface QuotationTemplate {
     verification_url_base?: string;
     proposal_signature_image_path?: string;
     proposal_signature_company_name?: string;
+    proposal_signature_name?: string;
     proposal_signature_designation?: string;
+    proposal_signature_phone?: string;
+    proposal_signature_email?: string;
+    proposal_signature_website?: string;
     proposal_signature_department?: string;
   };
   signature_image_url?: string;

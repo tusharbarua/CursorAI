@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { PermissionGuard } from "@/components/auth/permission-guard";
 import { PageHeader } from "@/components/shared/page-header";
@@ -142,10 +142,24 @@ export default function NewQuotationPage() {
   return (
     <PermissionGuard permission="sales.quotations.create">
       <div className="flex flex-1 flex-col gap-6 p-6">
+        <div className="flex items-start gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-1 shrink-0"
+            onClick={() => router.push("/sales/quotations")}
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Back
+          </Button>
+          <div className="min-w-0 flex-1">
         <PageHeader
           title="New proposal"
           description="Create a quotation for an existing CRM customer or enter customer details manually"
         />
+          </div>
+        </div>
 
         <Card className="max-w-2xl">
           <CardHeader>

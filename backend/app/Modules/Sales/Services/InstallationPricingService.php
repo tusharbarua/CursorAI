@@ -70,17 +70,13 @@ class InstallationPricingService
         $total = 0.0;
 
         foreach ($lines as $line) {
-            if (($line['is_optional'] ?? false) === true) {
-                continue;
-            }
-
             $product = $products->get($line['product_id'] ?? null);
 
-            if ($this->isPerWattPricingLine($line, $product)) {
+            if (! $this->isPanelCapacityLine($line, $product)) {
                 continue;
             }
 
-            if ($product?->category?->solar_category === 'panel' && $product->wattage) {
+            if ($product?->wattage) {
                 $total += (float) ($line['quantity'] ?? 0) * (float) $product->wattage;
 
                 continue;
@@ -93,6 +89,29 @@ class InstallationPricingService
         }
 
         return round($total, 4);
+    }
+
+    protected function isPanelCapacityLine(array $line, ?Product $product): bool
+    {
+        if (($line['is_optional'] ?? false) === true) {
+            return false;
+        }
+
+        if ($this->isPerWattPricingLine($line, $product)) {
+            return false;
+        }
+
+        $specs = is_array($line['specifications'] ?? null) ? $line['specifications'] : [];
+
+        if (($specs['_solar_category'] ?? null) === 'panel') {
+            return true;
+        }
+
+        if (isset($specs['_panel_wattage'])) {
+            return true;
+        }
+
+        return $product?->category?->solar_category === 'panel';
     }
 
     /**
@@ -233,6 +252,10 @@ class InstallationPricingService
     protected function panelWattageFromSpecifications(mixed $specifications): float
     {
         if (! is_array($specifications)) {
+            return 0.0;
+        }
+
+        if (($specifications['_solar_category'] ?? null) !== 'panel' && ! isset($specifications['_panel_wattage'])) {
             return 0.0;
         }
 

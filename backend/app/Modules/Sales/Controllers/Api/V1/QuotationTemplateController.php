@@ -182,7 +182,11 @@ class QuotationTemplateController extends ApiController
 
         $validated = $request->validate([
             'company_name' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
             'designation' => ['required', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'email' => ['nullable', 'email', 'max:255'],
+            'website' => ['nullable', 'string', 'max:255'],
             'department' => ['required', 'string', 'max:255'],
         ]);
 

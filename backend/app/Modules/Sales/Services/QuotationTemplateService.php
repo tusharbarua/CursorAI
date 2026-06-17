@@ -161,7 +161,15 @@ class QuotationTemplateService
     }
 
     /**
-     * @param  array{company_name?: string, designation?: string, department?: string}  $data
+     * @param  array{
+     *     company_name?: string,
+     *     name?: string|null,
+     *     designation?: string,
+     *     phone?: string|null,
+     *     email?: string|null,
+     *     website?: string|null,
+     *     department?: string
+     * }  $data
      */
     public function updateProposalSignatureSettings(QuotationTemplate $template, array $data): QuotationTemplate
     {
@@ -170,8 +178,20 @@ class QuotationTemplateService
         if (array_key_exists('company_name', $data)) {
             $styling['proposal_signature_company_name'] = $data['company_name'];
         }
+        if (array_key_exists('name', $data)) {
+            $styling['proposal_signature_name'] = trim((string) ($data['name'] ?? ''));
+        }
         if (array_key_exists('designation', $data)) {
             $styling['proposal_signature_designation'] = $data['designation'];
+        }
+        if (array_key_exists('phone', $data)) {
+            $styling['proposal_signature_phone'] = trim((string) ($data['phone'] ?? ''));
+        }
+        if (array_key_exists('email', $data)) {
+            $styling['proposal_signature_email'] = trim((string) ($data['email'] ?? ''));
+        }
+        if (array_key_exists('website', $data)) {
+            $styling['proposal_signature_website'] = trim((string) ($data['website'] ?? ''));
         }
         if (array_key_exists('department', $data)) {
             $styling['proposal_signature_department'] = $data['department'];

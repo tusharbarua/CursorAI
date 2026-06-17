@@ -34,6 +34,8 @@ backend/storage/framework/views/*
 backend/storage/framework/cache/data/*
 !backend/storage/framework/cache/data/.gitkeep
 backend/storage/app/*.pdf
+backend/storage/app/images/*
+!backend/storage/app/images/.gitkeep
 backend/storage/app/public/quotation-templates/*
 !backend/storage/app/public/quotation-templates/default/
 

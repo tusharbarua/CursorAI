@@ -17,7 +17,16 @@ class QuotationProposalSignature
     public const MIN_HEIGHT_PX = 40;
 
     /**
-     * @return array{companyName: string, designation: string, department: string, imagePath: ?string}
+     * @return array{
+     *     companyName: string,
+     *     name: string,
+     *     designation: string,
+     *     phone: string,
+     *     email: string,
+     *     website: string,
+     *     department: string,
+     *     imagePath: ?string
+     * }
      */
     public static function resolve(?QuotationTemplate $template = null): array
     {
@@ -27,8 +36,12 @@ class QuotationProposalSignature
         return [
             'companyName' => trim((string) ($styling['proposal_signature_company_name'] ?? self::DEFAULT_COMPANY_NAME))
                 ?: self::DEFAULT_COMPANY_NAME,
+            'name' => trim((string) ($styling['proposal_signature_name'] ?? '')),
             'designation' => trim((string) ($styling['proposal_signature_designation'] ?? self::DEFAULT_DESIGNATION))
                 ?: self::DEFAULT_DESIGNATION,
+            'phone' => trim((string) ($styling['proposal_signature_phone'] ?? '')),
+            'email' => trim((string) ($styling['proposal_signature_email'] ?? '')),
+            'website' => trim((string) ($styling['proposal_signature_website'] ?? '')),
             'department' => trim((string) ($styling['proposal_signature_department'] ?? self::DEFAULT_DEPARTMENT))
                 ?: self::DEFAULT_DEPARTMENT,
             'imagePath' => PdfImage::resolvePublicStoragePath($relativePath),

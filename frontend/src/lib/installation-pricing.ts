@@ -124,7 +124,17 @@ export function rateForWatts(totalWatts: number, tiers: WattPriceTier[]): number
   return tiers[tiers.length - 1]?.rate_per_watt ?? 0;
 }
 
+function isPanelCapacityLine(line: QuotationLine): boolean {
+  if (line.is_optional) return false;
+  if (isPerWattTieredLine(line) || isSimplePerWattLine(line)) return false;
+  if (line.specifications?._solar_category === "panel") return true;
+  if (line.specifications?._panel_wattage != null) return true;
+  return false;
+}
+
 function panelWattageFromLine(line: QuotationLine): number {
+  if (!isPanelCapacityLine(line)) return 0;
+
   const specs = line.specifications;
   if (!specs) return 0;
 
@@ -142,9 +152,6 @@ export function computeSystemWatts(lines: QuotationLine[], capacityKw?: number |
   let total = 0;
 
   for (const line of lines) {
-    if (line.is_optional) continue;
-    if (isPerWattTieredLine(line) || isSimplePerWattLine(line)) continue;
-
     const panelWatts = panelWattageFromLine(line);
     if (panelWatts > 0) {
       total += (line.quantity || 0) * panelWatts;
@@ -160,6 +167,11 @@ export function computeSystemWatts(lines: QuotationLine[], capacityKw?: number |
   }
 
   return 0;
+}
+
+export function computeCapacityKw(lines: QuotationLine[], capacityKw?: number | null): number {
+  const watts = computeSystemWatts(lines, capacityKw);
+  return watts > 0 ? Math.round((watts / 1000) * 10000) / 10000 : 0;
 }
 
 export function applyInstallationPricingToLines(

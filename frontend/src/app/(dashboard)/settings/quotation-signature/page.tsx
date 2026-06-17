@@ -42,7 +42,11 @@ export default function QuotationSignatureSettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isSuperAdmin = useIsSuperAdmin();
   const [companyName, setCompanyName] = useState(DEFAULT_COMPANY);
+  const [name, setName] = useState("");
   const [designation, setDesignation] = useState(DEFAULT_DESIGNATION);
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [website, setWebsite] = useState("");
   const [department, setDepartment] = useState(DEFAULT_DEPARTMENT);
 
   const { data: templates, isLoading } = useQuery({
@@ -61,7 +65,11 @@ export default function QuotationSignatureSettingsPage() {
     if (!defaultTemplate) return;
     const styling = defaultTemplate.styling ?? {};
     setCompanyName(styling.proposal_signature_company_name ?? DEFAULT_COMPANY);
+    setName(styling.proposal_signature_name ?? "");
     setDesignation(styling.proposal_signature_designation ?? DEFAULT_DESIGNATION);
+    setPhone(styling.proposal_signature_phone ?? "");
+    setEmail(styling.proposal_signature_email ?? "");
+    setWebsite(styling.proposal_signature_website ?? "");
     setDepartment(styling.proposal_signature_department ?? DEFAULT_DEPARTMENT);
   }, [defaultTemplate]);
 
@@ -99,7 +107,11 @@ export default function QuotationSignatureSettingsPage() {
       if (!defaultTemplate) return;
       await api.put(`/sales/quotation-templates/${defaultTemplate.id}/proposal-signature-settings`, {
         company_name: companyName,
+        name: name.trim() || null,
         designation,
+        phone: phone.trim() || null,
+        email: email.trim() || null,
+        website: website.trim() || null,
         department,
       });
     },
@@ -207,12 +219,49 @@ export default function QuotationSignatureSettingsPage() {
               />
             </div>
             <div className="space-y-2">
+              <Label htmlFor="signatory-name">Name</Label>
+              <Input
+                id="signatory-name"
+                value={name}
+                disabled={!isSuperAdmin}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="designation">Designation line</Label>
               <Input
                 id="designation"
                 value={designation}
                 disabled={!isSuperAdmin}
                 onChange={(e) => setDesignation(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="signatory-phone">Phone number</Label>
+              <Input
+                id="signatory-phone"
+                value={phone}
+                disabled={!isSuperAdmin}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="signatory-email">Email address</Label>
+              <Input
+                id="signatory-email"
+                type="email"
+                value={email}
+                disabled={!isSuperAdmin}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="signatory-website">Website</Label>
+              <Input
+                id="signatory-website"
+                value={website}
+                disabled={!isSuperAdmin}
+                onChange={(e) => setWebsite(e.target.value)}
               />
             </div>
             <div className="space-y-2">

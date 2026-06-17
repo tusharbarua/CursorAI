@@ -18,12 +18,18 @@ import { Label } from "@/components/ui/label";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/api";
 import { formatBdt } from "@/lib/format";
+import { buildCostingPreviewFromLines } from "@/lib/quotation-costing-preview";
+import { fetchQuotationProducts } from "@/lib/quotation-products-api";
 import type { ApiSuccessResponse } from "@/types/api";
+import type { Product } from "@/types/inventory";
+import type { QuotationLine } from "@/types/quotations";
 import type { QuotationCosting, QuotationCostingLine } from "@/types/quotation-costing";
 
 interface ProjectCostingPanelProps {
   quotationId: number;
   quotationValue: number;
+  previewLines?: QuotationLine[];
+  livePreview?: boolean;
 }
 
 function lineTotal(quantity: number, unitCost: number): number {
@@ -49,7 +55,12 @@ function emptyManualLine(sortOrder: number): QuotationCostingLine {
   };
 }
 
-export function ProjectCostingPanel({ quotationId, quotationValue }: ProjectCostingPanelProps) {
+export function ProjectCostingPanel({
+  quotationId,
+  quotationValue,
+  previewLines,
+  livePreview = false,
+}: ProjectCostingPanelProps) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<QuotationCostingLine[]>([]);
@@ -63,6 +74,18 @@ export function ProjectCostingPanel({ quotationId, quotationValue }: ProjectCost
       return res.data;
     },
   });
+
+  const { data: products = [] } = useQuery({
+    queryKey: ["quotation-products", "costing-preview"],
+    queryFn: () => fetchQuotationProducts({ per_page: 200 }),
+    enabled: livePreview,
+    staleTime: 60_000,
+  });
+
+  const livePreviewTotals = useMemo(() => {
+    if (!livePreview || previewLines == null) return null;
+    return buildCostingPreviewFromLines(previewLines, quotationValue, products);
+  }, [livePreview, previewLines, quotationValue, products]);
 
   useEffect(() => {
     if (costing?.lines) {
@@ -123,7 +146,11 @@ export function ProjectCostingPanel({ quotationId, quotationValue }: ProjectCost
     setLines((current) => recalcLines(current.filter((_, i) => i !== index)));
   };
 
-  const summaryTotalCost = costing && !costing.is_draft ? costing.total_cost : totalCost;
+  const summaryTotalCost = livePreviewTotals
+    ? livePreviewTotals.totalCost
+    : costing && !costing.is_draft
+      ? costing.total_cost
+      : totalCost;
   const summaryProfit = quotationValue - summaryTotalCost;
   const summaryMargin = quotationValue > 0 ? (summaryProfit / quotationValue) * 100 : 0;
 

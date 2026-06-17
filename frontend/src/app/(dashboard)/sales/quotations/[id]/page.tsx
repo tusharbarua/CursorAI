@@ -2,17 +2,18 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   Check,
   Download,
   Mail,
   Send,
   X,
+  ArrowLeft,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { QuotationOutcomeActions } from "@/components/quotations/quotation-outcome-actions";
+import { QuotationUnsavedDialog } from "@/components/quotations/quotation-unsaved-dialog";
 import { ApprovalTimeline } from "@/components/quotations/approval-timeline";
 import { PdfPreview } from "@/components/quotations/pdf-preview";
 import { ProjectCostingPanel } from "@/components/quotations/project-costing-panel";
@@ -47,6 +48,10 @@ import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { useCanPerformAction, useCanViewQuotationCosting } from "@/hooks/use-can-action";
 import { fetchQuotationPdfBlob, openPdfBlob } from "@/lib/quotation-api";
 import { formatBdt } from "@/lib/format";
+import { QuotationOutcomeActions } from "@/components/quotations/quotation-outcome-actions";
+import { useQuotationUnsavedGuard } from "@/hooks/use-quotation-unsaved-guard";
+import { applyInstallationPricingToLines, computeCapacityKw } from "@/lib/installation-pricing";
+import { serializeQuotationEditorState } from "@/lib/quotation-editor-state";
 import { computeQuotationPreviewTotals } from "@/lib/quotation-totals";
 import type { ApiSuccessResponse } from "@/types/api";
 import type {
@@ -61,6 +66,7 @@ import type {
 export default function QuotationDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const id = Number(params.id);
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("builder");
@@ -84,10 +90,11 @@ export default function QuotationDetailPage() {
   const [form, setForm] = useState<Partial<QuotationFormPayload>>({});
   const [lines, setLines] = useState<QuotationLine[]>([]);
   const [solar, setSolar] = useState<SolarSummary>({});
+  const savedSnapshotRef = useRef("");
 
   useEffect(() => {
     if (quotation) {
-      setForm({
+      const nextForm = {
         customer_id: quotation.customer_id,
         title: quotation.title,
         contact_person: quotation.contact_person,
@@ -106,10 +113,27 @@ export default function QuotationDetailPage() {
         custom_terms_html: quotation.custom_terms_html,
         internal_notes: quotation.internal_notes,
         customer_notes: quotation.customer_notes,
-      });
-      setLines(quotation.lines ?? []);
-      setSolar(quotation.solar_summary ?? {});
+      };
+      const nextLines = quotation.lines ?? [];
+      const nextSolar = quotation.solar_summary ?? {};
+      const panelCapacityKw = computeCapacityKw(nextLines, null);
+      const resolvedCapacityKw =
+        panelCapacityKw > 0
+          ? panelCapacityKw
+          : Number(nextForm.capacity_kw ?? nextSolar.capacity_kw ?? 0) || 0;
+      const pricedLines = applyInstallationPricingToLines(
+        nextLines,
+        panelCapacityKw > 0 ? panelCapacityKw : resolvedCapacityKw || null
+      );
+      const syncedForm = { ...nextForm, capacity_kw: resolvedCapacityKw };
+      const syncedSolar = { ...nextSolar, capacity_kw: resolvedCapacityKw };
+      const rawSnapshot = serializeQuotationEditorState(nextForm, nextLines, nextSolar);
+      const syncedSnapshot = serializeQuotationEditorState(syncedForm, pricedLines, syncedSolar);
+      setForm(syncedForm);
+      setLines(pricedLines);
+      setSolar(syncedSolar);
       setEmailTo(quotation.customer?.email ?? quotation.guest_email ?? "");
+      savedSnapshotRef.current = rawSnapshot === syncedSnapshot ? syncedSnapshot : rawSnapshot;
     }
   }, [quotation]);
 
@@ -139,6 +163,8 @@ export default function QuotationDetailPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["quotation", id] });
+      queryClient.invalidateQueries({ queryKey: ["quotation-costing", id] });
+      savedSnapshotRef.current = serializeQuotationEditorState(form, lines, solar);
       toast.success("Quotation saved");
     },
     onError: (err) => toast.error(getApiErrorMessage(err, "Save failed")),
@@ -212,6 +238,57 @@ export default function QuotationDetailPage() {
   const editable =
     (quotation?.status === "draft" || quotation?.status === "rejected") && canUpdateQuotation;
 
+  const isDirty = useMemo(() => {
+    if (!editable || !quotation) return false;
+    return serializeQuotationEditorState(form, lines, solar) !== savedSnapshotRef.current;
+  }, [editable, quotation, form, lines, solar]);
+
+  const {
+    dialogOpen: unsavedDialogOpen,
+    setDialogOpen: setUnsavedDialogOpen,
+    requestNavigation,
+    cancelNavigation,
+    confirmDiscard,
+  } = useQuotationUnsavedGuard(isDirty);
+
+  const computedCapacityKw = useMemo(() => {
+    const fromPanels = computeCapacityKw(lines, null);
+    if (fromPanels > 0) return fromPanels;
+    return Number(form.capacity_kw ?? solar.capacity_kw ?? 0) || 0;
+  }, [lines, form.capacity_kw, solar.capacity_kw]);
+
+  useEffect(() => {
+    if (!editable || computedCapacityKw <= 0) return;
+    setForm((current) =>
+      current.capacity_kw === computedCapacityKw
+        ? current
+        : { ...current, capacity_kw: computedCapacityKw }
+    );
+    setSolar((current) =>
+      current.capacity_kw === computedCapacityKw
+        ? current
+        : { ...current, capacity_kw: computedCapacityKw }
+    );
+    setLines((current) => {
+      const next = applyInstallationPricingToLines(current, computedCapacityKw);
+      return JSON.stringify(next) === JSON.stringify(current) ? current : next;
+    });
+  }, [computedCapacityKw, editable]);
+
+  const handleSaveFromDialog = async () => {
+    await saveMutation.mutateAsync();
+    cancelNavigation();
+    router.push(backHref);
+  };
+
+  const backHref = useMemo(() => {
+    const returnTo = searchParams.get("returnTo");
+    if (returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")) {
+      return returnTo;
+    }
+    return "/sales/quotations";
+  }, [searchParams]);
+
   const vatEnabled = form.vat_enabled !== false && form.vat_type !== "exempt";
   const vatLabel = vatEnabled
     ? `VAT (${form.vat_rate ?? quotation?.vat_rate ?? 15}%)`
@@ -238,6 +315,18 @@ export default function QuotationDetailPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
+      <div className="flex items-start gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-1 shrink-0"
+          onClick={() => requestNavigation(backHref)}
+        >
+          <ArrowLeft className="mr-2 h-4 w-4" />
+          Back
+        </Button>
+        <div className="min-w-0 flex-1">
       <PageHeader
         title={quotation.quotation_number}
         description={`${quotation.title ?? "Solar EPC quotation"} · ${quotation.display_customer_name ?? quotation.customer?.name ?? quotation.guest_name ?? "Guest customer"}`}
@@ -294,6 +383,8 @@ export default function QuotationDetailPage() {
           )}
         </div>
       </PageHeader>
+        </div>
+      </div>
 
       <QuotationOutcomeActions quotationId={id} quotation={quotation} />
 
@@ -308,7 +399,7 @@ export default function QuotationDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Discount</CardTitle></CardHeader>
-          <CardContent className="text-xl font-semibold">{formatBdt(quotation.discount_amount)}</CardContent>
+          <CardContent className="text-xl font-semibold">{formatBdt(editable ? Number(form.discount_amount ?? 0) : quotation.discount_amount)}</CardContent>
         </Card>
         <Card className="border-emerald-500/30 bg-emerald-500/5">
           <CardHeader className="pb-2"><CardTitle className="text-sm text-emerald-700">Grand total</CardTitle></CardHeader>
@@ -317,7 +408,12 @@ export default function QuotationDetailPage() {
       </div>
 
       {canViewProjectCosting && quotation && (
-        <ProjectCostingPanel quotationId={id} quotationValue={displayTotal} />
+        <ProjectCostingPanel
+          quotationId={id}
+          quotationValue={displayTotal}
+          previewLines={lines}
+          livePreview={editable}
+        />
       )}
 
       <Tabs value={tab} onValueChange={setTab}>
@@ -436,7 +532,17 @@ export default function QuotationDetailPage() {
               <CardContent className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Capacity (kWp)</Label>
-                  <Input type="number" value={solar.capacity_kw ?? form.capacity_kw ?? ""} disabled={!editable} onChange={(e) => setSolar({ ...solar, capacity_kw: parseFloat(e.target.value) || 0 })} />
+                  <Input
+                    type="number"
+                    value={computedCapacityKw > 0 ? computedCapacityKw : solar.capacity_kw ?? form.capacity_kw ?? ""}
+                    disabled={!editable || computedCapacityKw > 0}
+                    onChange={(e) => setSolar({ ...solar, capacity_kw: parseFloat(e.target.value) || 0 })}
+                  />
+                  {computedCapacityKw > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Auto-calculated from solar panel line items.
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label>Monthly generation (kWh)</Label>
@@ -470,7 +576,7 @@ export default function QuotationDetailPage() {
                 defaultVatRate={form.vat_rate ?? 15}
                 vatEnabled={vatEnabled}
                 vatInclusive={form.vat_inclusive ?? false}
-                capacityKw={form.capacity_kw ?? null}
+                capacityKw={computedCapacityKw > 0 ? computedCapacityKw : form.capacity_kw ?? null}
               />
             </CardContent>
           </Card>
@@ -503,6 +609,17 @@ export default function QuotationDetailPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <QuotationUnsavedDialog
+        open={unsavedDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) cancelNavigation();
+          else setUnsavedDialogOpen(true);
+        }}
+        onSave={handleSaveFromDialog}
+        onDiscard={confirmDiscard}
+        saving={saveMutation.isPending}
+      />
 
       <Dialog open={emailOpen} onOpenChange={setEmailOpen}>
         <DialogContent>
