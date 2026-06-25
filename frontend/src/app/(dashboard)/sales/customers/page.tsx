@@ -6,10 +6,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PermissionGate } from "@/components/auth/permission-gate";
-import {
-  EntityFormDialog,
-  type FormFieldDef,
-} from "@/components/shared/entity-form-dialog";
+import { EntityFormDialog } from "@/components/shared/entity-form-dialog";
+import type { FormFieldDef } from "@/components/shared/entity-form-dialog";
+import { CUSTOMER_FORM_FIELDS } from "@/lib/customer-form-fields";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { SearchInput } from "@/components/shared/search-input";
@@ -36,38 +35,11 @@ import { formatBdt } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
 import type { CreateCustomerPayload, Customer } from "@/types/crm";
 
-const CUSTOMER_FIELDS: FormFieldDef[] = [
-  { name: "name", label: "Company / Name", type: "text", required: true, colSpan: 2 },
-  { name: "contact_person", label: "Contact person", type: "text" },
-  {
-    name: "customer_type",
-    label: "Type",
-    type: "select",
-    options: [
-      { value: "residential", label: "Residential" },
-      { value: "commercial", label: "Commercial" },
-      { value: "industrial", label: "Industrial" },
-      { value: "government", label: "Government" },
-    ],
-  },
-  { name: "email", label: "Email", type: "email" },
-  { name: "phone", label: "Phone", type: "text" },
-  { name: "district", label: "District", type: "text" },
-  { name: "credit_limit", label: "Credit limit", type: "number", step: "0.01" },
-  {
-    name: "status",
-    label: "Status",
-    type: "select",
-    options: [
-      { value: "active", label: "Active" },
-      { value: "prospect", label: "Prospect" },
-      { value: "inactive", label: "Inactive" },
-      { value: "blocked", label: "Blocked" },
-    ],
-  },
-  { name: "billing_address", label: "Billing address", type: "textarea", colSpan: 2 },
-  { name: "notes", label: "Notes", type: "textarea", colSpan: 2 },
-];
+const CUSTOMER_FIELDS = CUSTOMER_FORM_FIELDS.filter((field) =>
+  ["name", "contact_person", "customer_type", "email", "phone", "district", "credit_limit", "status", "billing_address", "notes"].includes(
+    field.name
+  )
+);
 
 function downloadCsv(rows: Record<string, unknown>[], filename: string) {
   if (!rows.length) {

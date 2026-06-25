@@ -51,6 +51,8 @@ export const ACTION_PERMISSIONS = {
   },
   customer: {
     create: { permission: "sales.customers.create" },
+    update: { permission: "sales.customers.update" },
+    delete: { permission: "sales.customers.delete" },
     export: { permission: "sales.customers.export" },
   },
   deliveryChallan: {

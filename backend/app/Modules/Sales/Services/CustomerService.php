@@ -5,6 +5,7 @@ namespace App\Modules\Sales\Services;
 use App\Modules\Sales\Models\Customer;
 use App\Modules\Sales\Models\Invoice;
 use App\Modules\Sales\Models\InvoicePayment;
+use App\Modules\Sales\Models\Quotation;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
@@ -39,6 +40,20 @@ class CustomerService
         return $customer->fresh([
             'assignedSalesEngineer', 'accountReceivable',
         ]);
+    }
+
+    /**
+     * @return array{linked_quotations: int}
+     */
+    public function delete(Customer $customer): array
+    {
+        $linkedQuotations = Quotation::query()
+            ->where('customer_id', $customer->id)
+            ->count();
+
+        $customer->delete();
+
+        return ['linked_quotations' => $linkedQuotations];
     }
 
     public function paginate(int $organizationId, array $filters = [], int $perPage = 25): LengthAwarePaginator

@@ -87,6 +87,19 @@ export function ProjectCostingPanel({
     return buildCostingPreviewFromLines(previewLines, quotationValue, products);
   }, [livePreview, previewLines, quotationValue, products]);
 
+  const savedCostingSummary = useMemo(() => {
+    if (!costing || costing.is_draft) return null;
+    return {
+      totalCost: costing.total_cost,
+      profit: costing.profit ?? quotationValue - costing.total_cost,
+      profitMarginPercent:
+        costing.profit_margin_percent ??
+        (quotationValue > 0
+          ? ((quotationValue - costing.total_cost) / quotationValue) * 100
+          : 0),
+    };
+  }, [costing, quotationValue]);
+
   useEffect(() => {
     if (costing?.lines) {
       setLines(recalcLines(costing.lines));
@@ -124,6 +137,9 @@ export function ProjectCostingPanel({
     },
     onSuccess: (data) => {
       queryClient.setQueryData(["quotation-costing", quotationId], data);
+      queryClient.invalidateQueries({ queryKey: ["quotations"] });
+      queryClient.invalidateQueries({ queryKey: ["quotation", quotationId] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
       toast.success("Project costing saved");
       setOpen(false);
     },
@@ -146,13 +162,25 @@ export function ProjectCostingPanel({
     setLines((current) => recalcLines(current.filter((_, i) => i !== index)));
   };
 
-  const summaryTotalCost = livePreviewTotals
-    ? livePreviewTotals.totalCost
-    : costing && !costing.is_draft
-      ? costing.total_cost
-      : totalCost;
-  const summaryProfit = quotationValue - summaryTotalCost;
-  const summaryMargin = quotationValue > 0 ? (summaryProfit / quotationValue) * 100 : 0;
+  const summaryTotalCost = savedCostingSummary
+    ? savedCostingSummary.totalCost
+    : livePreviewTotals
+      ? livePreviewTotals.totalCost
+      : costing && !costing.is_draft
+        ? costing.total_cost
+        : totalCost;
+  const summaryProfit = savedCostingSummary
+    ? savedCostingSummary.profit
+    : livePreviewTotals
+      ? livePreviewTotals.profit
+      : quotationValue - summaryTotalCost;
+  const summaryMargin = savedCostingSummary
+    ? savedCostingSummary.profitMarginPercent
+    : livePreviewTotals
+      ? livePreviewTotals.profitMarginPercent
+      : quotationValue > 0
+        ? (summaryProfit / quotationValue) * 100
+        : 0;
 
   return (
     <>

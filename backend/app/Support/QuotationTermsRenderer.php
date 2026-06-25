@@ -32,7 +32,7 @@ class QuotationTermsRenderer
 
     protected function replacePlaceholders(string $text, Quotation $quotation): string
     {
-        $days = max(1, (int) ($quotation->validity_days ?? 20));
+        $days = QuotationValidity::normalize($quotation->validity_days);
 
         return str_replace(
             ['{{VALIDITY_DAYS}}', '{{validity_days}}'],

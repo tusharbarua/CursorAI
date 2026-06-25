@@ -1,14 +1,26 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
+import { EntityFormDialog } from "@/components/shared/entity-form-dialog";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -20,6 +32,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/api-error";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
+import { CUSTOMER_FORM_FIELDS } from "@/lib/customer-form-fields";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
 import type {
@@ -27,11 +42,16 @@ import type {
   Customer,
   CustomerTransaction,
   LedgerReport,
+  UpdateCustomerPayload,
 } from "@/types/crm";
 
 export default function CustomerDetailPage() {
   const params = useParams();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const id = params.id as string;
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const { data: customer, isLoading } = useQuery({
     queryKey: ["customer", id],
@@ -76,6 +96,54 @@ export default function CustomerDetailPage() {
     enabled: !!id,
   });
 
+  const editInitialValues = useMemo(() => {
+    if (!customer) return {};
+    return {
+      name: customer.name,
+      contact_person: customer.contact_person ?? "",
+      customer_type: customer.customer_type ?? "commercial",
+      email: customer.email ?? "",
+      phone: customer.phone ?? "",
+      alternate_phone: customer.alternate_phone ?? "",
+      district: customer.district ?? "",
+      site_address: customer.site_address ?? "",
+      billing_address: customer.billing_address ?? "",
+      credit_limit: customer.credit_limit,
+      status: customer.status,
+      notes: customer.notes ?? "",
+    };
+  }, [customer]);
+
+  const updateMutation = useMutation({
+    mutationFn: async (payload: UpdateCustomerPayload) => {
+      await api.put(`/sales/customers/${id}`, payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["customer", id] });
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      queryClient.invalidateQueries({ queryKey: ["customers-select"] });
+      queryClient.invalidateQueries({ queryKey: ["quotations"] });
+      queryClient.invalidateQueries({ queryKey: ["quotation"] });
+      toast.success("Customer updated");
+      setEditOpen(false);
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to update customer")),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      await api.delete(`/sales/customers/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      queryClient.invalidateQueries({ queryKey: ["customers-select"] });
+      toast.success("Customer deleted");
+      setDeleteOpen(false);
+      router.push("/sales/customers");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to delete customer")),
+  });
+
   if (isLoading) {
     return (
       <div className="flex flex-1 flex-col gap-6 p-6">
@@ -109,7 +177,30 @@ export default function CustomerDetailPage() {
           description={`${customer.code} · ${customer.customer_type ?? "Customer"}`}
           className="flex-1 border-0 pb-0"
         >
-          <StatusBadge status={customer.status} />
+          <div className="flex flex-wrap items-center gap-2">
+            {customer.deleted_at && (
+              <Badge variant="outline" className="border-amber-300 text-amber-800">
+                Deleted
+              </Badge>
+            )}
+            <StatusBadge status={customer.status} />
+            {!customer.deleted_at && (
+              <>
+                <PermissionGate action={ACTION_PERMISSIONS.customer.update}>
+                  <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+                    <Pencil className="mr-2 h-4 w-4" />
+                    Edit
+                  </Button>
+                </PermissionGate>
+                <PermissionGate action={ACTION_PERMISSIONS.customer.delete}>
+                  <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    Delete
+                  </Button>
+                </PermissionGate>
+              </>
+            )}
+          </div>
         </PageHeader>
       </div>
 
@@ -394,6 +485,46 @@ export default function CustomerDetailPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <EntityFormDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        title="Edit customer"
+        fields={CUSTOMER_FORM_FIELDS}
+        initialValues={editInitialValues}
+        onSubmit={(values) => updateMutation.mutate(values as UpdateCustomerPayload)}
+        isSubmitting={updateMutation.isPending}
+        submitLabel="Save changes"
+      />
+
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Customer</DialogTitle>
+            <DialogDescription>
+              This customer may have linked quotations/proposals.
+              <br />
+              <br />
+              Existing quotations will be kept and will not be deleted.
+              <br />
+              <br />
+              Do you want to continue?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteMutation.mutate()}
+              disabled={deleteMutation.isPending}
+            >
+              Delete Customer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

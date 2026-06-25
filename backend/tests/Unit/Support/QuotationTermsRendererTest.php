@@ -28,6 +28,6 @@ class QuotationTermsRendererTest extends TestCase
 
         $result = $renderer->render('Valid for {{VALIDITY_DAYS}} days.', $quotation);
 
-        $this->assertSame('Valid for 20 days.', $result);
+        $this->assertSame('Valid for 30 days.', $result);
     }
 }

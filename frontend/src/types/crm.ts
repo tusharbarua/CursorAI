@@ -35,6 +35,8 @@ export interface Customer {
   metadata?: Record<string, unknown> | null;
   notes?: string | null;
   projects?: CustomerProject[];
+  quotations_count?: number;
+  deleted_at?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -195,8 +197,10 @@ export interface CustomerTransaction {
 
 export type CreateCustomerPayload = Pick<Customer, "name"> &
   Partial<
-    Omit<Customer, "id" | "code" | "created_at" | "updated_at" | "assigned_sales_engineer" | "projects">
+    Omit<Customer, "id" | "code" | "created_at" | "updated_at" | "assigned_sales_engineer" | "projects" | "quotations_count" | "deleted_at">
   >;
+
+export type UpdateCustomerPayload = CreateCustomerPayload;
 
 export type CreateSupplierPayload = Pick<Supplier, "name"> &
   Partial<Omit<Supplier, "id" | "code" | "created_at" | "updated_at">>;

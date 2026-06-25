@@ -38,6 +38,20 @@ class Customer extends Model
         ]);
     }
 
+    public function resolveRouteBinding($value, $field = null): ?Model
+    {
+        $field ??= $this->getRouteKeyName();
+
+        return static::query()
+            ->withTrashed()
+            ->where($field, $value)
+            ->when(
+                app()->bound('current_organization_id'),
+                fn ($query) => $query->where('organization_id', app('current_organization_id'))
+            )
+            ->first();
+    }
+
     public function assignedSalesEngineer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_sales_engineer_id');
@@ -61,5 +75,10 @@ class Customer extends Model
     public function projects(): HasMany
     {
         return $this->hasMany(Project::class);
+    }
+
+    public function quotations(): HasMany
+    {
+        return $this->hasMany(Quotation::class);
     }
 }

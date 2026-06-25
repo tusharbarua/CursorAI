@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { PermissionGuard } from "@/components/auth/permission-guard";
@@ -21,6 +21,10 @@ import {
 } from "@/components/ui/select";
 import api from "@/lib/api";
 import { getApiErrorMessage, getApiFieldErrors } from "@/lib/api-error";
+import {
+  DEFAULT_QUOTATION_VALIDITY_DAYS,
+  resolveDefaultValidityDays,
+} from "@/lib/quotation-validity";
 import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
 import type { Customer } from "@/types/crm";
 import type { Quotation, QuotationTemplate } from "@/types/quotations";
@@ -37,7 +41,8 @@ export default function NewQuotationPage() {
   const [saveToCrm, setSaveToCrm] = useState(false);
   const [title, setTitle] = useState("");
   const [projectLocation, setProjectLocation] = useState("");
-  const [validityDays, setValidityDays] = useState(20);
+  const [validityDays, setValidityDays] = useState(DEFAULT_QUOTATION_VALIDITY_DAYS);
+  const validityInitializedRef = useRef(false);
   const [creating, setCreating] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -62,8 +67,21 @@ export default function NewQuotationPage() {
     },
   });
 
-  const defaultValidity =
-    templates?.find((t) => t.is_default)?.styling?.default_validity_days ?? 20;
+  const defaultTemplate = useMemo(
+    () => templates?.find((t) => t.is_default) ?? templates?.[0],
+    [templates]
+  );
+
+  const defaultValidity = useMemo(
+    () => resolveDefaultValidityDays(defaultTemplate?.styling?.default_validity_days),
+    [defaultTemplate]
+  );
+
+  useEffect(() => {
+    if (!templates || validityInitializedRef.current) return;
+    validityInitializedRef.current = true;
+    setValidityDays(defaultValidity);
+  }, [templates, defaultValidity]);
 
   const effectiveValidity = validityDays || defaultValidity;
 

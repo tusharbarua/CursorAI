@@ -43,7 +43,8 @@ class CustomerController extends ApiController
     public function show(Customer $customer): JsonResponse
     {
         return $this->success(new CustomerResource(
-            $customer->load(['assignedSalesEngineer', 'accountReceivable', 'leads', 'projects'])
+            $customer->loadCount('quotations')
+                ->load(['assignedSalesEngineer', 'accountReceivable', 'leads', 'projects'])
         ));
     }
 
@@ -54,11 +55,15 @@ class CustomerController extends ApiController
         return $this->success(new CustomerResource($customer));
     }
 
-    public function destroy(Customer $customer): JsonResponse
+    public function destroy(Request $request, Customer $customer): JsonResponse
     {
-        $customer->delete();
+        if (! $request->user()->can('sales.customers.delete')) {
+            abort(403, 'You are not allowed to delete customers.');
+        }
 
-        return $this->success(null, 'Customer deleted');
+        $result = $this->customers->delete($customer);
+
+        return $this->success($result, 'Customer deleted');
     }
 
     public function ledger(Request $request, Customer $customer): JsonResponse

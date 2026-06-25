@@ -8,6 +8,9 @@ class QuotationResource extends BaseApiResource
 {
     public function toArray(Request $request): array
     {
+        $customer = $this->customer;
+        $linkedCustomer = $this->customer_id && $customer;
+
         return [
             'id' => $this->id,
             'quotation_number' => $this->quotation_number,
@@ -21,7 +24,13 @@ class QuotationResource extends BaseApiResource
             'guest_phone' => $this->guest_phone,
             'guest_address' => $this->guest_address,
             'is_guest_customer' => $this->is_guest_customer,
-            'display_customer_name' => $this->customer?->name ?? $this->guest_name,
+            'display_customer_name' => $linkedCustomer ? $customer->name : $this->guest_name,
+            'display_customer_email' => $linkedCustomer ? $customer->email : $this->guest_email,
+            'display_customer_phone' => $linkedCustomer ? $customer->phone : $this->guest_phone,
+            'display_customer_address' => $linkedCustomer
+                ? ($customer->billing_address ?: $customer->site_address)
+                : $this->guest_address,
+            'customer_is_deleted' => $linkedCustomer ? $customer->trashed() : false,
             'lead_id' => $this->lead_id,
             'lead' => $this->whenLoaded('lead'),
             'project_id' => $this->project_id,
@@ -31,7 +40,9 @@ class QuotationResource extends BaseApiResource
             'quotation_terms_id' => $this->quotation_terms_id,
             'terms_set' => $this->whenLoaded('termsSet'),
             'parent_quotation_id' => $this->parent_quotation_id,
-            'contact_person' => $this->contact_person,
+            'contact_person' => $linkedCustomer
+                ? ($customer->contact_person ?? $this->contact_person)
+                : $this->contact_person,
             'project_location' => $this->project_location,
             'quotation_date' => $this->quotation_date?->format('Y-m-d'),
             'valid_until' => $this->valid_until?->format('Y-m-d'),

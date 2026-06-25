@@ -16,6 +16,7 @@ use App\Modules\Sales\Models\QuotationLine;
 use App\Modules\Sales\Models\QuotationVersion;
 use App\Support\BatteryProductSpecs;
 use App\Support\DocumentSequenceService;
+use App\Support\QuotationValidity;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +52,10 @@ class QuotationService
     {
         $query = Quotation::query()
             ->where('organization_id', $organizationId)
-            ->with(['customer', 'creator']);
+            ->with([
+                'customer' => fn ($query) => $query->withTrashed(),
+                'creator',
+            ]);
 
         if ($search = $filters['search'] ?? null) {
             $query->where(function ($q) use ($search) {
@@ -470,7 +474,8 @@ class QuotationService
     public function loadFull(Quotation $quotation): Quotation
     {
         return $quotation->load([
-            'customer', 'lead', 'project', 'template', 'termsSet.clauses',
+            'customer' => fn ($query) => $query->withTrashed(),
+            'lead', 'project', 'template', 'termsSet.clauses',
             'lines.product', 'lines.group', 'itemGroups.lines',
             'versions.creator', 'approvals.user', 'creator', 'approver', 'outcomeByUser',
             'convertedInvoice', 'convertedProject',
@@ -677,7 +682,7 @@ class QuotationService
      */
     protected function applyValidityDates(array $data): array
     {
-        $days = max(1, min(365, (int) ($data['validity_days'] ?? 20)));
+        $days = QuotationValidity::normalize(isset($data['validity_days']) ? (int) $data['validity_days'] : null);
         $data['validity_days'] = $days;
 
         if (! empty($data['quotation_date'])) {

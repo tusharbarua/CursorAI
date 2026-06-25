@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { DEFAULT_QUOTATION_VALIDITY_DAYS } from "@/lib/quotation-validity";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { useCanPerformAction } from "@/hooks/use-can-action";
 import type { ApiSuccessResponse } from "@/types/api";
@@ -227,11 +228,15 @@ export default function QuotationTemplateSettingsPage() {
                 min={1}
                 max={365}
                 disabled={!canEditTemplate}
-                value={styling.default_validity_days ?? 20}
+                value={styling.default_validity_days ?? DEFAULT_QUOTATION_VALIDITY_DAYS}
                 onChange={(e) =>
                   setForm({
                     ...form,
-                    styling: { ...styling, default_validity_days: parseInt(e.target.value, 10) || 20 },
+                    styling: {
+                      ...styling,
+                      default_validity_days:
+                        parseInt(e.target.value, 10) || DEFAULT_QUOTATION_VALIDITY_DAYS,
+                    },
                   })
                 }
               />

@@ -73,6 +73,10 @@ export interface Quotation {
   guest_address?: string | null;
   is_guest_customer?: boolean;
   display_customer_name?: string;
+  display_customer_email?: string | null;
+  display_customer_phone?: string | null;
+  display_customer_address?: string | null;
+  customer_is_deleted?: boolean;
   lead_id?: number;
   project_id?: number;
   quotation_template_id?: number;
