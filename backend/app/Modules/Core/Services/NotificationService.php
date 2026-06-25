@@ -224,6 +224,79 @@ class NotificationService
         );
     }
 
+    public function notifyLeaveSubmitted(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director', 'hr'],
+            [
+                'type' => 'leave_request_submitted',
+                'title' => 'Leave Request Pending Approval',
+                'module' => 'hr',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
+    public function notifyLeaveApproved(int $organizationId, array $context): void
+    {
+        $employeeUserId = $this->employeeUserId($context['employee_id'] ?? null);
+
+        if ($employeeUserId) {
+            $this->notifyUser($organizationId, $employeeUserId, [
+                'type' => 'leave_request_approved',
+                'title' => 'Leave Request Approved',
+                'module' => 'hr',
+                'data' => $context,
+            ]);
+        }
+    }
+
+    public function notifyLeaveRejected(int $organizationId, array $context): void
+    {
+        $employeeUserId = $this->employeeUserId($context['employee_id'] ?? null);
+
+        if ($employeeUserId) {
+            $this->notifyUser($organizationId, $employeeUserId, [
+                'type' => 'leave_request_rejected',
+                'title' => 'Leave Request Rejected',
+                'module' => 'hr',
+                'data' => $context,
+            ]);
+        }
+    }
+
+    public function notifyPayrollGenerated(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director', 'hr', 'accounts'],
+            [
+                'type' => 'payroll_generated',
+                'title' => 'Payroll Generated',
+                'module' => 'hr',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
+    public function notifyEmployeeOnboarded(int $organizationId, array $context, ?int $excludeUserId = null): void
+    {
+        $this->notifyRoles(
+            $organizationId,
+            ['super-admin', 'director', 'hr'],
+            [
+                'type' => 'employee_onboarded',
+                'title' => 'Employee Onboarded',
+                'module' => 'hr',
+                'data' => $context,
+            ],
+            $excludeUserId
+        );
+    }
+
     public function paginateForUser(int $organizationId, int $userId, int $perPage = 20): LengthAwarePaginator
     {
         return DB::table('notifications')
@@ -280,6 +353,15 @@ class NotificationService
         }
 
         return $query->pluck('id');
+    }
+
+    protected function employeeUserId(?int $employeeId): ?int
+    {
+        if (! $employeeId) {
+            return null;
+        }
+
+        return (int) DB::table('employees')->where('id', $employeeId)->value('user_id') ?: null;
     }
 
     protected function transformRow(object $row): array

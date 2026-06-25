@@ -101,6 +101,44 @@ export const ACTION_PERMISSIONS = {
     approve: { permission: "sales.invoices.approve", requireFinancial: true },
     reverse: { permission: "sales.invoices.approve", requireFinancial: true },
   },
+  employee: {
+    create: { permission: "hr.employees.create" },
+    update: { permission: "hr.employees.update" },
+    delete: { permission: "hr.employees.delete" },
+  },
+  leave: {
+    create: { permission: "hr.leave-requests.create" },
+    approve: { permission: "hr.leave-requests.approve" },
+    reject: { permission: "hr.leave-requests.reject" },
+  },
+  payroll: {
+    create: { permission: "hr.payroll-periods.create", requireFinancial: true },
+    run: { permission: "hr.payroll-runs.create", requireFinancial: true },
+    approve: { permission: "hr.payroll-periods.approve", requireFinancial: true },
+  },
+  attendance: {
+    create: { permission: "hr.attendances.create" },
+  },
+  department: {
+    create: { permission: "hr.departments.create" },
+    update: { permission: "hr.departments.update" },
+    delete: { permission: "hr.departments.delete" },
+  },
+  designation: {
+    create: { permission: "hr.designations.create" },
+    update: { permission: "hr.designations.update" },
+    delete: { permission: "hr.designations.delete" },
+  },
+  shift: {
+    create: { permission: "hr.shifts.create" },
+    update: { permission: "hr.shifts.update" },
+    delete: { permission: "hr.shifts.delete" },
+  },
+  appraisal: {
+    create: { permission: "hr.appraisal-cycles.create" },
+    update: { permission: "hr.appraisal-cycles.update" },
+    delete: { permission: "hr.appraisal-cycles.delete" },
+  },
 } as const;
 
 export type ActionPermissionSpec = {

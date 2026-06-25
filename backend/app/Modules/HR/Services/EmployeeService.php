@@ -1,0 +1,139 @@
+<?php
+
+namespace App\Modules\HR\Services;
+
+use App\Modules\Core\Services\NotificationService;
+use App\Modules\HR\Models\Employee;
+use App\Modules\HR\Models\EmployeeLifecycleEvent;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+
+class EmployeeService
+{
+    public function __construct(
+        protected NotificationService $notifications
+    ) {}
+
+    public function generateCode(int $organizationId): string
+    {
+        $count = Employee::withTrashed()
+            ->where('organization_id', $organizationId)
+            ->count() + 1;
+
+        return 'EMP-' . str_pad((string) $count, 5, '0', STR_PAD_LEFT);
+    }
+
+    public function create(int $organizationId, array $data, ?int $createdBy = null): Employee
+    {
+        return DB::transaction(function () use ($organizationId, $data, $createdBy) {
+            if (empty($data['employee_code'])) {
+                $data['employee_code'] = $this->generateCode($organizationId);
+            }
+
+            $data['organization_id'] = $organizationId;
+            $this->syncSalaryTotals($data);
+
+            $employee = Employee::create($data);
+
+            if (! empty($data['onboard'])) {
+                $this->recordLifecycleEvent($employee, 'onboarded', $employee->join_date?->format('Y-m-d') ?? now()->toDateString(), 'Employee onboarded', $createdBy);
+                $this->notifications->notifyEmployeeOnboarded($organizationId, [
+                    'employee_id' => $employee->id,
+                    'employee_code' => $employee->employee_code,
+                    'name' => $employee->full_name,
+                ], $createdBy);
+            }
+
+            return $employee->fresh(['department', 'designationRelation', 'reportingManager', 'user']);
+        });
+    }
+
+    public function update(Employee $employee, array $data): Employee
+    {
+        $this->syncSalaryTotals($data);
+        $employee->update($data);
+
+        return $employee->fresh(['department', 'designationRelation', 'reportingManager', 'user']);
+    }
+
+    public function delete(Employee $employee): void
+    {
+        $employee->delete();
+    }
+
+    public function paginate(int $organizationId, array $filters = [], int $perPage = 25): LengthAwarePaginator
+    {
+        $query = Employee::query()
+            ->where('organization_id', $organizationId)
+            ->with(['department', 'designationRelation', 'reportingManager']);
+
+        if ($search = $filters['search'] ?? null) {
+            $query->where(function ($q) use ($search) {
+                $q->where('first_name', 'ilike', "%{$search}%")
+                    ->orWhere('last_name', 'ilike', "%{$search}%")
+                    ->orWhere('employee_code', 'ilike', "%{$search}%")
+                    ->orWhere('email', 'ilike', "%{$search}%")
+                    ->orWhere('phone', 'ilike', "%{$search}%");
+            });
+        }
+
+        if (isset($filters['department_id'])) {
+            $query->where('department_id', $filters['department_id']);
+        }
+
+        if (isset($filters['is_active'])) {
+            $query->where('is_active', filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN));
+        }
+
+        if ($status = $filters['employment_status'] ?? null) {
+            $query->where('employment_status', $status);
+        }
+
+        $sort = $filters['sort'] ?? '-created_at';
+        $direction = str_starts_with($sort, '-') ? 'desc' : 'asc';
+        $column = ltrim($sort, '-');
+        $query->orderBy($column, $direction);
+
+        return $query->paginate($perPage);
+    }
+
+    public function recordLifecycleEvent(
+        Employee $employee,
+        string $eventType,
+        string $eventDate,
+        ?string $description = null,
+        ?int $createdBy = null,
+        array $metadata = []
+    ): EmployeeLifecycleEvent {
+        return EmployeeLifecycleEvent::create([
+            'organization_id' => $employee->organization_id,
+            'employee_id' => $employee->id,
+            'event_type' => $eventType,
+            'event_date' => $eventDate,
+            'description' => $description,
+            'metadata' => $metadata,
+            'created_by' => $createdBy,
+        ]);
+    }
+
+    protected function syncSalaryTotals(array &$data): void
+    {
+        $allowances = (float) ($data['house_rent'] ?? 0)
+            + (float) ($data['medical_allowance'] ?? 0)
+            + (float) ($data['transport_allowance'] ?? 0)
+            + (float) ($data['mobile_allowance'] ?? 0)
+            + (float) ($data['other_allowance'] ?? 0);
+
+        if (! isset($data['gross_salary']) && isset($data['basic_salary'])) {
+            $data['gross_salary'] = (float) $data['basic_salary'] + $allowances;
+        }
+
+        $deductions = (float) ($data['provident_fund'] ?? 0)
+            + (float) ($data['tax_deduction'] ?? 0)
+            + (float) ($data['other_deduction'] ?? 0);
+
+        if (! isset($data['net_salary']) && isset($data['gross_salary'])) {
+            $data['net_salary'] = (float) $data['gross_salary'] - $deductions;
+        }
+    }
+}

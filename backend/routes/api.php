@@ -52,6 +52,16 @@ use App\Modules\Sales\Controllers\Api\V1\QuotationCostingController;
 use App\Modules\Sales\Controllers\Api\V1\QuotationTemplateController;
 use App\Modules\Sales\Controllers\Api\V1\QuotationTermsController;
 use App\Modules\Solar\Controllers\Api\V1\CalculatorController;
+use App\Modules\HR\Controllers\Api\V1\AppraisalController;
+use App\Modules\HR\Controllers\Api\V1\AttendanceController;
+use App\Modules\HR\Controllers\Api\V1\DepartmentController;
+use App\Modules\HR\Controllers\Api\V1\DesignationController;
+use App\Modules\HR\Controllers\Api\V1\EmployeeController;
+use App\Modules\HR\Controllers\Api\V1\HrDashboardController;
+use App\Modules\HR\Controllers\Api\V1\LeaveController;
+use App\Modules\HR\Controllers\Api\V1\PayrollController;
+use App\Modules\HR\Controllers\Api\V1\PayslipController;
+use App\Modules\HR\Controllers\Api\V1\ShiftController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -327,6 +337,48 @@ Route::prefix('v1')->group(function () {
 
         Route::prefix('solar')->name('solar.')->group(function () {
             Route::post('calculators/roi', [CalculatorController::class, 'roi'])->name('calculators.roi');
+        });
+
+        Route::prefix('hr')->name('hr.')->group(function () {
+            Route::get('dashboard', [HrDashboardController::class, 'index'])->name('dashboard');
+
+            Route::apiResource('employees', EmployeeController::class);
+            Route::apiResource('departments', DepartmentController::class);
+            Route::apiResource('designations', DesignationController::class);
+            Route::apiResource('shifts', ShiftController::class);
+
+            Route::get('attendance', [AttendanceController::class, 'index'])->name('attendances.index');
+            Route::post('attendance', [AttendanceController::class, 'store'])->name('attendances.store');
+            Route::post('attendance/check-in', [AttendanceController::class, 'checkIn'])->name('attendances.check-in');
+            Route::post('attendance/check-out', [AttendanceController::class, 'checkOut'])->name('attendances.check-out');
+            Route::post('attendance/corrections', [AttendanceController::class, 'corrections'])->name('attendances.corrections');
+            Route::post('attendance/corrections/{correction}/approve', [AttendanceController::class, 'approveCorrection'])->name('attendances.corrections.approve');
+            Route::post('attendance/corrections/{correction}/reject', [AttendanceController::class, 'rejectCorrection'])->name('attendances.corrections.reject');
+
+            Route::get('leave/types', [LeaveController::class, 'types'])->name('leave-types.index');
+            Route::get('leave/balances', [LeaveController::class, 'balances'])->name('leave-balances.index');
+            Route::get('leave/requests', [LeaveController::class, 'requests'])->name('leave-requests.index');
+            Route::post('leave/requests', [LeaveController::class, 'storeRequest'])->name('leave-requests.store');
+            Route::post('leave/requests/{leave_request}/approve', [LeaveController::class, 'approve'])->name('leave-requests.approve');
+            Route::post('leave/requests/{leave_request}/reject', [LeaveController::class, 'reject'])->name('leave-requests.reject');
+
+            Route::get('payroll/periods', [PayrollController::class, 'periods'])->name('payroll-periods.index');
+            Route::post('payroll/periods', [PayrollController::class, 'storePeriod'])->name('payroll-periods.store');
+            Route::post('payroll/periods/{payroll_period}/run', [PayrollController::class, 'run'])->name('payroll-runs.store');
+            Route::post('payroll/periods/{payroll_period}/approve', [PayrollController::class, 'approve'])->name('payroll-periods.approve');
+            Route::get('payroll/runs/{payroll_run}/items', [PayrollController::class, 'items'])->name('payroll-runs.items');
+
+            Route::get('payslips', [PayslipController::class, 'index'])->name('payslips.index');
+            Route::get('payslips/{payslip}', [PayslipController::class, 'show'])->name('payslips.show');
+            Route::get('payslips/{payslip}/pdf', [PayslipController::class, 'pdf'])->name('payslips.pdf');
+
+            Route::get('appraisal/cycles', [AppraisalController::class, 'index'])->name('appraisal-cycles.index');
+            Route::post('appraisal/cycles', [AppraisalController::class, 'store'])->name('appraisal-cycles.store');
+            Route::get('appraisal/cycles/{appraisal_cycle}', [AppraisalController::class, 'show'])->name('appraisal-cycles.show');
+            Route::match(['put', 'patch'], 'appraisal/cycles/{appraisal_cycle}', [AppraisalController::class, 'update'])->name('appraisal-cycles.update');
+            Route::delete('appraisal/cycles/{appraisal_cycle}', [AppraisalController::class, 'destroy'])->name('appraisal-cycles.destroy');
+            Route::get('appraisal/cycles/{appraisal_cycle}/kpis', [AppraisalController::class, 'kpis'])->name('employee-kpis.index');
+            Route::post('appraisal/kpis', [AppraisalController::class, 'storeKpi'])->name('employee-kpis.store');
         });
 
         Route::get('dashboard/overview', [DashboardController::class, 'overview'])->name('reporting.dashboard.overview');

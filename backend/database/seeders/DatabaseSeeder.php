@@ -171,5 +171,7 @@ class DatabaseSeeder extends Seeder
         }
 
         $lead->update(['converted_at' => now(), 'converted_project_id' => $project->id, 'stage' => 'won']);
+
+        $this->call(HrLeaveTypeSeeder::class);
     }
 }
