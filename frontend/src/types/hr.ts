@@ -81,6 +81,23 @@ export interface Employee {
   is_active: boolean;
   salary?: EmployeeSalary | null;
   can_view_sensitive?: boolean;
+  photo_mime_type?: string | null;
+  photo_size?: number | null;
+}
+
+export interface EmployeeDocument {
+  id: number;
+  employee_id: number;
+  document_type: string;
+  title?: string | null;
+  original_file_name?: string | null;
+  stored_file_name?: string | null;
+  mime_type?: string | null;
+  file_size?: number | null;
+  version: number;
+  notes?: string | null;
+  uploaded_at?: string | null;
+  archived_at?: string | null;
 }
 
 export interface HrDashboardStats {
@@ -218,4 +235,5 @@ export interface CreateEmployeePayload {
   net_salary?: number;
   is_active?: boolean;
   onboard?: boolean;
+  photo?: File;
 }

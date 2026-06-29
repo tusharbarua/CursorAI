@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,10 @@ export default function NewEmployeePage() {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<CreateEmployeePayload>(EMPTY_FORM);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [draftDocs, setDraftDocs] = useState<Array<{ type: string; file: File; notes?: string }>>([]);
+  const [docType, setDocType] = useState("nid");
+  const [docNotes, setDocNotes] = useState("");
 
   const { data: departments } = useQuery({
     queryKey: ["hr-departments-all"],
@@ -81,7 +85,25 @@ export default function NewEmployeePage() {
 
   const createMutation = useMutation({
     mutationFn: async (payload: CreateEmployeePayload) => {
-      const { data: res } = await api.post<ApiSuccessResponse<Employee>>("/hr/employees", payload);
+      const formData = new FormData();
+      Object.entries(payload).forEach(([key, value]) => {
+        if (value === undefined || value === null || key === "photo") return;
+        formData.append(key, String(value));
+      });
+
+      if (payload.photo) {
+        formData.append("photo", payload.photo);
+      }
+
+      draftDocs.forEach((doc, index) => {
+        formData.append(`documents[${index}][document_type]`, doc.type);
+        formData.append(`documents[${index}][notes]`, doc.notes ?? "");
+        formData.append(`documents[${index}][file]`, doc.file);
+      });
+
+      const { data: res } = await api.post<ApiSuccessResponse<Employee>>("/hr/employees", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
       return res.data;
     },
     onSuccess: (employee) => {
@@ -99,7 +121,16 @@ export default function NewEmployeePage() {
     setField(key, value === "" ? undefined : Number(value));
   };
 
-  const canNext = step === 0 ? Boolean(form.first_name?.trim()) : true;
+  const filteredDesignations = useMemo(
+    () =>
+      (designations ?? []).filter(
+        (d) => !form.department_id || !d.department_id || d.department_id === form.department_id
+      ),
+    [designations, form.department_id]
+  );
+
+  const canNext =
+    step === 0 ? Boolean(form.first_name?.trim() && form.photo) : true;
 
   const submit = () => {
     const payload: CreateEmployeePayload = {
@@ -110,6 +141,12 @@ export default function NewEmployeePage() {
       user_id: form.user_id || undefined,
     };
     createMutation.mutate(payload);
+  };
+
+  const addDraftDocument = (file?: File | null) => {
+    if (!file) return;
+    setDraftDocs((prev) => [...prev, { type: docType, file, notes: docNotes || undefined }]);
+    setDocNotes("");
   };
 
   return (
@@ -183,6 +220,23 @@ export default function NewEmployeePage() {
                   value={form.phone ?? ""}
                   onChange={(e) => setField("phone", e.target.value)}
                 />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="photo">Employee photo *</Label>
+                <Input
+                  id="photo"
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    setField("photo", file ?? undefined);
+                    if (file) setPhotoPreview(URL.createObjectURL(file));
+                  }}
+                />
+                <p className="text-xs text-muted-foreground">JPG, JPEG, PNG or WEBP. Max 5MB.</p>
+                {photoPreview && (
+                  <img src={photoPreview} alt="Preview" className="h-20 w-20 rounded-md object-cover" />
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="date_of_birth">Date of birth</Label>
@@ -268,10 +322,19 @@ export default function NewEmployeePage() {
                 <Label>Department</Label>
                 <Select
                   value={form.department_id ? String(form.department_id) : ""}
-                  onValueChange={(v) => setField("department_id", v ? Number(v) : undefined)}
+                  onValueChange={(v) => {
+                    const departmentId = v ? Number(v) : undefined;
+                    setField("department_id", departmentId);
+                    if (
+                      form.designation_id &&
+                      !filteredDesignations.some((d) => d.id === form.designation_id && (!departmentId || !d.department_id || d.department_id === departmentId))
+                    ) {
+                      setField("designation_id", undefined);
+                    }
+                  }}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Select department" />
+                    <SelectValue placeholder={departments ? "Select department" : "Loading departments..."} />
                   </SelectTrigger>
                   <SelectContent>
                     {departments?.map((d) => (
@@ -289,10 +352,18 @@ export default function NewEmployeePage() {
                   onValueChange={(v) => setField("designation_id", v ? Number(v) : undefined)}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Select designation" />
+                    <SelectValue
+                      placeholder={
+                        !designations
+                          ? "Loading designations..."
+                          : form.department_id
+                            ? "Select designation"
+                            : "Select designation (all active shown)"
+                      }
+                    />
                   </SelectTrigger>
                   <SelectContent>
-                    {designations?.map((d) => (
+                    {filteredDesignations.map((d) => (
                       <SelectItem key={d.id} value={String(d.id)}>
                         {d.name}
                       </SelectItem>
@@ -388,10 +459,40 @@ export default function NewEmployeePage() {
           )}
 
           {step === 3 && (
-            <p className="text-sm text-muted-foreground">
-              Document upload will be available after the employee record is created. You can attach
-              NID, certificates, and contracts from the employee profile.
-            </p>
+            <div className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="space-y-2">
+                  <Label>Document type</Label>
+                  <Select value={docType} onValueChange={setDocType}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {["nid","passport","cv","appointment_letter","contract","educational_certificate","experience_certificate","salary_revision_letter","warning_letter","clearance_document","other"].map((type) => (
+                        <SelectItem key={type} value={type}>{type.replace(/_/g, " ")}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label>Notes</Label>
+                  <Input value={docNotes} onChange={(e) => setDocNotes(e.target.value)} />
+                </div>
+              </div>
+              <Input
+                type="file"
+                onChange={(e) => addDraftDocument(e.target.files?.[0])}
+              />
+              <div className="space-y-2 text-sm">
+                {draftDocs.length === 0 ? (
+                  <p className="text-muted-foreground">No documents selected yet.</p>
+                ) : (
+                  draftDocs.map((doc, idx) => (
+                    <div key={`${doc.type}-${idx}`} className="rounded border px-3 py-2">
+                      <span className="font-medium">{doc.type.replace(/_/g, " ")}</span> - {doc.file.name}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           )}
 
           {step === 4 && (

@@ -3,6 +3,8 @@
 namespace App\Modules\HR\Requests;
 
 use App\Http\Requests\BaseFormRequest;
+use App\Modules\HR\Models\Designation;
+use Illuminate\Validation\Validator;
 
 class StoreEmployeeRequest extends BaseFormRequest
 {
@@ -18,7 +20,7 @@ class StoreEmployeeRequest extends BaseFormRequest
             'last_name' => ['nullable', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:20'],
-            'photo_path' => ['nullable', 'string', 'max:255'],
+            'photo' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'date_of_birth' => ['nullable', 'date'],
             'gender' => ['nullable', 'string', 'max:20'],
             'blood_group' => ['nullable', 'string', 'max:10'],
@@ -39,7 +41,7 @@ class StoreEmployeeRequest extends BaseFormRequest
             'confirmation_date' => ['nullable', 'date'],
             'contract_end_date' => ['nullable', 'date'],
             'resign_date' => ['nullable', 'date'],
-            'employment_type' => ['nullable', 'in:permanent,contract,intern'],
+            'employment_type' => ['nullable', 'in:permanent,probation,contractual,part_time,intern,contract'],
             'employment_status' => ['nullable', 'in:active,on_leave,suspended,resigned,terminated'],
             'work_location' => ['nullable', 'string', 'max:255'],
             'branch_office' => ['nullable', 'string', 'max:255'],
@@ -56,6 +58,30 @@ class StoreEmployeeRequest extends BaseFormRequest
             'net_salary' => ['nullable', 'numeric', 'min:0'],
             'is_active' => ['nullable', 'boolean'],
             'onboard' => ['nullable', 'boolean'],
+            'documents' => ['nullable', 'array'],
+            'documents.*.document_type' => ['required_with:documents', 'string', 'max:50'],
+            'documents.*.notes' => ['nullable', 'string'],
+            'documents.*.file' => ['required_with:documents', 'file', 'max:10240'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $departmentId = $this->input('department_id');
+            $designationId = $this->input('designation_id');
+            if (! $departmentId || ! $designationId) {
+                return;
+            }
+
+            $validDesignation = Designation::query()
+                ->where('id', $designationId)
+                ->where('department_id', $departmentId)
+                ->exists();
+
+            if (! $validDesignation) {
+                $validator->errors()->add('designation_id', 'Selected designation does not belong to the selected department.');
+            }
+        });
     }
 }

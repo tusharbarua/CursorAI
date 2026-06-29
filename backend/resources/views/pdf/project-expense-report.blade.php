@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>{{ $report->report_no }}</title>
+    <style>
+        @include('pdf.partials.page-margins-compact')
+
+        body {
+            font-family: DejaVu Sans, sans-serif;
+            font-size: 8.5px;
+            color: #111;
+            line-height: 1.3;
+        }
+
+        h1 {
+            font-size: 13px;
+            margin: 0 0 1px;
+            font-weight: bold;
+        }
+
+        .company-name {
+            font-size: 9px;
+            color: #555;
+            margin-bottom: 5px;
+        }
+
+        .meta-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 5px;
+        }
+
+        .meta-table td {
+            width: 33.33%;
+            vertical-align: top;
+            padding: 1px 6px 1px 0;
+            border: none;
+        }
+
+        .meta-label {
+            font-weight: bold;
+            font-size: 7.5px;
+            color: #444;
+            display: block;
+        }
+
+        .meta-value {
+            font-size: 8.5px;
+            color: #111;
+        }
+
+        .summary-row {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 3px 0;
+            margin: 4px 0 6px;
+        }
+
+        .summary-row td {
+            border: none;
+            padding: 0;
+            vertical-align: middle;
+        }
+
+        .capsule {
+            border-radius: 10px;
+            padding: 4px 6px;
+            text-align: center;
+            border: 1px solid #ddd;
+        }
+
+        .capsule-label {
+            font-size: 6.5px;
+            color: #555;
+            text-transform: uppercase;
+            letter-spacing: 0.2px;
+        }
+
+        .capsule-value {
+            font-size: 9px;
+            font-weight: bold;
+            margin-top: 1px;
+        }
+
+        .capsule-expense { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+        .capsule-received { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+        .capsule-outstanding { background: #fff7ed; border-color: #fed7aa; color: #c2410c; }
+        .capsule-overflow { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+
+        .completion-cell {
+            text-align: center;
+            vertical-align: middle;
+        }
+
+        .pie-img {
+            width: 36px;
+            height: 36px;
+            display: block;
+            margin: 0 auto;
+        }
+
+        .pie-label {
+            font-size: 6.5px;
+            color: #555;
+            margin-top: 1px;
+        }
+
+        .pie-fallback {
+            font-size: 9px;
+            font-weight: bold;
+            color: #047857;
+        }
+
+        .details-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 2px;
+            table-layout: fixed;
+        }
+
+        .details-table th,
+        .details-table td {
+            border: 1px solid #d1d5db;
+            padding: 3px 4px;
+            text-align: left;
+            font-size: 8px;
+            vertical-align: top;
+            word-wrap: break-word;
+        }
+
+        .details-table th {
+            background: #dcfce7;
+            font-weight: bold;
+            color: #14532d;
+        }
+
+        .details-table tr.data-row:nth-child(even) td {
+            background: #f9fafb;
+        }
+
+        .details-table tr.data-row:nth-child(odd) td {
+            background: #ffffff;
+        }
+
+        .details-table tr.total-row td {
+            background: #f0fdf4;
+            font-weight: bold;
+            border-top: 2px solid #86efac;
+        }
+
+        .details-table tr {
+            page-break-inside: avoid;
+        }
+
+        .right { text-align: right; }
+
+        .notes-section {
+            margin-top: 6px;
+            font-size: 8px;
+        }
+
+        .notes-section h3 {
+            font-size: 9px;
+            margin: 0 0 2px;
+        }
+
+        .authorized {
+            margin-top: 6px;
+            font-size: 8px;
+        }
+    </style>
+</head>
+<body>
+    @if($template?->logo_path)
+        <img src="{{ public_path('storage/'.$template->logo_path) }}" alt="Logo" style="height:30px;margin-bottom:2px;">
+    @endif
+    <h1>Project Expense Report</h1>
+    <p class="company-name">{{ $template?->company_name ?? config('app.name') }}</p>
+
+    <table class="meta-table">
+        <tr>
+            <td>
+                <span class="meta-label">Report No</span>
+                <span class="meta-value">{{ $report->report_no }}</span>
+            </td>
+            <td>
+                <span class="meta-label">Project</span>
+                <span class="meta-value">{{ $project->name }} ({{ $project->project_code }})</span>
+            </td>
+            <td>
+                <span class="meta-label">Customer</span>
+                <span class="meta-value">{{ $project->customer?->name ?? '—' }}</span>
+            </td>
+        </tr>
+        <tr>
+            <td>
+                <span class="meta-label">Location</span>
+                <span class="meta-value">{{ $project->site_address ?? '—' }}</span>
+            </td>
+            <td>
+                <span class="meta-label">Date Range</span>
+                <span class="meta-value">{{ $dateRangeLabel }}</span>
+            </td>
+            <td>
+                <span class="meta-label">Prepared By</span>
+                <span class="meta-value">{{ $preparedBy ?? '—' }} · {{ $report->generated_at?->format('d M Y') }}</span>
+            </td>
+        </tr>
+    </table>
+
+    <table class="summary-row">
+        <tr>
+            <td style="width:20%">
+                <div class="capsule capsule-expense">
+                    <div class="capsule-label">Total Expense</div>
+                    <div class="capsule-value">{{ number_format($dashboard['total_expense'], 2) }} BDT</div>
+                </div>
+            </td>
+            <td style="width:20%">
+                <div class="capsule capsule-received">
+                    <div class="capsule-label">Total Received</div>
+                    <div class="capsule-value">{{ number_format($dashboard['total_received'], 2) }} BDT</div>
+                </div>
+            </td>
+            <td style="width:20%">
+                <div class="capsule capsule-outstanding">
+                    <div class="capsule-label">Outstanding</div>
+                    <div class="capsule-value">{{ number_format($dashboard['outstanding_payment'], 2) }} BDT</div>
+                </div>
+            </td>
+            <td style="width:20%">
+                <div class="capsule capsule-overflow">
+                    <div class="capsule-label">Overflow</div>
+                    <div class="capsule-value">{{ number_format($dashboard['overflow_payment'], 2) }} BDT</div>
+                </div>
+            </td>
+            <td style="width:20%" class="completion-cell">
+                @if(!empty($completionPieSrc))
+                    <img src="{{ $completionPieSrc }}" alt="Completion" class="pie-img">
+                @else
+                    <div class="pie-fallback">{{ (int) ($dashboard['work_completion_status'] ?? 0) }}%</div>
+                @endif
+                <div class="pie-label">Completion</div>
+            </td>
+        </tr>
+    </table>
+
+    <table class="details-table">
+        <thead>
+            <tr>
+                <th style="width:7%">Day</th>
+                <th style="width:9%">Date</th>
+                <th style="width:11%">Type</th>
+                <th style="width:32%">Description</th>
+                <th class="right" style="width:13%">Expense</th>
+                <th class="right" style="width:13%">Received</th>
+                <th style="width:15%">Remarks</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($rows as $row)
+                <tr class="data-row">
+                    <td>{{ $row['day_counter'] }}</td>
+                    <td>{{ \Carbon\Carbon::parse($row['date'])->format('d M Y') }}</td>
+                    <td>{{ ucfirst(str_replace('_', ' ', $row['expense_type'])) }}</td>
+                    <td>{{ $row['expense_description'] }}</td>
+                    <td class="right">{{ $row['expense_amount'] > 0 ? number_format($row['expense_amount'], 2) : '—' }}</td>
+                    <td class="right">{{ $row['received_amount'] > 0 ? number_format($row['received_amount'], 2) : '—' }}</td>
+                    <td>{{ $row['remarks'] }}</td>
+                </tr>
+            @endforeach
+            <tr class="total-row">
+                <td colspan="4" class="right">Total</td>
+                <td class="right">{{ number_format($dashboard['total_expense'], 2) }} BDT</td>
+                <td class="right">{{ number_format($dashboard['total_received'], 2) }} BDT</td>
+                <td></td>
+            </tr>
+        </tbody>
+    </table>
+
+    @if(!empty($dashboard['sticky_notes']))
+        <div class="notes-section">
+            <h3>Sticky Notes</h3>
+            <ul style="margin:0;padding-left:12px;">
+                @foreach($dashboard['sticky_notes'] as $note)
+                    <li>{{ $note->note }} — {{ $note->creator?->name }} ({{ $note->created_at?->format('d M Y') }})</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
+    <p class="authorized"><strong>Authorized Person:</strong> {{ $preparedBy ?? '—' }}</p>
+</body>
+</html>

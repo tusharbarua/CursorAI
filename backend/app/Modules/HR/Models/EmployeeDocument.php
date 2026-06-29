@@ -14,8 +14,10 @@ class EmployeeDocument extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'organization_id', 'employee_id', 'document_type', 'title', 'file_path',
-        'issued_date', 'expiry_date', 'notes', 'uploaded_by',
+        'organization_id', 'employee_id', 'document_type', 'title',
+        'original_file_name', 'stored_file_name',
+        'file_path', 'mime_type', 'file_size', 'version',
+        'issued_date', 'expiry_date', 'notes', 'uploaded_by', 'archived_by', 'archived_at',
     ];
 
     protected function casts(): array
@@ -23,6 +25,9 @@ class EmployeeDocument extends Model
         return [
             'issued_date' => 'date',
             'expiry_date' => 'date',
+            'archived_at' => 'datetime',
+            'file_size' => 'integer',
+            'version' => 'integer',
         ];
     }
 

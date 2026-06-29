@@ -5,6 +5,7 @@ namespace App\Http\Resources\HR;
 use App\Http\Resources\BaseApiResource;
 use App\Support\HrAuthorization;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 
 class EmployeeResource extends BaseApiResource
 {
@@ -20,6 +21,9 @@ class EmployeeResource extends BaseApiResource
             'last_name' => $this->last_name,
             'full_name' => $this->full_name,
             'photo_path' => $this->photo_path,
+            'photo_url' => $this->photo_path
+                ? URL::temporarySignedRoute('hr.employee-photo.signed', now()->addMinutes(30), ['employee' => $this->id])
+                : null,
             'email' => $this->email,
             'phone' => $this->phone,
             'date_of_birth' => $this->date_of_birth?->format('Y-m-d'),

@@ -78,6 +78,16 @@ export default function ProjectsPage() {
             </CardHeader>
           </Card>
         </Link>
+        <Link href="/projects/expenses">
+          <Card className="h-full transition-colors hover:border-red-500/50 hover:bg-muted/30">
+            <CardHeader>
+              <CardTitle className="text-lg">Expense Tracking</CardTitle>
+              <CardDescription>
+                Field expense and payment tracking for sales and engineering teams
+              </CardDescription>
+            </CardHeader>
+          </Card>
+        </Link>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

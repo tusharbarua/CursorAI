@@ -5,13 +5,15 @@ namespace App\Modules\HR\Services;
 use App\Modules\Core\Services\NotificationService;
 use App\Modules\HR\Models\Employee;
 use App\Modules\HR\Models\EmployeeLifecycleEvent;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
 class EmployeeService
 {
     public function __construct(
-        protected NotificationService $notifications
+        protected NotificationService $notifications,
+        protected HrEmployeeFileService $files
     ) {}
 
     public function generateCode(int $organizationId): string
@@ -23,7 +25,7 @@ class EmployeeService
         return 'EMP-' . str_pad((string) $count, 5, '0', STR_PAD_LEFT);
     }
 
-    public function create(int $organizationId, array $data, ?int $createdBy = null): Employee
+    public function create(int $organizationId, array $data, ?int $createdBy = null, ?UploadedFile $photo = null): Employee
     {
         return DB::transaction(function () use ($organizationId, $data, $createdBy) {
             if (empty($data['employee_code'])) {
@@ -34,6 +36,10 @@ class EmployeeService
             $this->syncSalaryTotals($data);
 
             $employee = Employee::create($data);
+
+            if ($photo) {
+                $employee->update($this->files->storePhoto($employee, $photo));
+            }
 
             if (! empty($data['onboard'])) {
                 $this->recordLifecycleEvent($employee, 'onboarded', $employee->join_date?->format('Y-m-d') ?? now()->toDateString(), 'Employee onboarded', $createdBy);
@@ -48,16 +54,21 @@ class EmployeeService
         });
     }
 
-    public function update(Employee $employee, array $data): Employee
+    public function update(Employee $employee, array $data, ?UploadedFile $photo = null): Employee
     {
         $this->syncSalaryTotals($data);
         $employee->update($data);
+        if ($photo) {
+            $employee->update($this->files->storePhoto($employee, $photo));
+        }
 
         return $employee->fresh(['department', 'designationRelation', 'reportingManager', 'user']);
     }
 
-    public function delete(Employee $employee): void
+    public function delete(Employee $employee, ?int $deletedBy = null): void
     {
+        $employee->deleted_by = $deletedBy;
+        $employee->save();
         $employee->delete();
     }
 

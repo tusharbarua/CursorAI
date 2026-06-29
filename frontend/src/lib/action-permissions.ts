@@ -86,6 +86,16 @@ export const ACTION_PERMISSIONS = {
     delete: { permission: "projects.installation-certificates.delete" },
     pdf: { permission: "projects.installation-certificates.view" },
   },
+  projectExpense: {
+    view: { permission: "projects.project-expenses.view" },
+    create: { permission: "projects.project-expenses.create" },
+    update: { permission: "projects.project-expenses.update" },
+    delete: { permission: "projects.project-expenses.delete" },
+    approve: { permission: "projects.project-expenses.approve" },
+    reject: { permission: "projects.project-expenses.reject" },
+    export: { permission: "projects.project-expenses.export" },
+    pdf: { permission: "projects.project-expenses.view" },
+  },
   supplierQuotation: {
     select: { permission: "procurement.purchase-orders.update" },
     createPo: { permission: "procurement.purchase-orders.create" },

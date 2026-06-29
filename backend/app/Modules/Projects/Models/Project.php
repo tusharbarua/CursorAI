@@ -135,6 +135,31 @@ class Project extends Model
         return $this->hasMany(ProjectExpense::class);
     }
 
+    public function expenseEntries(): HasMany
+    {
+        return $this->hasMany(ProjectExpenseEntry::class);
+    }
+
+    public function receivedEntries(): HasMany
+    {
+        return $this->hasMany(ProjectReceivedEntry::class);
+    }
+
+    public function progressEntries(): HasMany
+    {
+        return $this->hasMany(ProjectProgressEntry::class);
+    }
+
+    public function expenseNotes(): HasMany
+    {
+        return $this->hasMany(ProjectExpenseNote::class);
+    }
+
+    public function expenseReports(): HasMany
+    {
+        return $this->hasMany(ProjectExpenseReport::class);
+    }
+
     public function siteReports(): HasMany
     {
         return $this->hasMany(ProjectSiteReport::class);

@@ -34,6 +34,8 @@ class DocumentSequenceService
 
     public const TYPE_INSTALLATION_CERTIFICATE = 'installation_certificate';
 
+    public const TYPE_PROJECT_EXPENSE = 'project_expense';
+
     /** @var array<string, array{prefix: string, pad: int, legacy_prefixes: list<string>}> */
     protected array $definitions = [
         self::TYPE_QUOTATION => ['prefix' => 'ALR-SP', 'pad' => 4, 'legacy_prefixes' => ['ALR-SP']],
@@ -45,6 +47,7 @@ class DocumentSequenceService
         self::TYPE_DEBIT_NOTE => ['prefix' => 'ALR-DN', 'pad' => 4, 'legacy_prefixes' => ['ALR-DN', 'DN']],
         self::TYPE_PROJECT => ['prefix' => 'ALR-PRJ', 'pad' => 4, 'legacy_prefixes' => ['ALR-PRJ', 'PRJ']],
         self::TYPE_INSTALLATION_CERTIFICATE => ['prefix' => 'ALR-SC', 'pad' => 4, 'legacy_prefixes' => ['ALR-SC', 'SC']],
+        self::TYPE_PROJECT_EXPENSE => ['prefix' => 'ALR-EXP', 'pad' => 4, 'legacy_prefixes' => ['ALR-EXP', 'EXP']],
     ];
 
     public function next(

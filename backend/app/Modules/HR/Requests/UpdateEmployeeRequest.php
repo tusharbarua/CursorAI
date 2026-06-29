@@ -3,6 +3,8 @@
 namespace App\Modules\HR\Requests;
 
 use App\Http\Requests\BaseFormRequest;
+use App\Modules\HR\Models\Designation;
+use Illuminate\Validation\Validator;
 
 class UpdateEmployeeRequest extends BaseFormRequest
 {
@@ -18,7 +20,7 @@ class UpdateEmployeeRequest extends BaseFormRequest
             'last_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'email' => ['sometimes', 'nullable', 'email', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'photo_path' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'photo' => ['sometimes', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'date_of_birth' => ['sometimes', 'nullable', 'date'],
             'gender' => ['sometimes', 'nullable', 'string', 'max:20'],
             'blood_group' => ['sometimes', 'nullable', 'string', 'max:10'],
@@ -39,7 +41,7 @@ class UpdateEmployeeRequest extends BaseFormRequest
             'confirmation_date' => ['sometimes', 'nullable', 'date'],
             'contract_end_date' => ['sometimes', 'nullable', 'date'],
             'resign_date' => ['sometimes', 'nullable', 'date'],
-            'employment_type' => ['sometimes', 'nullable', 'in:permanent,contract,intern'],
+            'employment_type' => ['sometimes', 'nullable', 'in:permanent,probation,contractual,part_time,intern,contract'],
             'employment_status' => ['sometimes', 'nullable', 'in:active,on_leave,suspended,resigned,terminated'],
             'work_location' => ['sometimes', 'nullable', 'string', 'max:255'],
             'branch_office' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -56,5 +58,25 @@ class UpdateEmployeeRequest extends BaseFormRequest
             'net_salary' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'is_active' => ['sometimes', 'boolean'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $departmentId = $this->input('department_id');
+            $designationId = $this->input('designation_id');
+            if (! $departmentId || ! $designationId) {
+                return;
+            }
+
+            $validDesignation = Designation::query()
+                ->where('id', $designationId)
+                ->where('department_id', $departmentId)
+                ->exists();
+
+            if (! $validDesignation) {
+                $validator->errors()->add('designation_id', 'Selected designation does not belong to the selected department.');
+            }
+        });
     }
 }

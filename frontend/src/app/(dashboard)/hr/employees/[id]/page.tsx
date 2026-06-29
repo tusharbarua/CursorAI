@@ -1,23 +1,28 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
-import type { Employee } from "@/types/hr";
+import type { Employee, EmployeeDocument } from "@/types/hr";
 
 export default function EmployeeDetailPage() {
   const params = useParams();
   const id = params.id as string;
+  const router = useRouter();
+  const queryClient = useQueryClient();
 
   const { data: employee, isLoading } = useQuery({
     queryKey: ["hr-employee", id],
@@ -26,6 +31,46 @@ export default function EmployeeDetailPage() {
       return res.data;
     },
   });
+  const { data: documents } = useQuery({
+    queryKey: ["hr-employee-documents", id],
+    queryFn: async () => {
+      const { data: res } = await api.get(`/hr/employees/${id}/documents`);
+      return (res.data ?? []) as EmployeeDocument[];
+    },
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: async (payload: FormData) => {
+      await api.post(`/hr/employees/${id}/documents`, payload, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hr-employee-documents", id] }),
+  });
+  const archiveMutation = useMutation({
+    mutationFn: async (docId: number) => {
+      await api.delete(`/hr/employees/${id}/documents/${docId}`);
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hr-employee-documents", id] }),
+  });
+  const deleteEmployeeMutation = useMutation({
+    mutationFn: async () => {
+      await api.delete(`/hr/employees/${id}`);
+    },
+    onSuccess: () => router.push("/hr/employees"),
+  });
+
+  const downloadDocument = async (doc: EmployeeDocument) => {
+    const res = await api.get(`/hr/employees/${id}/documents/${doc.id}/download`, {
+      responseType: "blob",
+    });
+    const url = window.URL.createObjectURL(res.data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = doc.original_file_name ?? `document-${doc.id}`;
+    link.click();
+    window.URL.revokeObjectURL(url);
+  };
 
   const name =
     employee?.full_name ??
@@ -34,12 +79,33 @@ export default function EmployeeDetailPage() {
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
       <PageHeader title={isLoading ? "Employee" : name} description={employee?.employee_code}>
-        <Button variant="outline" asChild>
-          <Link href="/hr/employees">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back
-          </Link>
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/hr/employees">
+              <ArrowLeft className="mr-2 h-4 w-4" />
+              Back
+            </Link>
+          </Button>
+          <PermissionGate action={ACTION_PERMISSIONS.employee.update}>
+            <Button variant="outline" asChild>
+              <Link href={`/hr/employees/${id}/edit`}>Edit</Link>
+            </Button>
+          </PermissionGate>
+          <PermissionGate action={ACTION_PERMISSIONS.employee.delete}>
+            <Button
+              variant="outline"
+              disabled={deleteEmployeeMutation.isPending}
+              onClick={() => {
+                const confirmed = window.confirm(
+                  "Delete Employee\n\nThis employee record will be archived, not permanently removed.\n\nDo you want to continue?"
+                );
+                if (confirmed) deleteEmployeeMutation.mutate();
+              }}
+            >
+              Delete Employee
+            </Button>
+          </PermissionGate>
+        </div>
       </PageHeader>
 
       {isLoading && <Skeleton className="h-48 w-full" />}
@@ -54,6 +120,18 @@ export default function EmployeeDetailPage() {
 
           <TabsContent value="overview" className="mt-6">
             <div className="grid gap-4 md:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Photo</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {employee.photo_url ? (
+                    <img src={employee.photo_url} alt={name} className="h-28 w-28 rounded-md object-cover" />
+                  ) : (
+                    <div className="flex h-28 w-28 items-center justify-center rounded-md bg-muted">N/A</div>
+                  )}
+                </CardContent>
+              </Card>
               <Card>
                 <CardHeader>
                   <CardTitle className="text-base">Personal</CardTitle>
@@ -148,10 +226,58 @@ export default function EmployeeDetailPage() {
                 <CardTitle className="text-base">Documents</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-sm text-muted-foreground">
-                  Employee document upload and versioning will be integrated with the Documents
-                  module. Attach NID, contracts, and certificates here in a future release.
-                </p>
+                <PermissionGate action={ACTION_PERMISSIONS.employee.update}>
+                  <form
+                    className="mb-4 grid gap-2 sm:grid-cols-4"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const form = e.currentTarget;
+                      const fd = new FormData();
+                      const type = (form.elements.namedItem("document_type") as HTMLSelectElement).value;
+                      const notes = (form.elements.namedItem("notes") as HTMLInputElement).value;
+                      const fileInput = form.elements.namedItem("file") as HTMLInputElement;
+                      const file = fileInput.files?.[0];
+                      if (!file) return;
+                      fd.append("document_type", type);
+                      fd.append("notes", notes);
+                      fd.append("file", file);
+                      uploadMutation.mutate(fd);
+                      form.reset();
+                    }}
+                  >
+                    <select name="document_type" className="h-10 rounded-md border px-2">
+                      {["nid","passport","cv","appointment_letter","contract","educational_certificate","experience_certificate","salary_revision_letter","warning_letter","clearance_document","other"].map((type) => (
+                        <option key={type} value={type}>{type.replace(/_/g, " ")}</option>
+                      ))}
+                    </select>
+                    <Input name="notes" placeholder="Notes" />
+                    <Input name="file" type="file" />
+                    <Button type="submit" className="bg-emerald-600 hover:bg-emerald-500" disabled={uploadMutation.isPending}>
+                      Upload document
+                    </Button>
+                  </form>
+                </PermissionGate>
+                <div className="space-y-2">
+                  {(documents ?? []).map((doc) => (
+                    <div key={doc.id} className="flex items-center justify-between rounded border px-3 py-2 text-sm">
+                      <div>
+                        <p className="font-medium">{doc.document_type.replace(/_/g, " ")} (v{doc.version})</p>
+                        <p className="text-muted-foreground">{doc.original_file_name}</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="outline" onClick={() => downloadDocument(doc)}>
+                          Download
+                        </Button>
+                        <PermissionGate action={ACTION_PERMISSIONS.employee.delete}>
+                          <Button size="sm" variant="outline" disabled={archiveMutation.isPending} onClick={() => archiveMutation.mutate(doc.id)}>
+                            Archive
+                          </Button>
+                        </PermissionGate>
+                      </div>
+                    </div>
+                  ))}
+                  {!documents?.length && <p className="text-sm text-muted-foreground">No documents uploaded yet.</p>}
+                </div>
               </CardContent>
             </Card>
           </TabsContent>

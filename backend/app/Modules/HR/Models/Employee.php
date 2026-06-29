@@ -18,7 +18,7 @@ class Employee extends Model
 
     protected $fillable = [
         'organization_id', 'user_id', 'department_id', 'designation_id', 'reporting_manager_id',
-        'employee_code', 'first_name', 'last_name', 'email', 'phone', 'photo_path',
+        'employee_code', 'first_name', 'last_name', 'email', 'phone', 'photo_path', 'photo_mime_type', 'photo_size',
         'date_of_birth', 'gender', 'blood_group', 'marital_status',
         'present_address', 'permanent_address', 'emergency_contact_name', 'emergency_contact_phone',
         'nid_number', 'passport_number', 'tin_number',
@@ -28,7 +28,7 @@ class Employee extends Model
         'basic_salary', 'house_rent', 'medical_allowance', 'transport_allowance',
         'mobile_allowance', 'other_allowance', 'gross_salary',
         'provident_fund', 'tax_deduction', 'other_deduction', 'net_salary',
-        'is_active',
+        'is_active', 'deleted_by',
     ];
 
     protected function casts(): array
@@ -52,6 +52,7 @@ class Employee extends Model
             'other_deduction' => 'decimal:4',
             'net_salary' => 'decimal:4',
             'is_active' => 'boolean',
+            'photo_size' => 'integer',
         ]);
     }
 

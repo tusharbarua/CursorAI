@@ -20,6 +20,9 @@ class StoreProjectRequest extends BaseFormRequest
             'site_address' => ['nullable', 'string'],
             'district' => ['nullable', 'string', 'max:100'],
             'project_manager_id' => ['nullable', 'exists:users,id'],
+            'start_date' => ['nullable', 'date'],
+            'engineering_notes' => ['nullable', 'string'],
+            'status' => ['nullable', 'in:planning,active,on_hold,completed,cancelled'],
         ];
     }
 }

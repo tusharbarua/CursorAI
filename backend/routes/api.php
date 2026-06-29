@@ -33,6 +33,7 @@ use App\Modules\Projects\Controllers\Api\V1\ProjectController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectMaterialDispatchController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectSiteReportController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectStageController;
+use App\Modules\Projects\Controllers\Api\V1\ProjectExpenseTrackingController;
 use App\Modules\Projects\Controllers\Api\V1\ProjectTaskController;
 use App\Modules\Documents\Controllers\Api\V1\DocumentBundleController;
 use App\Modules\Documents\Controllers\Api\V1\DocumentChecklistController;
@@ -57,6 +58,7 @@ use App\Modules\HR\Controllers\Api\V1\AttendanceController;
 use App\Modules\HR\Controllers\Api\V1\DepartmentController;
 use App\Modules\HR\Controllers\Api\V1\DesignationController;
 use App\Modules\HR\Controllers\Api\V1\EmployeeController;
+use App\Modules\HR\Controllers\Api\V1\EmployeeDocumentController;
 use App\Modules\HR\Controllers\Api\V1\HrDashboardController;
 use App\Modules\HR\Controllers\Api\V1\LeaveController;
 use App\Modules\HR\Controllers\Api\V1\PayrollController;
@@ -89,6 +91,9 @@ Route::prefix('v1')->group(function () {
     Route::get('documents/{document}/signed-download', [ProjectDocumentController::class, 'signedDownload'])
         ->middleware('signed')
         ->name('documents.signed-download');
+    Route::get('hr/employees/{employee}/photo/signed', [EmployeeController::class, 'signedPhoto'])
+        ->middleware('signed')
+        ->name('hr.employee-photo.signed');
 
     Route::middleware(['auth:sanctum', 'org', 'rbac', 'financial.routes', 'throttle:60,1'])->group(function () {
         Route::get('health/queue', [HealthController::class, 'queueStatus'])->name('system.health.detailed');
@@ -292,6 +297,29 @@ Route::prefix('v1')->group(function () {
 
             Route::apiResource('{project}/site-reports', ProjectSiteReportController::class)->only(['index', 'store', 'show']);
 
+            Route::prefix('{project}/expense-tracking')->name('expense-tracking.')->group(function () {
+                Route::get('dashboard', [ProjectExpenseTrackingController::class, 'dashboard'])->name('dashboard');
+                Route::get('daily', [ProjectExpenseTrackingController::class, 'daily'])->name('daily');
+                Route::get('daily/{date}/expenses', [ProjectExpenseTrackingController::class, 'expenseDetails'])->name('daily.expenses');
+                Route::get('daily/{date}/received', [ProjectExpenseTrackingController::class, 'receivedDetails'])->name('daily.received');
+                Route::post('expenses', [ProjectExpenseTrackingController::class, 'storeExpense'])->name('expenses.store');
+                Route::match(['put', 'patch'], 'expenses/{expense}', [ProjectExpenseTrackingController::class, 'updateExpense'])->name('expenses.update');
+                Route::delete('expenses/{expense}', [ProjectExpenseTrackingController::class, 'destroyExpense'])->name('expenses.destroy');
+                Route::post('expenses/{expense}/verify', [ProjectExpenseTrackingController::class, 'verifyExpense'])->name('expenses.verify');
+                Route::post('expenses/{expense}/reject', [ProjectExpenseTrackingController::class, 'rejectExpense'])->name('expenses.reject');
+                Route::post('received', [ProjectExpenseTrackingController::class, 'storeReceived'])->name('received.store');
+                Route::match(['put', 'patch'], 'received/{received}', [ProjectExpenseTrackingController::class, 'updateReceived'])->name('received.update');
+                Route::delete('received/{received}', [ProjectExpenseTrackingController::class, 'destroyReceived'])->name('received.destroy');
+                Route::post('progress', [ProjectExpenseTrackingController::class, 'upsertProgress'])->name('progress.update');
+                Route::post('notes', [ProjectExpenseTrackingController::class, 'storeNote'])->name('notes.store');
+                Route::match(['put', 'patch'], 'notes/{note}', [ProjectExpenseTrackingController::class, 'updateNote'])->name('notes.update');
+                Route::delete('notes/{note}', [ProjectExpenseTrackingController::class, 'destroyNote'])->name('notes.destroy');
+                Route::get('export', [ProjectExpenseTrackingController::class, 'exportCsv'])->name('export');
+                Route::post('reports', [ProjectExpenseTrackingController::class, 'generatePdf'])->name('reports.store');
+                Route::get('reports/{report}/pdf', [ProjectExpenseTrackingController::class, 'downloadPdf'])->name('reports.pdf');
+                Route::get('attachments/{attachment}/download', [ProjectExpenseTrackingController::class, 'downloadAttachment'])->name('attachments.download');
+            });
+
             Route::get('{project}/net-metering', [NetMeteringTrackerController::class, 'show'])->name('net-metering.show');
             Route::match(['put', 'patch'], '{project}/net-metering', [NetMeteringTrackerController::class, 'update'])->name('net-metering.update');
 
@@ -343,6 +371,10 @@ Route::prefix('v1')->group(function () {
             Route::get('dashboard', [HrDashboardController::class, 'index'])->name('dashboard');
 
             Route::apiResource('employees', EmployeeController::class);
+            Route::get('employees/{employee}/documents', [EmployeeDocumentController::class, 'index'])->name('employee-documents.index');
+            Route::post('employees/{employee}/documents', [EmployeeDocumentController::class, 'store'])->name('employee-documents.store');
+            Route::get('employees/{employee}/documents/{document}/download', [EmployeeDocumentController::class, 'download'])->name('employee-documents.download');
+            Route::delete('employees/{employee}/documents/{document}', [EmployeeDocumentController::class, 'destroy'])->name('employee-documents.destroy');
             Route::apiResource('departments', DepartmentController::class);
             Route::apiResource('designations', DesignationController::class);
             Route::apiResource('shifts', ShiftController::class);

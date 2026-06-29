@@ -25,6 +25,7 @@ export const routePermissionRules: RoutePermissionRule[] = [
   { prefix: "/procurement/supplier-quotations", permission: "procurement.purchase-orders.view" },
   { prefix: "/accounting/journal-entries", permission: "accounting.journal-entries.view", requireFinancial: true },
   { prefix: "/accounting/chart-of-accounts", permission: "accounting.chart-of-accounts.view", requireFinancial: true },
+  { prefix: "/projects/expenses", permission: "projects.project-expenses.view" },
   { prefix: "/projects/certificates", permission: "projects.installation-certificates.view" },
   { prefix: "/projects", permission: "projects.projects.view" },
   { prefix: "/documents", permission: "documents.documents.view" },
