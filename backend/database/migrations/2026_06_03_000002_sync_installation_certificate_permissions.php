@@ -29,33 +29,33 @@ return new class extends Migration
         }
 
         foreach (['super-admin', 'director', 'sales', 'engineer'] as $roleName) {
-            $role = Role::findByName($roleName, 'web');
+            $role = Role::query()->where('name', $roleName)->where('guard_name', 'web')->first();
             if ($role && ! $role->hasPermissionTo($create)) {
                 $role->givePermissionTo($create);
             }
         }
 
         foreach (['super-admin', 'director'] as $roleName) {
-            $role = Role::findByName($roleName, 'web');
+            $role = Role::query()->where('name', $roleName)->where('guard_name', 'web')->first();
             if ($role && ! $role->hasPermissionTo($update)) {
                 $role->givePermissionTo($update);
             }
         }
 
-        $superAdmin = Role::findByName('super-admin', 'web');
+        $superAdmin = Role::query()->where('name', 'super-admin')->where('guard_name', 'web')->first();
         if ($superAdmin && ! $superAdmin->hasPermissionTo($delete)) {
             $superAdmin->givePermissionTo($delete);
         }
 
         foreach (['sales', 'engineer', 'procurement', 'store-manager', 'accounts', 'hr', 'viewer', 'director'] as $roleName) {
-            $role = Role::findByName($roleName, 'web');
+            $role = Role::query()->where('name', $roleName)->where('guard_name', 'web')->first();
             if ($role && $role->hasPermissionTo($delete)) {
                 $role->revokePermissionTo($delete);
             }
         }
 
         foreach (['sales', 'engineer'] as $roleName) {
-            $role = Role::findByName($roleName, 'web');
+            $role = Role::query()->where('name', $roleName)->where('guard_name', 'web')->first();
             if ($role && $role->hasPermissionTo($update)) {
                 $role->revokePermissionTo($update);
             }

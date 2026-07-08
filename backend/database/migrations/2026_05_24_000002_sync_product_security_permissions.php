@@ -13,11 +13,11 @@ return new class extends Migration
             ['module' => 'inventory']
         );
 
-        $superAdmin = Role::findByName('super-admin', 'web');
-        $director = Role::findByName('director', 'web');
-        $accounts = Role::findByName('accounts', 'web');
-        $procurement = Role::findByName('procurement', 'web');
-        $storeManager = Role::findByName('store-manager', 'web');
+        $superAdmin = Role::query()->where('name', 'super-admin')->where('guard_name', 'web')->first();
+        $director = Role::query()->where('name', 'director')->where('guard_name', 'web')->first();
+        $accounts = Role::query()->where('name', 'accounts')->where('guard_name', 'web')->first();
+        $procurement = Role::query()->where('name', 'procurement')->where('guard_name', 'web')->first();
+        $storeManager = Role::query()->where('name', 'store-manager')->where('guard_name', 'web')->first();
 
         foreach ([$superAdmin, $director, $accounts] as $role) {
             if ($role && ! $role->hasPermissionTo($manage)) {

@@ -7,12 +7,15 @@ use App\Modules\Core\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
+use Spatie\Permission\PermissionRegistrar;
 
 trait InteractsWithApi
 {
     protected function seedPermissions(): Organization
     {
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
         $this->seed(RolePermissionSeeder::class);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         return Organization::create([
             'name' => 'Test Org',

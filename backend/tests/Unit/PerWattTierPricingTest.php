@@ -17,6 +17,8 @@ class PerWattTierPricingTest extends TestCase
         $this->assertSame(5.0, PerWattTierPricing::rateForWatts(35000, $tiers));
         $this->assertSame(4.5, PerWattTierPricing::rateForWatts(75000, $tiers));
         $this->assertSame(4.0, PerWattTierPricing::rateForWatts(150000, $tiers));
+    }
+
     public function test_coerce_tiers_input_rejects_object_object_string(): void
     {
         $this->assertNull(PerWattTierPricing::coerceTiersInput('[object Object],[object Object]'));

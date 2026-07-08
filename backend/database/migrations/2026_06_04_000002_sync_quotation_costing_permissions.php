@@ -19,7 +19,7 @@ return new class extends Migration
         );
 
         foreach (['super-admin', 'director'] as $roleName) {
-            $role = Role::findByName($roleName, 'web');
+            $role = Role::query()->where('name', $roleName)->where('guard_name', 'web')->first();
             if (! $role) {
                 continue;
             }
