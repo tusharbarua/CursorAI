@@ -15,6 +15,15 @@ export interface ExpenseLineInput {
   person_name?: string;
   description: string;
   amount: number;
+  receipt?: File | null;
+}
+
+export interface ExpenseAttachmentInfo {
+  id: number;
+  original_file_name: string;
+  mime_type?: string | null;
+  file_size?: number | null;
+  has_receipt: boolean;
 }
 
 export interface ProjectExpenseDashboard {
@@ -54,6 +63,7 @@ export interface DailyExpenseRow {
 
 export interface ExpenseDetailLine {
   sn: number;
+  line_id?: number;
   expense_type: ExpenseType;
   title: string;
   description: string;
@@ -61,16 +71,19 @@ export interface ExpenseDetailLine {
   remarks?: string | null;
   added_by?: string | null;
   added_at?: string | null;
+  attachment?: ExpenseAttachmentInfo | null;
 }
 
 export interface ReceivedDetailLine {
   sn: number;
+  entry_id?: number;
   amount: number;
   medium: ReceivedMedium;
   reference_no?: string | null;
   remarks?: string | null;
   received_by?: string | null;
   received_at?: string | null;
+  attachment?: ExpenseAttachmentInfo | null;
 }
 
 export interface ProjectExpenseNote {

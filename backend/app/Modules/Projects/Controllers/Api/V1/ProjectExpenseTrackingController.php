@@ -17,6 +17,7 @@ use App\Modules\Projects\Services\ProjectExpenseTrackingService;
 use App\Support\ProjectExpenseAuthorization;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -31,6 +32,7 @@ class ProjectExpenseTrackingController extends ApiController
     public function dashboard(Request $request, Project $project): JsonResponse
     {
         $this->authorizeView($request);
+        $project->loadMissing('customer');
 
         return $this->success($this->tracking->dashboard($project, $request->only(['from', 'to'])));
     }
@@ -66,7 +68,7 @@ class ProjectExpenseTrackingController extends ApiController
                 $project,
                 $data,
                 (int) $request->user()->id,
-                $request->file('attachments', []),
+                $this->extractLineReceipts($request),
                 $request->boolean('force')
             );
         } catch (InvalidArgumentException $e) {
@@ -90,7 +92,7 @@ class ProjectExpenseTrackingController extends ApiController
             $expense,
             $this->validateExpense($request, false),
             (int) $request->user()->id,
-            $request->file('attachments', [])
+            $this->extractLineReceipts($request)
         );
 
         return $this->success(new ProjectExpenseEntryResource($entry));
@@ -140,8 +142,7 @@ class ProjectExpenseTrackingController extends ApiController
             'medium' => ['required', 'in:cash,bkash,bank,cheque,old_balance,other'],
             'reference_no' => ['nullable', 'string', 'max:100'],
             'remarks' => ['nullable', 'string'],
-            'attachments' => ['nullable', 'array'],
-            'attachments.*' => ['file', 'max:10240'],
+            'receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
             'client_request_id' => ['nullable', 'uuid'],
         ]);
 
@@ -149,7 +150,7 @@ class ProjectExpenseTrackingController extends ApiController
             $project,
             $data,
             (int) $request->user()->id,
-            $request->file('attachments', [])
+            $request->file('receipt')
         );
 
         return $this->created(new ProjectReceivedEntryResource($entry));
@@ -280,15 +281,83 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function downloadAttachment(Request $request, Project $project, ProjectExpenseAttachment $attachment): StreamedResponse|JsonResponse
     {
+        return $this->serveAttachment($request, $project, $attachment, true);
+    }
+
+    public function previewAttachment(Request $request, Project $project, ProjectExpenseAttachment $attachment): StreamedResponse|JsonResponse
+    {
+        return $this->serveAttachment($request, $project, $attachment, false);
+    }
+
+    protected function serveAttachment(
+        Request $request,
+        Project $project,
+        ProjectExpenseAttachment $attachment,
+        bool $download
+    ): StreamedResponse|JsonResponse {
         $this->authorizeView($request);
+        $this->assertAttachmentBelongsToProject($project, $attachment);
+
         if (! Storage::disk(ProjectExpenseFileService::STORAGE_DISK)->exists($attachment->file_path)) {
             return $this->error('File not found', 404);
         }
 
-        return Storage::disk(ProjectExpenseFileService::STORAGE_DISK)->download(
-            $attachment->file_path,
-            $attachment->original_file_name
-        );
+        $disk = Storage::disk(ProjectExpenseFileService::STORAGE_DISK);
+
+        if ($download) {
+            return $disk->download($attachment->file_path, $this->safeDownloadName($attachment->original_file_name));
+        }
+
+        $inlineName = $this->safeDownloadName($attachment->original_file_name);
+
+        return response()->stream(function () use ($disk, $attachment) {
+            echo $disk->get($attachment->file_path);
+        }, 200, [
+            'Content-Type' => $attachment->mime_type ?? 'application/octet-stream',
+            'Content-Disposition' => 'inline; filename="'.$inlineName.'"',
+        ]);
+    }
+
+    protected function safeDownloadName(?string $name): string
+    {
+        $candidate = trim((string) $name);
+        $candidate = str_replace(["\r", "\n", '"', ';'], '', $candidate);
+        $candidate = basename($candidate);
+
+        if ($candidate === '') {
+            return 'attachment';
+        }
+
+        return Str::limit($candidate, 180, '');
+    }
+
+    protected function assertAttachmentBelongsToProject(Project $project, ProjectExpenseAttachment $attachment): void
+    {
+        if ((int) $attachment->project_id === (int) $project->id) {
+            return;
+        }
+
+        $belongs = ProjectExpenseEntry::query()
+            ->where('project_id', $project->id)
+            ->where('id', $attachment->expense_entry_id)
+            ->exists()
+            || ProjectReceivedEntry::query()
+                ->where('project_id', $project->id)
+                ->where('id', $attachment->received_entry_id)
+                ->exists();
+
+        abort_unless($belongs, 404);
+    }
+
+    /** @return array<int, \Illuminate\Http\UploadedFile> */
+    protected function extractLineReceipts(Request $request): array
+    {
+        $files = $request->file('line_receipts', []);
+        if (! is_array($files)) {
+            return [];
+        }
+
+        return array_filter($files, fn ($file) => $file instanceof \Illuminate\Http\UploadedFile);
     }
 
     protected function validateExpense(Request $request, bool $requireAll = true): array
@@ -302,8 +371,8 @@ class ProjectExpenseTrackingController extends ApiController
             'lines.*.person_name' => ['nullable', 'string', 'max:255'],
             'lines.*.description' => ['required_with:lines', 'string', 'max:500'],
             'lines.*.amount' => ['required_with:lines', 'numeric', 'min:0'],
-            'attachments' => ['nullable', 'array'],
-            'attachments.*' => ['file', 'max:10240'],
+            'line_receipts' => ['nullable', 'array'],
+            'line_receipts.*' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
             'force' => ['nullable', 'boolean'],
             'client_request_id' => ['nullable', 'uuid'],
         ]);

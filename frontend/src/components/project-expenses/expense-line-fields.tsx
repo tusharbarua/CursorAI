@@ -4,6 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LineReceiptUpload } from "@/components/project-expenses/line-receipt-upload";
 import { addLineLabel } from "@/types/project-expenses";
 import type { ExpenseLineInput, ExpenseType } from "@/types/project-expenses";
 
@@ -66,17 +67,24 @@ export function ExpenseLineFields({
               className="h-11"
             />
           </div>
-          <div className="space-y-1">
-            <Label>BDT</Label>
-            <Input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="0.01"
-              value={line.amount || ""}
-              onChange={(e) => updateLine(index, { amount: parseFloat(e.target.value) || 0 })}
-              placeholder="0.00"
-              className="h-11 tabular-nums"
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <div className="space-y-1">
+              <Label>BDT</Label>
+              <Input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="0.01"
+                value={line.amount || ""}
+                onChange={(e) => updateLine(index, { amount: parseFloat(e.target.value) || 0 })}
+                placeholder="0.00"
+                className="h-11 tabular-nums"
+              />
+            </div>
+            <LineReceiptUpload
+              id={`line-receipt-${index}`}
+              file={line.receipt}
+              onChange={(receipt) => updateLine(index, { receipt })}
             />
           </div>
         </div>

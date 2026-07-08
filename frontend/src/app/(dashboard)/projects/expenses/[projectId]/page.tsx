@@ -80,7 +80,7 @@ export default function ProjectExpenseDashboardPage() {
     return dateRangeForPreset(preset);
   }, [preset, customFrom, customTo]);
 
-  const { data: dashboard, isLoading } = useQuery({
+  const { data: dashboard, isLoading, isError, refetch } = useQuery({
     queryKey: ["project-expense-dashboard", projectId, range],
     queryFn: () => fetchExpenseDashboard(projectId, range),
   });
@@ -136,8 +136,22 @@ export default function ProjectExpenseDashboardPage() {
     link.click();
   };
 
-  if (isLoading || !dashboard) {
+  if (isLoading) {
     return <div className="p-6 text-muted-foreground">Loading expense dashboard…</div>;
+  }
+
+  if (isError || !dashboard) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
+        <p className="text-sm text-destructive">Could not load expense dashboard.</p>
+        <Button type="button" variant="outline" onClick={() => refetch()}>
+          Retry
+        </Button>
+        <Button type="button" variant="ghost" asChild>
+          <Link href="/projects/expenses">Back to projects</Link>
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -268,6 +282,7 @@ export default function ProjectExpenseDashboardPage() {
         title={modalDate ? `Expenses · ${formatDate(modalDate)}` : "Expenses"}
         lines={expenseDetails}
         loading={loadingExpense}
+        projectId={projectId}
       />
       <ReceivedDetailModal
         open={modalType === "received"}
@@ -275,6 +290,7 @@ export default function ProjectExpenseDashboardPage() {
         title={modalDate ? `Received · ${formatDate(modalDate)}` : "Received"}
         lines={receivedDetails}
         loading={loadingReceived}
+        projectId={projectId}
       />
     </div>
   );

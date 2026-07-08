@@ -93,23 +93,52 @@
             vertical-align: middle;
         }
 
-        .pie-img {
-            width: 36px;
-            height: 36px;
-            display: block;
-            margin: 0 auto;
+        .battery-wrap {
+            text-align: center;
         }
 
-        .pie-label {
+        .battery-label {
             font-size: 6.5px;
             color: #555;
-            margin-top: 1px;
+            margin-bottom: 2px;
         }
 
-        .pie-fallback {
-            font-size: 9px;
+        .battery-table {
+            width: 76px;
+            margin: 0 auto;
+            border-collapse: collapse;
+        }
+
+        .battery-table td {
+            border: none;
+            padding: 0;
+            vertical-align: middle;
+        }
+
+        .battery-body {
+            border: 1.5px solid #10b981;
+            border-radius: 2px;
+            padding: 1px;
+            background: #f0fdf4;
+            height: 12px;
+        }
+
+        .battery-fill {
+            height: 10px;
+            background: #10b981;
+        }
+
+        .battery-cap {
+            width: 3px;
+            height: 6px;
+            background: #10b981;
+        }
+
+        .battery-percent {
+            font-size: 8px;
             font-weight: bold;
             color: #047857;
+            margin-top: 2px;
         }
 
         .details-table {
@@ -236,12 +265,19 @@
                 </div>
             </td>
             <td style="width:20%" class="completion-cell">
-                @if(!empty($completionPieSrc))
-                    <img src="{{ $completionPieSrc }}" alt="Completion" class="pie-img">
-                @else
-                    <div class="pie-fallback">{{ (int) ($dashboard['work_completion_status'] ?? 0) }}%</div>
-                @endif
-                <div class="pie-label">Completion</div>
+                @php $pct = max(0, min(100, (int) ($completionPercent ?? 0))); @endphp
+                <div class="battery-wrap">
+                    <div class="battery-label">Completion</div>
+                    <table class="battery-table">
+                        <tr>
+                            <td class="battery-body">
+                                <div class="battery-fill" style="width: {{ $pct }}%;"></div>
+                            </td>
+                            <td class="battery-cap"></td>
+                        </tr>
+                    </table>
+                    <div class="battery-percent">{{ $pct }}%</div>
+                </div>
             </td>
         </tr>
     </table>

@@ -12,7 +12,7 @@ return new class extends Migration
             'prepared_by_email' => 'contact@alektraepc.com',
             'signature_name' => 'ENGR FAHMIDA SHARMIN',
             'signature_title' => 'Assistant Engineer',
-            'verification_url_base' => 'https://erp.alektra.com.bd/verify/quotation',
+            'verification_url_base' => 'https://erp.alektraepc.com/verify/quotation',
             'cover_image_path' => 'quotation-templates/default/proposal-cover.png',
         ];
 

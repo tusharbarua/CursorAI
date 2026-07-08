@@ -41,7 +41,7 @@ class QuotationProposalSignature
                 ?: self::DEFAULT_DESIGNATION,
             'phone' => trim((string) ($styling['proposal_signature_phone'] ?? '')),
             'email' => trim((string) ($styling['proposal_signature_email'] ?? '')),
-            'website' => trim((string) ($styling['proposal_signature_website'] ?? '')),
+            'website' => trim((string) ($styling['proposal_signature_website'] ?? DomainUrl::publicWebsite())),
             'department' => trim((string) ($styling['proposal_signature_department'] ?? self::DEFAULT_DEPARTMENT))
                 ?: self::DEFAULT_DEPARTMENT,
             'imagePath' => PdfImage::resolvePublicStoragePath($relativePath),

@@ -19,7 +19,7 @@ class QuotationCoverPage
     {
         $styling = $template?->styling ?? [];
         $verificationBase = rtrim(
-            (string) ($styling['verification_url_base'] ?? config('app.quotation_verification_url_base', url('/verify/quotation'))),
+            (string) ($styling['verification_url_base'] ?? config('app.quotation_verification_url_base', DomainUrl::erpPath('verify/quotation'))),
             '/'
         );
 

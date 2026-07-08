@@ -17,7 +17,13 @@ class UploadProjectDocumentRequest extends FormRequest
     {
         return [
             'files' => ['required', 'array', 'min:1'],
-            'files.*' => ['required', 'file', 'max:51200'],
+            'files.*' => [
+                'required',
+                'file',
+                'max:51200',
+                'mimes:pdf,jpg,jpeg,png,webp,doc,docx,xls,xlsx,csv,txt,dwg,dxf',
+                'mimetypes:application/pdf,image/jpeg,image/png,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain,image/vnd.dwg,application/acad,application/x-acad,application/autocad_dwg,image/x-dwg,drawing/dwg,application/dxf,image/vnd.dxf,image/x-dxf',
+            ],
             'category' => ['nullable', 'string', 'in:'.implode(',', DocumentCategories::all())],
             'folder_id' => ['nullable', 'exists:document_folders,id'],
             'project_stage_id' => ['nullable', 'exists:project_stages,id'],

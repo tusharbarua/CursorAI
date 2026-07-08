@@ -86,7 +86,7 @@ class ProjectExpenseReportPdfService
             'template' => $template,
             'preparedBy' => $report->generator?->name,
             'dateRangeLabel' => $dateRangeLabel,
-            'completionPieSrc' => $this->completionPieDataUrl($completion),
+            'completionPercent' => $completion,
         ]));
     }
 
@@ -109,49 +109,5 @@ class ProjectExpenseReportPdfService
         }
 
         return $fromLabel ?? $toLabel ?? 'Not Available';
-    }
-
-    protected function completionPieDataUrl(int $percent): ?string
-    {
-        if (! function_exists('imagecreatetruecolor')) {
-            return null;
-        }
-
-        $percent = max(0, min(100, $percent));
-        $size = 48;
-        $img = imagecreatetruecolor($size, $size);
-        imagesavealpha($img, true);
-        $transparent = imagecolorallocatealpha($img, 0, 0, 0, 127);
-        imagefill($img, 0, 0, $transparent);
-
-        $track = imagecolorallocate($img, 229, 231, 235);
-        $fill = imagecolorallocate($img, 16, 185, 129);
-        $inner = imagecolorallocate($img, 255, 255, 255);
-        $text = imagecolorallocate($img, 4, 120, 87);
-
-        $cx = (int) ($size / 2);
-        $cy = (int) ($size / 2);
-        $outer = 42;
-        $innerSize = 28;
-
-        imagefilledellipse($img, $cx, $cy, $outer, $outer, $track);
-
-        if ($percent > 0) {
-            $end = (int) round(-90 + (360 * $percent / 100));
-            imagefilledarc($img, $cx, $cy, $outer, $outer, -90, $end, $fill, IMG_ARC_PIE);
-        }
-
-        imagefilledellipse($img, $cx, $cy, $innerSize, $innerSize, $inner);
-
-        $label = $percent.'%';
-        $textWidth = imagefontwidth(2) * strlen($label);
-        imagestring($img, 2, $cx - (int) ($textWidth / 2), $cy - 6, $label, $text);
-
-        ob_start();
-        imagepng($img);
-        $data = ob_get_clean();
-        imagedestroy($img);
-
-        return $data ? 'data:image/png;base64,'.base64_encode($data) : null;
     }
 }

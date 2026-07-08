@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Paperclip } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { ExpenseLineFields } from "@/components/project-expenses/expense-line-fields";
@@ -62,7 +62,6 @@ export default function NewExpensePage() {
   const [expenseType, setExpenseType] = useState<ExpenseType>("material");
   const [remarks, setRemarks] = useState("");
   const [lines, setLines] = useState<ExpenseLineInput[]>([emptyLine("material")]);
-  const [attachments, setAttachments] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
@@ -71,7 +70,7 @@ export default function NewExpensePage() {
   const isDirty =
     !isSaved &&
     Boolean(
-      remarks || attachments.length || lines.some((l) => l.description || l.amount || l.person_name)
+      remarks || lines.some((l) => l.description || l.amount || l.person_name || l.receipt)
     );
 
   const { dialogOpen, setDialogOpen, requestNavigation, confirmDiscard, navigateWithoutGuard } =
@@ -95,7 +94,6 @@ export default function NewExpensePage() {
         expense_type: expenseType,
         remarks: remarks || undefined,
         lines: validLines,
-        attachments,
         force,
         client_request_id: clientRequestId.current,
       });
@@ -126,7 +124,7 @@ export default function NewExpensePage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col p-4 pb-28 sm:p-6">
+    <div className="flex flex-1 flex-col p-4 sm:p-6">
       <div className="mb-4 flex items-center gap-3">
         <Button
           type="button"
@@ -144,7 +142,7 @@ export default function NewExpensePage() {
       </div>
 
       <div
-        className="space-y-4"
+        className="space-y-4 pb-32 sm:pb-36"
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.target as HTMLElement).tagName !== "TEXTAREA") {
             e.preventDefault();
@@ -189,28 +187,10 @@ export default function NewExpensePage() {
           <Label>Remarks / Notes</Label>
           <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} />
         </div>
-
-        <div className="space-y-2">
-          <Label>Receipt / Attachment</Label>
-          <label className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed">
-            <Paperclip className="h-4 w-4" />
-            <span className="text-sm">Upload receipt, invoice, or photo</span>
-            <input
-              type="file"
-              className="hidden"
-              multiple
-              accept="image/*,.pdf"
-              onChange={(e) => setAttachments(Array.from(e.target.files ?? []))}
-            />
-          </label>
-          {attachments.length > 0 && (
-            <p className="text-xs text-muted-foreground">{attachments.length} file(s) selected</p>
-          )}
-        </div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 border-t bg-background/95 p-4 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-md justify-center">
+      <div className="sticky bottom-0 z-10 -mx-4 mt-2 border-t bg-background/95 px-4 py-4 backdrop-blur sm:-mx-6 sm:px-6 [padding-bottom:max(1rem,env(safe-area-inset-bottom))]">
+        <div className="flex w-full items-center justify-center">
           <Button
             type="button"
             className="h-12 w-full max-w-sm bg-red-600 hover:bg-red-500"

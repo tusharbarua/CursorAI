@@ -183,7 +183,7 @@ export default function QuotationTemplateSettingsPage() {
               <Input
                 value={styling.verification_url_base ?? ""}
                 disabled={!canEditTemplate}
-                placeholder="https://erp.alektra.com.bd/verify/quotation"
+                placeholder="https://erp.alektraepc.com/verify/quotation"
                 onChange={(e) => setForm({ ...form, styling: { ...styling, verification_url_base: e.target.value } })}
               />
               <p className="text-xs text-muted-foreground">

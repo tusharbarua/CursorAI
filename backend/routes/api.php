@@ -317,6 +317,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('export', [ProjectExpenseTrackingController::class, 'exportCsv'])->name('export');
                 Route::post('reports', [ProjectExpenseTrackingController::class, 'generatePdf'])->name('reports.store');
                 Route::get('reports/{report}/pdf', [ProjectExpenseTrackingController::class, 'downloadPdf'])->name('reports.pdf');
+                Route::get('attachments/{attachment}/preview', [ProjectExpenseTrackingController::class, 'previewAttachment'])->name('attachments.preview');
                 Route::get('attachments/{attachment}/download', [ProjectExpenseTrackingController::class, 'downloadAttachment'])->name('attachments.download');
             });
 

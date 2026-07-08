@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -14,9 +16,44 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ReceiptViewerModal } from "@/components/project-expenses/receipt-viewer-modal";
 import { formatBdt, formatDate } from "@/lib/format";
 import { expenseTypeLabel } from "@/types/project-expenses";
-import type { ExpenseDetailLine, ReceivedDetailLine } from "@/types/project-expenses";
+import type { ExpenseAttachmentInfo, ExpenseDetailLine, ReceivedDetailLine } from "@/types/project-expenses";
+
+function ReceiptCell({
+  projectId,
+  attachment,
+}: {
+  projectId: number;
+  attachment?: ExpenseAttachmentInfo | null;
+}) {
+  const [viewerOpen, setViewerOpen] = useState(false);
+
+  if (!attachment?.has_receipt) {
+    return <span className="text-xs text-muted-foreground">No receipt</span>;
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 text-xs"
+        onClick={() => setViewerOpen(true)}
+      >
+        View Receipt
+      </Button>
+      <ReceiptViewerModal
+        open={viewerOpen}
+        onOpenChange={setViewerOpen}
+        projectId={projectId}
+        attachment={attachment}
+      />
+    </>
+  );
+}
 
 export function ExpenseDetailModal({
   open,
@@ -24,18 +61,20 @@ export function ExpenseDetailModal({
   title,
   lines,
   loading,
+  projectId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   lines: ExpenseDetailLine[];
   loading?: boolean;
+  projectId: number;
 }) {
   const total = lines.reduce((sum, l) => sum + l.amount, 0);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto backdrop-blur-sm sm:max-w-lg">
+      <DialogContent className="max-h-[85vh] overflow-y-auto backdrop-blur-sm sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -51,6 +90,7 @@ export function ExpenseDetailModal({
                     <TableHead>Type</TableHead>
                     <TableHead>Description</TableHead>
                     <TableHead className="text-right">Amount</TableHead>
+                    <TableHead>Receipt</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -58,8 +98,11 @@ export function ExpenseDetailModal({
                     <TableRow key={`${line.sn}-${line.description}`}>
                       <TableCell>{line.sn}</TableCell>
                       <TableCell className="capitalize">{expenseTypeLabel(line.expense_type)}</TableCell>
-                      <TableCell className="max-w-[160px] text-sm">{line.description}</TableCell>
+                      <TableCell className="max-w-[140px] text-sm">{line.description}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatBdt(line.amount)}</TableCell>
+                      <TableCell>
+                        <ReceiptCell projectId={projectId} attachment={line.attachment} />
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -88,18 +131,20 @@ export function ReceivedDetailModal({
   title,
   lines,
   loading,
+  projectId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   lines: ReceivedDetailLine[];
   loading?: boolean;
+  projectId: number;
 }) {
   const total = lines.reduce((sum, l) => sum + l.amount, 0);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto backdrop-blur-sm sm:max-w-lg">
+      <DialogContent className="max-h-[85vh] overflow-y-auto backdrop-blur-sm sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -115,6 +160,7 @@ export function ReceivedDetailModal({
                     <TableHead>Amount</TableHead>
                     <TableHead>Medium</TableHead>
                     <TableHead>Reference</TableHead>
+                    <TableHead>Receipt</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -124,6 +170,9 @@ export function ReceivedDetailModal({
                       <TableCell className="tabular-nums">{formatBdt(line.amount)}</TableCell>
                       <TableCell className="capitalize">{line.medium.replace("_", " ")}</TableCell>
                       <TableCell>{line.reference_no ?? "—"}</TableCell>
+                      <TableCell>
+                        <ReceiptCell projectId={projectId} attachment={line.attachment} />
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

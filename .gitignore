@@ -38,6 +38,9 @@ backend/storage/app/images/*
 !backend/storage/app/images/.gitkeep
 backend/storage/app/public/quotation-templates/*
 !backend/storage/app/public/quotation-templates/default/
+backend/storage/app/private/**
+backend/storage/app/uploads-temp/**
+frontend-build.log
 
 # Misc
 **/*.pem

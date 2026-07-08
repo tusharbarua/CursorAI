@@ -20,8 +20,8 @@ class QuotationTemplateSeeder extends Seeder
             'header_text' => 'Premium On-Grid, Off-Grid & Hybrid Solar Solutions — Certified EPC Contractor',
             'office_address' => "Alektra Renewable Ltd.\nHouse 12, Road 5, Dhanmondi, Dhaka-1205, Bangladesh",
             'phone_numbers' => ['+880 1712-345678', '+880 9612-345678'],
-            'email' => 'info@alektra.com.bd',
-            'website' => 'www.alektra.com.bd',
+            'email' => 'info@alektraepc.com',
+            'website' => 'alektraepc.com',
             'logo_path' => 'quotation-templates/default/alektra-logo.png',
             'social_links' => [
                 'facebook' => 'https://facebook.com/alektrarenewable',
@@ -49,7 +49,7 @@ class QuotationTemplateSeeder extends Seeder
                 'prepared_by_email' => 'contact@alektraepc.com',
                 'signature_name' => 'ENGR FAHMIDA SHARMIN',
                 'signature_title' => 'Assistant Engineer',
-                'verification_url_base' => 'https://erp.alektra.com.bd/verify/quotation',
+                'verification_url_base' => 'https://erp.alektraepc.com/verify/quotation',
             ],
         ]);
     }

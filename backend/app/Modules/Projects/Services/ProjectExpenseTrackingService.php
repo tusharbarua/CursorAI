@@ -117,41 +117,55 @@ class ProjectExpenseTrackingService
 
     public function dailyTable(Project $project, array $filters = []): Collection
     {
-        $dates = $this->uniqueWorkingDates($project, $filters['from'] ?? null, $filters['to'] ?? null);
+        $from = $filters['from'] ?? null;
+        $to = $filters['to'] ?? null;
+        $dates = $this->uniqueWorkingDates($project, $from, $to);
+
+        if ($dates->isEmpty()) {
+            return collect();
+        }
+
+        $expenseTotals = ProjectExpenseEntry::query()
+            ->where('project_id', $project->id)
+            ->whereIn('status', ['submitted', 'verified'])
+            ->when($from, fn ($q) => $q->whereDate('entry_date', '>=', $from))
+            ->when($to, fn ($q) => $q->whereDate('entry_date', '<=', $to))
+            ->selectRaw('entry_date, SUM(total_amount) as total')
+            ->groupBy('entry_date')
+            ->pluck('total', 'entry_date');
+
+        $receivedTotals = ProjectReceivedEntry::query()
+            ->where('project_id', $project->id)
+            ->when($from, fn ($q) => $q->whereDate('entry_date', '>=', $from))
+            ->when($to, fn ($q) => $q->whereDate('entry_date', '<=', $to))
+            ->selectRaw('entry_date, SUM(amount) as total')
+            ->groupBy('entry_date')
+            ->pluck('total', 'entry_date');
+
+        $progressEntries = ProjectProgressEntry::query()
+            ->where('project_id', $project->id)
+            ->when($from, fn ($q) => $q->whereDate('entry_date', '>=', $from))
+            ->when($to, fn ($q) => $q->whereDate('entry_date', '<=', $to))
+            ->get()
+            ->keyBy(fn (ProjectProgressEntry $entry) => Carbon::parse($entry->entry_date)->toDateString());
+
         $day = 1;
         $previousProgress = 0;
 
-        return $dates->map(function (string $date) use ($project, &$day, &$previousProgress, $filters) {
-            $expenseTotal = (float) ProjectExpenseEntry::query()
-                ->where('project_id', $project->id)
-                ->whereDate('entry_date', $date)
-                ->whereIn('status', ['submitted', 'verified'])
-                ->sum('total_amount');
-
-            $receivedTotal = (float) ProjectReceivedEntry::query()
-                ->where('project_id', $project->id)
-                ->whereDate('entry_date', $date)
-                ->sum('amount');
-
-            $progress = ProjectProgressEntry::query()
-                ->where('project_id', $project->id)
-                ->whereDate('entry_date', $date)
-                ->first();
-
+        return $dates->map(function (string $date) use ($expenseTotals, $receivedTotals, $progressEntries, &$day, &$previousProgress) {
+            $progress = $progressEntries->get($date);
             $progressPercent = (int) ($progress?->progress_percent ?? $previousProgress);
             $previousProgress = max($previousProgress, $progressPercent);
 
-            $row = [
+            return [
                 'day_counter' => 'Day '.$day++,
                 'date' => $date,
-                'total_expense' => $expenseTotal,
-                'total_received' => $receivedTotal,
+                'total_expense' => (float) ($expenseTotals[$date] ?? 0),
+                'total_received' => (float) ($receivedTotals[$date] ?? 0),
                 'progress_percent' => $progressPercent,
                 'notes' => $progress?->remarks,
                 'progress_entry_id' => $progress?->id,
             ];
-
-            return $row;
         })->values();
     }
 
@@ -161,13 +175,16 @@ class ProjectExpenseTrackingService
             ->where('project_id', $project->id)
             ->whereDate('entry_date', $date)
             ->whereIn('status', ['submitted', 'verified'])
-            ->with(['lines', 'creator'])
+            ->with(['lines.attachments', 'creator'])
             ->orderBy('id')
             ->get()
             ->flatMap(function (ProjectExpenseEntry $entry, int $index) {
                 return $entry->lines->map(function (ProjectExpenseLine $line, int $lineIndex) use ($entry, $index) {
+                    $attachment = $line->attachments->first();
+
                     return [
                         'sn' => $index + 1,
+                        'line_id' => $line->id,
                         'expense_type' => $entry->expense_type,
                         'title' => $entry->expense_type,
                         'description' => $line->person_name
@@ -177,6 +194,7 @@ class ProjectExpenseTrackingService
                         'remarks' => $entry->remarks,
                         'added_by' => $entry->creator?->name,
                         'added_at' => $entry->created_at?->toIso8601String(),
+                        'attachment' => $attachment ? $this->attachmentPayload($attachment) : null,
                     ];
                 });
             })
@@ -188,22 +206,42 @@ class ProjectExpenseTrackingService
         return ProjectReceivedEntry::query()
             ->where('project_id', $project->id)
             ->whereDate('entry_date', $date)
-            ->with('creator')
+            ->with(['creator', 'attachments'])
             ->orderBy('id')
             ->get()
             ->map(fn (ProjectReceivedEntry $entry, int $index) => [
                 'sn' => $index + 1,
+                'entry_id' => $entry->id,
                 'amount' => (float) $entry->amount,
                 'medium' => $entry->medium,
                 'reference_no' => $entry->reference_no,
                 'remarks' => $entry->remarks,
                 'received_by' => $entry->creator?->name,
                 'received_at' => $entry->created_at?->toIso8601String(),
+                'attachment' => $entry->attachments->first()
+                    ? $this->attachmentPayload($entry->attachments->first())
+                    : null,
             ]);
     }
 
-    public function createExpense(Project $project, array $data, int $userId, ?array $files = null, bool $force = false): ProjectExpenseEntry
+    protected function attachmentPayload(ProjectExpenseAttachment $attachment): array
     {
+        return [
+            'id' => $attachment->id,
+            'original_file_name' => $attachment->original_file_name,
+            'mime_type' => $attachment->mime_type,
+            'file_size' => $attachment->file_size,
+            'has_receipt' => true,
+        ];
+    }
+
+    public function createExpense(
+        Project $project,
+        array $data,
+        int $userId,
+        ?array $lineReceipts = null,
+        bool $force = false
+    ): ProjectExpenseEntry {
         if (! empty($data['client_request_id'])) {
             $existing = ProjectExpenseEntry::query()
                 ->where('project_id', $project->id)
@@ -220,7 +258,7 @@ class ProjectExpenseTrackingService
             $this->assertNotDuplicateExpense($project, $data, $userId);
         }
 
-        return DB::transaction(function () use ($project, $data, $userId, $files) {
+        return DB::transaction(function () use ($project, $data, $userId, $lineReceipts) {
             if (! empty($data['client_request_id'])) {
                 $existing = ProjectExpenseEntry::query()
                     ->where('project_id', $project->id)
@@ -250,30 +288,31 @@ class ProjectExpenseTrackingService
             ]);
 
             foreach ($lines as $index => $line) {
-                ProjectExpenseLine::create([
+                $expenseLine = ProjectExpenseLine::create([
                     'expense_entry_id' => $entry->id,
                     'line_no' => $index + 1,
                     'person_name' => $line['person_name'] ?? null,
                     'description' => $line['description'] ?? '',
                     'amount' => $line['amount'] ?? 0,
                 ]);
-            }
 
-            if ($files) {
-                foreach ($files as $file) {
-                    if ($file instanceof UploadedFile) {
-                        $this->files->storeExpenseAttachment($entry, $file, $userId);
-                    }
+                $receipt = $lineReceipts[$index] ?? null;
+                if ($receipt instanceof UploadedFile) {
+                    $this->files->storeLineReceipt($project, $entry, $expenseLine, $receipt, $userId);
                 }
             }
 
-            return $entry->load(['lines', 'attachments', 'creator']);
+            return $entry->load(['lines.attachments', 'creator']);
         });
     }
 
-    public function updateExpense(ProjectExpenseEntry $entry, array $data, int $userId, ?array $files = null): ProjectExpenseEntry
-    {
-        return DB::transaction(function () use ($entry, $data, $userId, $files) {
+    public function updateExpense(
+        ProjectExpenseEntry $entry,
+        array $data,
+        int $userId,
+        ?array $lineReceipts = null
+    ): ProjectExpenseEntry {
+        return DB::transaction(function () use ($entry, $data, $userId, $lineReceipts) {
             $lines = $data['lines'] ?? null;
             $total = $lines !== null
                 ? collect($lines)->sum(fn ($line) => (float) ($line['amount'] ?? 0))
@@ -290,26 +329,24 @@ class ProjectExpenseTrackingService
 
             if ($lines !== null) {
                 $entry->lines()->delete();
+                $project = $entry->project;
                 foreach ($lines as $index => $line) {
-                    ProjectExpenseLine::create([
+                    $expenseLine = ProjectExpenseLine::create([
                         'expense_entry_id' => $entry->id,
                         'line_no' => $index + 1,
                         'person_name' => $line['person_name'] ?? null,
                         'description' => $line['description'] ?? '',
                         'amount' => $line['amount'] ?? 0,
                     ]);
-                }
-            }
 
-            if ($files) {
-                foreach ($files as $file) {
-                    if ($file instanceof UploadedFile) {
-                        $this->files->storeExpenseAttachment($entry, $file, $userId);
+                    $receipt = $lineReceipts[$index] ?? null;
+                    if ($receipt instanceof UploadedFile && $project) {
+                        $this->files->storeLineReceipt($project, $entry, $expenseLine, $receipt, $userId);
                     }
                 }
             }
 
-            return $entry->fresh(['lines', 'attachments', 'creator']);
+            return $entry->fresh(['lines.attachments', 'creator']);
         });
     }
 
@@ -353,7 +390,7 @@ class ProjectExpenseTrackingService
         return $entry->fresh(['lines', 'creator', 'verifier']);
     }
 
-    public function createReceived(Project $project, array $data, int $userId, ?array $files = null): ProjectReceivedEntry
+    public function createReceived(Project $project, array $data, int $userId, ?UploadedFile $receipt = null): ProjectReceivedEntry
     {
         if (! empty($data['client_request_id'])) {
             $existing = ProjectReceivedEntry::query()
@@ -367,7 +404,7 @@ class ProjectExpenseTrackingService
             }
         }
 
-        return DB::transaction(function () use ($project, $data, $userId, $files) {
+        return DB::transaction(function () use ($project, $data, $userId, $receipt) {
             if (! empty($data['client_request_id'])) {
                 $existing = ProjectReceivedEntry::query()
                     ->where('project_id', $project->id)
@@ -393,12 +430,8 @@ class ProjectExpenseTrackingService
                 'client_request_id' => $data['client_request_id'] ?? null,
             ]);
 
-            if ($files) {
-                foreach ($files as $file) {
-                    if ($file instanceof UploadedFile) {
-                        $this->files->storeReceivedAttachment($entry, $file, $userId);
-                    }
-                }
+            if ($receipt instanceof UploadedFile) {
+                $this->files->storeReceivedReceipt($project, $entry, $receipt, $userId);
             }
 
             return $entry->load(['creator', 'attachments']);

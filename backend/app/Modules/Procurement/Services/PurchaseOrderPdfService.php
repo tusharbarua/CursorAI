@@ -4,6 +4,8 @@ namespace App\Modules\Procurement\Services;
 
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Sales\Models\QuotationTemplate;
+use App\Support\DomainUrl;
+use App\Support\PdfQrCode;
 use App\Support\PdfRenderer;
 use App\Support\ProcurementPoTerms;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -33,10 +35,10 @@ class PurchaseOrderPdfService
             ->first();
 
         $verificationUrl = $po->verification_code
-            ? url("/verify/purchase-order/{$po->verification_code}")
+            ? DomainUrl::erpPath("verify/purchase-order/{$po->verification_code}")
             : null;
         $qrUrl = $verificationUrl
-            ? 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=' . urlencode($verificationUrl)
+            ? PdfQrCode::dataUri($verificationUrl, 120)
             : null;
 
         $settingsTerms = $this->procurementSettings->getPoGeneralTerms($po->organization_id);

@@ -5,6 +5,11 @@
 - Docker 24+ and Docker Compose v2
 - 4 GB RAM minimum (8 GB recommended for production)
 - Domain + SSL certificate (production)
+- PHP 8.3 with extensions: `bcmath`, `ctype`, `curl`, `dom`, `fileinfo`, `gd`, `intl`, `json`, `mbstring`, `openssl`, `pdo`, `pdo_pgsql`, `tokenizer`, `xml`, `zip`
+- Composer 2.7+
+- Node.js 22 LTS and npm 10+
+- PostgreSQL 16+
+- Redis 7+
 
 ## Quick Start (Docker)
 
@@ -54,6 +59,25 @@ Default login: `admin@alektra.com.bd` / `password`
 9. Scheduled backups: `pg_dump` daily to S3
 10. Log aggregation (CloudWatch/Datadog)
 
+## Hostinger VPS Notes
+
+- Keep `APP_ENV=production`, `APP_DEBUG=false`, and `APP_TIMEZONE=Asia/Dhaka`.
+- Use HTTPS-only domain values: `APP_URL=https://erp.alektraepc.com`, `FRONTEND_URL=https://erp.alektraepc.com`, and `NEXT_PUBLIC_APP_URL=https://erp.alektraepc.com`.
+- Ensure writable paths for runtime user: `backend/storage`, `backend/bootstrap/cache`, and backup directories if enabled.
+- Keep all user uploads on private storage paths; do not expose `backend/storage/app/private` via web server aliasing.
+- Run production caches after each release: `php artisan config:cache && php artisan route:cache && php artisan view:cache`.
+
+## GitHub Webhook Deployment Safety (Future)
+
+- Webhook endpoint must verify `X-Hub-Signature-256` with a secret stored in `WEBHOOK_SECRET` (never in code).
+- Trigger deployment only when the payload branch is `refs/heads/main` (or your chosen production branch).
+- Reject non-POST requests, invalid signatures, and missing delivery IDs.
+- Deployment script should be fixed-path and non-interactive (no dynamic command construction from payload).
+- Recommended flow: `git fetch --prune` -> `git checkout <prod-branch>` -> `git reset --hard origin/<prod-branch>` on a dedicated deploy clone only.
+- Run guarded release steps: `composer install --no-dev --optimize-autoloader`, `php artisan migrate --force`, `npm ci && npm run build` (or Docker build), cache warmup, service restart.
+- Write webhook/deploy logs to dedicated files and rotate them; include delivery ID, commit SHA, status, and duration.
+- Protect endpoint by IP allowlist/WAF where possible, plus app-level signature verification.
+
 ## Services Topology
 
 ```
@@ -99,7 +123,7 @@ aws s3 cp backup_*.sql.gz s3://alektra-backups/db/
 ```powershell
 cd docker
 copy .env.example .env
-# Set APP_KEY, DB_PASSWORD, REDIS_PASSWORD, AWS_* , NEXT_PUBLIC_API_URL=https://erp.alektra.com.bd/api/v1
+# Set APP_KEY, DB_PASSWORD, REDIS_PASSWORD, AWS_* , NEXT_PUBLIC_API_URL=https://erp.alektraepc.com/api/v1
 # Place TLS certs in docker/nginx/certs/fullchain.pem and privkey.pem
 
 docker compose -f docker-compose.prod.yml up -d --build

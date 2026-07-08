@@ -83,7 +83,7 @@ export default function LoginPage() {
             <Input
               id="email"
               type="email"
-              placeholder="you@alektra.com.bd"
+              placeholder="you@alektraepc.com"
               className="border-slate-700 bg-slate-900/50 text-slate-50 placeholder:text-slate-500"
               {...register("email")}
             />

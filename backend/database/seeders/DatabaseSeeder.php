@@ -28,7 +28,7 @@ class DatabaseSeeder extends Seeder
             'legal_name' => 'Alektra Renewable Ltd.',
             'tin_number' => '123456789',
             'bin_number' => '000123456-0001',
-            'email' => 'info@alektra.com.bd',
+            'email' => 'info@alektraepc.com',
             'phone' => '+8801712345678',
             'address' => 'House 12, Road 5, Dhanmondi, Dhaka-1205',
             'city' => 'Dhaka',

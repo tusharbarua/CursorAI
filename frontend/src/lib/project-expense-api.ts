@@ -13,6 +13,41 @@ import type {
 
 const base = (projectId: number) => `/projects/${projectId}/expense-tracking`;
 
+function multipartConfig() {
+  return {
+    transformRequest: [
+      (data: FormData, headers?: Record<string, string>) => {
+        if (headers) {
+          delete headers["Content-Type"];
+        }
+        return data;
+      },
+    ],
+  };
+}
+
+export function attachmentPreviewUrl(projectId: number, attachmentId: number) {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
+  return `${apiUrl}${base(projectId)}/attachments/${attachmentId}/preview`;
+}
+
+export function attachmentDownloadUrl(projectId: number, attachmentId: number) {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
+  return `${apiUrl}${base(projectId)}/attachments/${attachmentId}/download`;
+}
+
+export async function fetchAttachmentBlob(projectId: number, attachmentId: number, download = false) {
+  const url = download
+    ? attachmentDownloadUrl(projectId, attachmentId)
+    : attachmentPreviewUrl(projectId, attachmentId);
+  const token = typeof window !== "undefined" ? localStorage.getItem("alektra_auth_token") : null;
+  const response = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) throw new Error("Could not load attachment");
+  return response.blob();
+}
+
 export async function fetchExpenseDashboard(
   projectId: number,
   params?: { from?: string; to?: string }
@@ -57,7 +92,6 @@ export async function createExpense(
     remarks?: string;
     status?: "draft" | "submitted";
     lines: ExpenseLineInput[];
-    attachments?: File[];
     force?: boolean;
     client_request_id?: string;
   }
@@ -72,13 +106,11 @@ export async function createExpense(
     if (line.person_name) form.append(`lines[${i}][person_name]`, line.person_name);
     form.append(`lines[${i}][description]`, line.description);
     form.append(`lines[${i}][amount]`, String(line.amount));
+    if (line.receipt) form.append(`line_receipts[${i}]`, line.receipt);
   });
-  payload.attachments?.forEach((file) => form.append("attachments[]", file));
   if (payload.force) form.append("force", "1");
 
-  const { data } = await api.post(`${base(projectId)}/expenses`, form, {
-    headers: { "Content-Type": "multipart/form-data" },
-  });
+  const { data } = await api.post(`${base(projectId)}/expenses`, form, multipartConfig());
   return data;
 }
 
@@ -90,7 +122,7 @@ export async function createReceived(
     medium: ReceivedMedium;
     reference_no?: string;
     remarks?: string;
-    attachments?: File[];
+    receipt?: File | null;
     client_request_id?: string;
   }
 ) {
@@ -101,11 +133,9 @@ export async function createReceived(
   if (payload.reference_no) form.append("reference_no", payload.reference_no);
   if (payload.remarks) form.append("remarks", payload.remarks);
   if (payload.client_request_id) form.append("client_request_id", payload.client_request_id);
-  payload.attachments?.forEach((file) => form.append("attachments[]", file));
+  if (payload.receipt) form.append("receipt", payload.receipt);
 
-  const { data } = await api.post(`${base(projectId)}/received`, form, {
-    headers: { "Content-Type": "multipart/form-data" },
-  });
+  const { data } = await api.post(`${base(projectId)}/received`, form, multipartConfig());
   return data;
 }
 

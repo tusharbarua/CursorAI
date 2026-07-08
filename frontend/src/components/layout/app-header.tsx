@@ -78,7 +78,7 @@ export function AppHeader() {
                     {user?.name ?? "Alektra User"}
                   </p>
                   <p className="text-xs leading-none text-muted-foreground">
-                    {user?.email ?? "user@alektra.com.bd"}
+                    {user?.email ?? "user@alektraepc.com"}
                   </p>
                 </div>
               </DropdownMenuLabel>

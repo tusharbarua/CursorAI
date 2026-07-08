@@ -6,6 +6,8 @@ use App\Modules\Sales\Models\Invoice;
 use App\Modules\Sales\Models\InvoicePayment;
 use App\Modules\Sales\Models\QuotationTemplate;
 use App\Support\CompanyBankDetails;
+use App\Support\DomainUrl;
+use App\Support\PdfQrCode;
 use App\Support\PdfRenderer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
@@ -23,8 +25,8 @@ class InvoicePdfService
             ->where('is_default', true)
             ->first();
 
-        $verificationUrl = url("/verify/invoice/{$invoice->verification_code}");
-        $qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=' . urlencode($verificationUrl);
+        $verificationUrl = DomainUrl::erpPath("verify/invoice/{$invoice->verification_code}");
+        $qrUrl = PdfQrCode::dataUri($verificationUrl, 120);
 
         $bankDetails = CompanyBankDetails::resolveForPdf(
             $invoice->organization_id,
