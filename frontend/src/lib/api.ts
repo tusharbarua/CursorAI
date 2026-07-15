@@ -4,6 +4,14 @@ import { isRetryableError } from "@/lib/api-retry";
 // Relative URL routes through nginx on the same host/port (local Docker and production).
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 
+if (typeof window !== "undefined") {
+  // Remove credentials persisted by releases prior to session-scoped token storage.
+  localStorage.removeItem("alektra_auth_token");
+  localStorage.removeItem("alektra-auth");
+  document.cookie =
+    "alektra_auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+}
+
 export const api = axios.create({
   baseURL: API_URL,
   headers: {
@@ -15,7 +23,7 @@ export const api = axios.create({
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (typeof window !== "undefined") {
-    const token = localStorage.getItem("alektra_auth_token");
+    const token = sessionStorage.getItem("alektra_auth_token");
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -43,9 +51,9 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && typeof window !== "undefined") {
       const path = window.location.pathname;
       if (!path.startsWith("/login")) {
-        localStorage.removeItem("alektra_auth_token");
+        sessionStorage.removeItem("alektra_auth_token");
         document.cookie =
-          "alektra_auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+          "alektra_authenticated=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
         window.location.href = "/login";
       }
     }

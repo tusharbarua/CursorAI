@@ -43,21 +43,8 @@ class ErpLifecycleTest extends TestCase
         $convertResponse = $this->postJson("/api/v1/sales/leads/{$leadId}/convert", [
             'customer_id' => $customer->id,
         ]);
-        $convertResponse->assertOk();
-
-        $projectResponse = $this->postJson('/api/v1/projects', [
-            'name' => 'Lifecycle Project',
-            'customer_id' => $customer->id,
-            'lead_id' => $leadId,
-            'project_type' => 'on_grid',
-            'capacity_kw' => 5,
-            'contract_value' => 450000,
-            'district' => 'Dhaka',
-            'site_address' => 'Dhaka',
-            'project_manager_id' => $user->id,
-        ]);
-        $projectResponse->assertCreated();
-        $projectId = $projectResponse->json('data.id');
+        $convertResponse->assertCreated();
+        $projectId = $convertResponse->json('data.project.id');
 
         $healthResponse = $this->getJson('/api/v1/health/queue');
         $healthResponse->assertOk()

@@ -179,8 +179,12 @@ class AuthController extends ApiController
     {
         $user = $request->user();
         $user->update(['password' => $request->validated('password')]);
+        $user->tokens()->delete();
+        UserSession::query()
+            ->where('user_id', $user->id)
+            ->update(['is_active' => false]);
 
-        return $this->success(null, 'Password updated successfully');
+        return $this->success(null, 'Password updated successfully. Please sign in again.');
     }
 
     public function forgotPassword(ForgotPasswordRequest $request): JsonResponse
@@ -204,6 +208,10 @@ class AuthController extends ApiController
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function (User $user, string $password) {
                 $user->forceFill(['password' => $password])->save();
+                $user->tokens()->delete();
+                UserSession::query()
+                    ->where('user_id', $user->id)
+                    ->update(['is_active' => false]);
                 event(new PasswordReset($user));
             }
         );

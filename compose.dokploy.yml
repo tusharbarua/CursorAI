@@ -1,0 +1,196 @@
+x-backend-environment: &backend-environment
+  APP_NAME: ${APP_NAME:-Alektra Renewable ERP}
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_KEY: ${APP_KEY:?APP_KEY is required}
+  APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Dhaka}
+  APP_URL: ${APP_URL:-https://erp.alektraepc.com}
+  FRONTEND_URL: ${FRONTEND_URL:-https://erp.alektraepc.com}
+  PUBLIC_WEBSITE: ${PUBLIC_WEBSITE:-alektraepc.com}
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-*}
+  TRUSTED_HOSTS: ${TRUSTED_HOSTS:-erp.alektraepc.com}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://erp.alektraepc.com}
+  DB_CONNECTION: pgsql
+  DB_HOST: ${DB_HOST:?DB_HOST is required}
+  DB_PORT: ${DB_PORT:-5432}
+  DB_DATABASE: ${DB_DATABASE:?DB_DATABASE is required}
+  DB_USERNAME: ${DB_USERNAME:?DB_USERNAME is required}
+  DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+  DB_SSLMODE: ${DB_SSLMODE:-prefer}
+  REDIS_CLIENT: predis
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+  CACHE_STORE: redis
+  CACHE_PREFIX: ${CACHE_PREFIX:-alektra_prod_}
+  QUEUE_CONNECTION: redis
+  SESSION_DRIVER: redis
+  SESSION_ENCRYPT: "true"
+  SESSION_SECURE_COOKIE: "true"
+  SESSION_SAME_SITE: lax
+  SESSION_DOMAIN: ${SESSION_DOMAIN:-erp.alektraepc.com}
+  SANCTUM_STATEFUL_DOMAINS: ${SANCTUM_STATEFUL_DOMAINS:-erp.alektraepc.com}
+  SANCTUM_TOKEN_EXPIRATION: ${SANCTUM_TOKEN_EXPIRATION:-480}
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: ${LOG_LEVEL:-warning}
+  FILESYSTEM_DISK: ${FILESYSTEM_DISK:-local}
+  DOCUMENTS_DISK_DRIVER: ${DOCUMENTS_DISK_DRIVER:-local}
+  IMAGES_DISK_DRIVER: ${IMAGES_DISK_DRIVER:-local}
+  MAIL_MAILER: ${MAIL_MAILER:-log}
+  MAIL_HOST: ${MAIL_HOST:-}
+  MAIL_PORT: ${MAIL_PORT:-587}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-tls}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-noreply@alektraepc.com}
+  MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Alektra Renewable ERP}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-ap-southeast-1}
+  AWS_BUCKET: ${AWS_BUCKET:-}
+  AWS_IMAGES_BUCKET: ${AWS_IMAGES_BUCKET:-}
+  AWS_ENDPOINT: ${AWS_ENDPOINT:-}
+  AWS_USE_PATH_STYLE_ENDPOINT: ${AWS_USE_PATH_STYLE_ENDPOINT:-false}
+  AUTOMATED_BACKUPS_ENABLED: ${AUTOMATED_BACKUPS_ENABLED:-false}
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile.dokploy
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    expose:
+      - "8080"
+    volumes:
+      - app_storage:/var/www/backend/storage/app:ro
+    restart: unless-stopped
+    stop_grace_period: 30s
+    networks:
+      - alektra
+
+  frontend:
+    build:
+      context: frontend
+      dockerfile: ../docker/frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
+        APP_BUILD_ID: ${APP_BUILD_ID:-production}
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://erp.alektraepc.com}
+    expose:
+      - "3000"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    networks:
+      - alektra
+
+  api:
+    image: alektra-erp-backend:${APP_BUILD_ID:-production}
+    build:
+      context: backend
+      dockerfile: ../docker/php/Dockerfile.prod
+    environment: *backend-environment
+    depends_on:
+      redis:
+        condition: service_healthy
+    expose:
+      - "9000"
+    volumes:
+      - app_storage:/var/www/backend/storage/app
+    healthcheck:
+      test: ["CMD", "php-fpm", "-t"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
+    stop_grace_period: 60s
+    networks:
+      - alektra
+
+  worker:
+    image: alektra-erp-backend:${APP_BUILD_ID:-production}
+    command:
+      - php
+      - artisan
+      - queue:work
+      - redis
+      - --sleep=3
+      - --tries=3
+      - --backoff=10
+      - --timeout=600
+      - --max-time=3600
+    environment: *backend-environment
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_storage:/var/www/backend/storage/app
+    restart: unless-stopped
+    stop_grace_period: 660s
+    networks:
+      - alektra
+
+  scheduler:
+    image: alektra-erp-backend:${APP_BUILD_ID:-production}
+    command: ["php", "artisan", "schedule:work", "--verbose", "--no-interaction"]
+    environment: *backend-environment
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_storage:/var/www/backend/storage/app
+    restart: unless-stopped
+    stop_grace_period: 60s
+    networks:
+      - alektra
+
+  release:
+    profiles: ["release"]
+    image: alektra-erp-backend:${APP_BUILD_ID:-production}
+    command: ["php", "artisan", "migrate", "--force", "--no-interaction"]
+    environment: *backend-environment
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_storage:/var/www/backend/storage/app
+    restart: "no"
+    networks:
+      - alektra
+
+  redis:
+    image: redis:7-alpine
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes --requirepass "$${REDIS_PASSWORD}"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    stop_grace_period: 30s
+    networks:
+      - alektra
+
+volumes:
+  app_storage:
+    name: alektra_app_storage
+  redis_data:
+    name: alektra_redis_data
+
+networks:
+  alektra:
+    driver: bridge

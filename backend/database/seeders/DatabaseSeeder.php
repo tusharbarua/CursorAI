@@ -20,6 +20,15 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        $adminEmail = trim((string) env('SEED_ADMIN_EMAIL'));
+        $adminPassword = (string) env('SEED_ADMIN_PASSWORD');
+
+        if ($adminEmail === '' || strlen($adminPassword) < 12) {
+            throw new \RuntimeException(
+                'SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD (minimum 12 characters) are required for demo seeding.'
+            );
+        }
+
         $this->call(RolePermissionSeeder::class);
 
         $org = Organization::create([
@@ -84,9 +93,9 @@ class DatabaseSeeder extends Seeder
             'organization_id' => $org->id,
             'employee_code' => 'EMP001',
             'name' => 'System Administrator',
-            'email' => 'admin@alektra.com.bd',
+            'email' => $adminEmail,
             'phone' => '+8801712345678',
-            'password' => Hash::make('password'),
+            'password' => Hash::make($adminPassword),
             'is_active' => true,
             'has_financial_access' => true,
         ]);

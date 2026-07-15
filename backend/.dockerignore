@@ -12,3 +12,16 @@
 /storage/framework/views/*
 !/storage/framework/views/.gitkeep
 /public/storage
+/.git
+/.github
+*.log
+*.sql
+*.sql.gz
+*.dump
+*.backup
+/storage/app/backups/*
+/storage/app/private/*
+/storage/app/uploads-temp/*
+/storage/app/*
+/bootstrap/cache/*.php
+/C*Users*Dell*Projects*storage*logs/

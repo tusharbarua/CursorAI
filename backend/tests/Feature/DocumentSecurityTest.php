@@ -6,6 +6,7 @@ use App\Modules\Documents\Models\Document;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Sales\Models\Customer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Tests\Concerns\InteractsWithApi;
 use Tests\TestCase;
@@ -19,6 +20,7 @@ class DocumentSecurityTest extends TestCase
     {
         $org = $this->seedPermissions();
         $user = $this->actingAsAdmin($org);
+        Storage::fake('documents');
 
         $customer = Customer::create([
             'organization_id' => $org->id,
@@ -61,6 +63,7 @@ class DocumentSecurityTest extends TestCase
             'visibility' => 'team',
             'uploaded_by' => $user->id,
         ]);
+        Storage::disk('documents')->put($document->path, 'test');
 
         $response = $this->getJson("/api/v1/projects/{$project->id}/documents/{$document->id}/download");
 

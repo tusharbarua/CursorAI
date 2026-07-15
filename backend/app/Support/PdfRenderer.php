@@ -45,7 +45,7 @@ class PdfRenderer
         return $pdf
             ->setPaper('a4', 'portrait')
             ->setOption('defaultMediaType', 'print')
-            ->setOption('isRemoteEnabled', true)
+            ->setOption('isRemoteEnabled', false)
             ->setOption('isHtml5ParserEnabled', true)
             ->setOption('defaultFont', 'DejaVu Sans');
     }

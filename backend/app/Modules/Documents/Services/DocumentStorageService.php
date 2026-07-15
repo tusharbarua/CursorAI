@@ -86,8 +86,9 @@ class DocumentStorageService
     {
         $minutes ??= (int) config('security.document_signed_url_minutes', 15);
         $disk = Storage::disk($document->disk);
+        $driver = config("filesystems.disks.{$document->disk}.driver");
 
-        if (method_exists($disk, 'temporaryUrl')) {
+        if ($driver === 's3' && method_exists($disk, 'temporaryUrl')) {
             try {
                 return $disk->temporaryUrl($document->path, now()->addMinutes($minutes));
             } catch (RuntimeException) {

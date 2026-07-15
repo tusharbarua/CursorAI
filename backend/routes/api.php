@@ -67,7 +67,9 @@ use App\Modules\HR\Controllers\Api\V1\ShiftController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
-    Route::get('health', [HealthController::class, 'health'])->name('system.health');
+    Route::get('health', [HealthController::class, 'health'])
+        ->middleware('throttle:30,1')
+        ->name('system.health');
     Route::get('public/certificate/verify/{certificateNumber}', [PublicCertificateVerifyController::class, 'show'])
         ->name('public.certificate.verify');
 

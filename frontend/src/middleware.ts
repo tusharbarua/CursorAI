@@ -5,19 +5,21 @@ const publicPaths = ["/login", "/forgot-password", "/reset-password", "/verify-e
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const token = request.cookies.get("alektra_auth_token")?.value;
+  // This is only a routing hint. API authorization is always enforced by Laravel.
+  // The actual bearer token is never persisted in a cookie.
+  const authenticated = request.cookies.get("alektra_authenticated")?.value === "1";
 
   const isPublic = publicPaths.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`)
   );
 
-  if (!isPublic && !token) {
+  if (!isPublic && !authenticated) {
     const login = new URL("/login", request.url);
     login.searchParams.set("redirect", pathname);
     return NextResponse.redirect(login);
   }
 
-  if (token && pathname === "/login") {
+  if (authenticated && pathname === "/login") {
     return NextResponse.redirect(new URL("/", request.url));
   }
 

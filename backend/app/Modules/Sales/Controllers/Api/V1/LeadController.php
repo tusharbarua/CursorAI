@@ -8,6 +8,7 @@ use App\Modules\Sales\Models\Lead;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class LeadController extends ApiController
 {
@@ -75,7 +76,21 @@ class LeadController extends ApiController
 
     public function convert(Request $request, Lead $lead): JsonResponse
     {
+        $request->mergeIfMissing([
+            'name' => $lead->contact_name,
+            'capacity_kw' => $lead->estimated_capacity_kw,
+            'contract_value' => $lead->estimated_value,
+            'project_type' => $lead->project_type,
+            'site_address' => $lead->address,
+            'district' => $lead->district,
+        ]);
+
         $validated = $request->validate([
+            'customer_id' => [
+                'nullable',
+                Rule::exists('customers', 'id')
+                    ->where('organization_id', $lead->organization_id),
+            ],
             'name' => 'required|string|max:255',
             'capacity_kw' => 'required|numeric|min:0',
             'contract_value' => 'nullable|numeric|min:0',
@@ -88,7 +103,7 @@ class LeadController extends ApiController
 
         $project = Project::create([
             'organization_id' => $lead->organization_id,
-            'customer_id' => $lead->customer_id,
+            'customer_id' => $validated['customer_id'] ?? $lead->customer_id,
             'lead_id' => $lead->id,
             'project_code' => 'PRJ-' . now()->format('Y') . '-' . str_pad((string) $count, 4, '0', STR_PAD_LEFT),
             'name' => $validated['name'],
@@ -104,6 +119,7 @@ class LeadController extends ApiController
         ]);
 
         $lead->update([
+            'customer_id' => $validated['customer_id'] ?? $lead->customer_id,
             'converted_at' => now(),
             'converted_project_id' => $project->id,
             'stage' => 'won',

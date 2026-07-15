@@ -10,4 +10,5 @@ return [
     'coa_cache_ttl' => (int) env('COA_CACHE_TTL', 3600),
     'inventory_summary_cache_ttl' => (int) env('INVENTORY_SUMMARY_CACHE_TTL', 300),
     'pdf_cache_ttl' => (int) env('PDF_CACHE_TTL', 3600),
+    'automated_backups_enabled' => (bool) env('AUTOMATED_BACKUPS_ENABLED', false),
 ];

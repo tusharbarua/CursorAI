@@ -3,7 +3,6 @@
 namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use ZipArchive;
 
@@ -20,6 +19,14 @@ class BackupDocumentsCommand extends Command
         $filename = 'documents_'.now()->format('Y-m-d_His').'.zip';
         $path = rtrim($directory, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$filename;
 
+        if (config("filesystems.disks.{$diskName}.driver") !== 'local') {
+            $this->error(
+                "Disk [{$diskName}] is not local. Use object-storage versioning/replication instead of a container archive."
+            );
+
+            return self::FAILURE;
+        }
+
         if (! is_dir($directory)) {
             mkdir($directory, 0755, true);
         }
@@ -28,12 +35,9 @@ class BackupDocumentsCommand extends Command
         $root = $disk->path('');
 
         if (! is_dir($root)) {
-            $this->warn("Document root not found for disk [{$diskName}]. Skipping file archive.");
-            File::put($path, '');
+            $this->error("Document root not found for disk [{$diskName}].");
 
-            $this->info("Placeholder backup created: {$path}");
-
-            return self::SUCCESS;
+            return self::FAILURE;
         }
 
         $zip = new ZipArchive;

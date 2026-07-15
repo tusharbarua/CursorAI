@@ -13,6 +13,7 @@ class EmployeeResource extends BaseApiResource
     {
         $user = $request->user();
         $canViewSensitive = HrAuthorization::canViewSensitive($user);
+        $canViewPersonal = $canViewSensitive || HrAuthorization::canViewOwnEmployee($user, $this->resource);
 
         $data = [
             'id' => $this->id,
@@ -26,14 +27,14 @@ class EmployeeResource extends BaseApiResource
                 : null,
             'email' => $this->email,
             'phone' => $this->phone,
-            'date_of_birth' => $this->date_of_birth?->format('Y-m-d'),
+            'date_of_birth' => $canViewPersonal ? $this->date_of_birth?->format('Y-m-d') : null,
             'gender' => $this->gender,
             'blood_group' => $this->blood_group,
             'marital_status' => $this->marital_status,
-            'present_address' => $this->present_address,
-            'permanent_address' => $this->permanent_address,
-            'emergency_contact_name' => $this->emergency_contact_name,
-            'emergency_contact_phone' => $this->emergency_contact_phone,
+            'present_address' => $canViewPersonal ? $this->present_address : null,
+            'permanent_address' => $canViewPersonal ? $this->permanent_address : null,
+            'emergency_contact_name' => $canViewPersonal ? $this->emergency_contact_name : null,
+            'emergency_contact_phone' => $canViewPersonal ? $this->emergency_contact_phone : null,
             'department_id' => $this->department_id,
             'department' => new DepartmentResource($this->whenLoaded('department')),
             'designation_id' => $this->designation_id,

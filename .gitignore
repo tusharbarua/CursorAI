@@ -55,3 +55,13 @@ frontend-build.log
 **/.pnp
 **/.yarn/install-state.gz
 **/coverage/
+
+# Sensitive operational artifacts
+**/*.sql
+**/*.sql.gz
+**/*.dump
+**/*.backup
+**/backups/
+_incident_backup_*/
+backend/C*Users*Dell*Projects*storage*logs/
+backend/storage/framework/testing/

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type { User } from "@/types/api";
 
 interface AuthState {
@@ -19,16 +19,17 @@ export const useAuthStore = create<AuthState>()(
       isAuthenticated: false,
       setAuth: (token, user) => {
         if (typeof window !== "undefined") {
-          localStorage.setItem("alektra_auth_token", token);
-          document.cookie = `alektra_auth_token=${token}; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
+          sessionStorage.setItem("alektra_auth_token", token);
+          const secure = window.location.protocol === "https:" ? "; Secure" : "";
+          document.cookie = `alektra_authenticated=1; path=/; max-age=${60 * 60 * 8}; SameSite=Lax${secure}`;
         }
         set({ token, user, isAuthenticated: true });
       },
       clearAuth: () => {
         if (typeof window !== "undefined") {
-          localStorage.removeItem("alektra_auth_token");
+          sessionStorage.removeItem("alektra_auth_token");
           document.cookie =
-            "alektra_auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+            "alektra_authenticated=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
         }
         set({ token: null, user: null, isAuthenticated: false });
       },
@@ -36,6 +37,7 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: "alektra-auth",
+      storage: createJSONStorage(() => sessionStorage),
       partialize: (state) => ({
         token: state.token,
         user: state.user,

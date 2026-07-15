@@ -22,7 +22,7 @@ class AuditService
         $user = $request?->user();
         $organizationId = app()->bound('current_organization_id')
             ? (int) app('current_organization_id')
-            : ($user?->organization_id);
+            : ($user?->organization_id ?? $auditable?->getAttribute('organization_id'));
 
         $log = AuditLog::create([
             'organization_id' => $organizationId,

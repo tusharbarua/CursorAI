@@ -148,8 +148,8 @@ class PurchaseOrderController extends ApiController
             );
 
             return $this->success(null, 'Purchase order email sent');
-        } catch (\Throwable $e) {
-            return $this->error('Failed to send email: ' . $e->getMessage(), 500);
+        } catch (\Throwable) {
+            return $this->error('Failed to send purchase order email.', 500);
         }
     }
 

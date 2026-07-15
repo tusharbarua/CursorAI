@@ -23,7 +23,6 @@ class HealthController extends ApiController
             'success' => $healthy,
             'status' => $healthy ? 'healthy' : 'degraded',
             'service' => config('app.name'),
-            'environment' => config('app.env'),
             'timestamp' => now()->toIso8601String(),
             'checks' => $checks,
         ], $healthy ? 200 : 503);
@@ -60,8 +59,8 @@ class HealthController extends ApiController
             DB::select('SELECT 1');
 
             return ['status' => 'ok'];
-        } catch (\Throwable $e) {
-            return ['status' => 'fail', 'message' => $e->getMessage()];
+        } catch (\Throwable) {
+            return ['status' => 'fail'];
         }
     }
 
@@ -71,8 +70,8 @@ class HealthController extends ApiController
             Redis::connection()->ping();
 
             return ['status' => 'ok'];
-        } catch (\Throwable $e) {
-            return ['status' => 'fail', 'message' => $e->getMessage()];
+        } catch (\Throwable) {
+            return ['status' => 'fail'];
         }
     }
 
@@ -82,8 +81,8 @@ class HealthController extends ApiController
             Cache::put('health_check', true, 10);
 
             return ['status' => Cache::get('health_check') ? 'ok' : 'fail'];
-        } catch (\Throwable $e) {
-            return ['status' => 'fail', 'message' => $e->getMessage()];
+        } catch (\Throwable) {
+            return ['status' => 'fail'];
         }
     }
 }

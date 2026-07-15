@@ -108,7 +108,6 @@ class QuotationController extends ApiController
                 'organization_id' => $request->user()->organization_id,
                 'user_id' => $request->user()->id,
                 'message' => $e->getMessage(),
-                'payload' => $request->except(['lines']),
             ]);
 
             return $this->error($e->getMessage(), 422);
@@ -117,15 +116,10 @@ class QuotationController extends ApiController
                 'organization_id' => $request->user()->organization_id,
                 'user_id' => $request->user()->id,
                 'message' => $e->getMessage(),
-                'payload' => $request->except(['lines']),
                 'exception' => $e::class,
-                'trace' => $e->getTraceAsString(),
             ]);
 
-            return $this->error(
-                'Could not create quotation: ' . $e->getMessage(),
-                500
-            );
+            return $this->error('Could not create quotation.', 500);
         }
     }
 
@@ -206,7 +200,12 @@ class QuotationController extends ApiController
 
             return $this->success(null, 'Quotation email sent');
         } catch (\Throwable $e) {
-            return $this->error('Failed to send email: ' . $e->getMessage(), 500);
+            Log::error('Quotation email failed', [
+                'quotation_id' => $quotation->id,
+                'exception' => $e::class,
+            ]);
+
+            return $this->error('Failed to send quotation email.', 500);
         }
     }
 

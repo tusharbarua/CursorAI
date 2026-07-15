@@ -1,0 +1,18 @@
+FROM nginx:1.27-alpine
+
+COPY docker/nginx/dokploy.conf /etc/nginx/conf.d/default.conf
+COPY docker/nginx/nginx.conf /etc/nginx/nginx.conf
+COPY backend/public /var/www/backend/public
+
+RUN rm -rf /var/cache/apk/* \
+    && ln -sfn /var/www/backend/storage/app/public /var/www/backend/public/storage \
+    && chown -R nginx:nginx /var/cache/nginx /var/www/backend/public
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD wget -q --spider http://127.0.0.1:8080/gateway-health || exit 1
+
+USER nginx
+
+CMD ["nginx", "-g", "daemon off;"]

@@ -1,27 +1,49 @@
 FROM php:8.3-fpm-alpine AS base
 
 RUN apk add --no-cache \
-    postgresql-dev \
-    libzip-dev \
-    freetype-dev \
-    libjpeg-turbo-dev \
-    libpng-dev \
-    icu-dev \
-    oniguruma-dev \
-    $PHPIZE_DEPS \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j$(nproc) \
-        pdo_pgsql \
-        pgsql \
-        zip \
+        freetype \
+        icu-libs \
+        libjpeg-turbo \
+        libpng \
+        libwebp \
+        libxml2 \
+        libzip \
+        postgresql-client \
+    && apk add --no-cache --virtual .build-deps \
+        $PHPIZE_DEPS \
+        freetype-dev \
+        icu-dev \
+        libjpeg-turbo-dev \
+        libpng-dev \
+        libwebp-dev \
+        libxml2-dev \
+        libzip-dev \
+        oniguruma-dev \
+        postgresql-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+    && docker-php-source extract \
+    && mkdir -p /tmp/dom-headers \
+    && cp /usr/src/php/ext/dom/*.h /tmp/dom-headers/ \
+    && docker-php-ext-install -j"$(nproc)" dom \
+    && mkdir -p /usr/local/include/php/ext/dom \
+    && cp /tmp/dom-headers/*.h /usr/local/include/php/ext/dom/ \
+    && docker-php-ext-install -j"$(nproc)" \
+        bcmath \
         gd \
         intl \
         mbstring \
-        bcmath \
         opcache \
-    && pecl install redis \
-    && docker-php-ext-enable redis \
-    && apk del $PHPIZE_DEPS
+        pcntl \
+        pdo_pgsql \
+        pgsql \
+        simplexml \
+        xml \
+        xmlreader \
+        xmlwriter \
+        zip \
+    && docker-php-source delete \
+    && apk del .build-deps \
+    && rm -rf /tmp/pear /var/cache/apk/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
@@ -30,20 +52,43 @@ WORKDIR /var/www/backend
 FROM base AS vendor
 
 COPY composer.json composer.lock ./
-RUN composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
+RUN composer install \
+        --no-dev \
+        --no-interaction \
+        --no-progress \
+        --no-scripts \
+        --prefer-dist \
+        --optimize-autoloader
 
 FROM base AS production
 
 COPY --from=vendor /var/www/backend/vendor ./vendor
 COPY . .
 
-RUN mkdir -p storage/app/documents storage/app/images storage/app/uploads-temp storage/app/backups \
+RUN composer dump-autoload --no-dev --classmap-authoritative --no-interaction --no-scripts \
+    && php artisan package:discover --ansi \
+    && mkdir -p \
+        storage/app/backups/db \
+        storage/app/backups/documents \
+        storage/app/documents \
+        storage/app/images \
+        storage/app/private \
+        storage/app/public \
+        storage/app/uploads-temp \
+        storage/framework/cache/data \
+        storage/framework/sessions \
+        storage/framework/views \
+        storage/logs \
     && chown -R www-data:www-data storage bootstrap/cache \
-    && chmod -R 775 storage bootstrap/cache
+    && chmod -R u=rwX,g=rX,o= storage bootstrap/cache
 
 COPY docker/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+COPY docker/entrypoint.sh /usr/local/bin/alektra-entrypoint
+
+RUN chmod 0755 /usr/local/bin/alektra-entrypoint
 
 USER www-data
 
 EXPOSE 9000
-CMD ["php-fpm"]
+ENTRYPOINT ["alektra-entrypoint"]
+CMD ["php-fpm", "-F"]
