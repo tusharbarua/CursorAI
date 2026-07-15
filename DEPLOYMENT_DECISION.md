@@ -11,6 +11,7 @@ The runtime contains:
 - `api`: non-root PHP 8.3 FPM process on port `9000`.
 - `worker`: dedicated Laravel Redis queue worker with graceful shutdown.
 - `scheduler`: dedicated Laravel scheduler process.
+- `storage-init`: one-shot root helper that initializes the persistent volume, then exits before non-root Laravel services start.
 - `redis`: authenticated Redis 7 with append-only persistence.
 - `release`: manually invoked migration service in the `release` profile.
 - PostgreSQL: an external Dokploy-managed PostgreSQL 16 database. It is never published by this Compose project.

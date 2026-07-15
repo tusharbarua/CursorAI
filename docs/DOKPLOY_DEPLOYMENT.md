@@ -22,8 +22,8 @@ In Dokploy, open the production project and create a PostgreSQL database:
 2. Set database name `alektra_erp` and application user `alektra_app`.
 3. Reuse the approved production credentials if the database already exists. Do not regenerate or replace them during application deployment.
 4. Disable public/external port exposure.
-5. Attach the database to the same Dokploy internal network as the Compose application, or use the internal hostname supplied by Dokploy.
-6. Record the internal hostname as `DB_HOST`; never use `localhost` from an application container.
+5. Confirm the database is attached to Dokploy's external `dokploy-network`. The Compose file attaches `api`, `worker`, `scheduler`, and `release` to that same network.
+6. Record the exact internal hostname shown by Dokploy as `DB_HOST`; never infer it from the display label or use `localhost` from an application container.
 7. Set `DB_SSLMODE=require` when the managed database endpoint supports TLS; otherwise use `prefer` only on the private Dokploy network.
 
 Do not seed an existing production database.
@@ -43,12 +43,16 @@ In the Dokploy production project:
 
 Generate `APP_KEY` once with `php artisan key:generate --show`. Retain it in the secret store across all deployments; changing it invalidates encrypted application data and sessions.
 
+The external Docker network named `dokploy-network` must already exist; Dokploy creates it. Do not rename it or ask Compose to create a separate network with that name.
+
 ## 4. Configure persistent storage
 
 The Compose project creates two stable Docker volumes:
 
-- `alektra_app_storage` mounted at `/var/www/backend/storage/app` in `api`, `worker`, and `scheduler`, and read-only at the same path in `gateway`.
+- `alektra_app_storage` initialized by `storage-init`, mounted at `/var/www/backend/storage/app` in `api`, `worker`, `scheduler`, and `release`, and read-only at the same path in `gateway`.
 - `alektra_redis_data` mounted at `/data` in Redis.
+
+The one-shot `storage-init` service creates required Laravel storage directories and assigns them to the non-root PHP runtime before dependent services start. A successful exit is expected; do not configure it to restart continuously.
 
 Do not create duplicate Dokploy mounts for those paths. Confirm both volumes exist after the first deployment and never use `docker compose down --volumes`. Include `alektra_app_storage` in off-host VPS backups.
 
@@ -95,7 +99,7 @@ Never substitute `migrate:fresh`, `migrate:refresh`, `db:wipe`, or `db:seed`.
 
 In Dokploy, confirm:
 
-- `gateway`, `frontend`, `api`, `worker`, `scheduler`, and `redis` are running.
+- `gateway`, `frontend`, `api`, `worker`, `scheduler`, and `redis` are running; `storage-init` exited successfully.
 - `gateway`, `frontend`, `api`, and `redis` health checks are healthy.
 - Worker logs show queue processing without repeated crashes.
 - Scheduler logs show the scheduler loop without overlapping duplicate instances.

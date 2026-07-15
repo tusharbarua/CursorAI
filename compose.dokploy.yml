@@ -7,6 +7,8 @@ x-backend-environment: &backend-environment
   APP_URL: ${APP_URL:-https://erp.alektraepc.com}
   FRONTEND_URL: ${FRONTEND_URL:-https://erp.alektraepc.com}
   PUBLIC_WEBSITE: ${PUBLIC_WEBSITE:-alektraepc.com}
+  QUOTATION_VERIFICATION_URL_BASE: ${QUOTATION_VERIFICATION_URL_BASE:-https://erp.alektraepc.com/verify/quotation}
+  CERTIFICATE_VERIFICATION_URL_BASE: ${CERTIFICATE_VERIFICATION_URL_BASE:-https://erp.alektraepc.com/certificate/verify}
   TRUSTED_PROXIES: ${TRUSTED_PROXIES:-*}
   TRUSTED_HOSTS: ${TRUSTED_HOSTS:-erp.alektraepc.com}
   CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://erp.alektraepc.com}
@@ -49,6 +51,7 @@ x-backend-environment: &backend-environment
   AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-ap-southeast-1}
   AWS_BUCKET: ${AWS_BUCKET:-}
   AWS_IMAGES_BUCKET: ${AWS_IMAGES_BUCKET:-}
+  AWS_URL: ${AWS_URL:-}
   AWS_ENDPOINT: ${AWS_ENDPOINT:-}
   AWS_USE_PATH_STYLE_ENDPOINT: ${AWS_USE_PATH_STYLE_ENDPOINT:-false}
   AUTOMATED_BACKUPS_ENABLED: ${AUTOMATED_BACKUPS_ENABLED:-false}
@@ -66,11 +69,17 @@ services:
     expose:
       - "8080"
     volumes:
-      - app_storage:/var/www/backend/storage/app:ro
+      - type: volume
+        source: app_storage
+        target: /var/www/backend/storage/app
+        read_only: true
+        volume:
+          nocopy: true
     restart: unless-stopped
     stop_grace_period: 30s
     networks:
       - alektra
+      - dokploy-network
 
   frontend:
     build:
@@ -90,6 +99,32 @@ services:
     networks:
       - alektra
 
+  storage-init:
+    image: alektra-erp-backend:${APP_BUILD_ID:-production}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mkdir -p
+        /var/www/backend/storage/app/backups/db
+        /var/www/backend/storage/app/backups/documents
+        /var/www/backend/storage/app/documents
+        /var/www/backend/storage/app/images
+        /var/www/backend/storage/app/private
+        /var/www/backend/storage/app/public
+        /var/www/backend/storage/app/uploads-temp
+        && chown -R www-data:www-data /var/www/backend/storage/app
+        && chmod -R u=rwX,g=rX,o= /var/www/backend/storage/app
+    volumes:
+      - type: volume
+        source: app_storage
+        target: /var/www/backend/storage/app
+        volume:
+          nocopy: true
+    restart: "no"
+    networks:
+      - alektra
+
   api:
     image: alektra-erp-backend:${APP_BUILD_ID:-production}
     build:
@@ -99,10 +134,16 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
     expose:
       - "9000"
     volumes:
-      - app_storage:/var/www/backend/storage/app
+      - type: volume
+        source: app_storage
+        target: /var/www/backend/storage/app
+        volume:
+          nocopy: true
     healthcheck:
       test: ["CMD", "php-fpm", "-t"]
       interval: 30s
@@ -113,6 +154,7 @@ services:
     stop_grace_period: 60s
     networks:
       - alektra
+      - dokploy-network
 
   worker:
     image: alektra-erp-backend:${APP_BUILD_ID:-production}
@@ -130,12 +172,19 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
     volumes:
-      - app_storage:/var/www/backend/storage/app
+      - type: volume
+        source: app_storage
+        target: /var/www/backend/storage/app
+        volume:
+          nocopy: true
     restart: unless-stopped
     stop_grace_period: 660s
     networks:
       - alektra
+      - dokploy-network
 
   scheduler:
     image: alektra-erp-backend:${APP_BUILD_ID:-production}
@@ -144,12 +193,19 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
     volumes:
-      - app_storage:/var/www/backend/storage/app
+      - type: volume
+        source: app_storage
+        target: /var/www/backend/storage/app
+        volume:
+          nocopy: true
     restart: unless-stopped
     stop_grace_period: 60s
     networks:
       - alektra
+      - dokploy-network
 
   release:
     profiles: ["release"]
@@ -159,11 +215,18 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
     volumes:
-      - app_storage:/var/www/backend/storage/app
+      - type: volume
+        source: app_storage
+        target: /var/www/backend/storage/app
+        volume:
+          nocopy: true
     restart: "no"
     networks:
       - alektra
+      - dokploy-network
 
   redis:
     image: redis:7-alpine
@@ -194,3 +257,5 @@ volumes:
 networks:
   alektra:
     driver: bridge
+  dokploy-network:
+    external: true
