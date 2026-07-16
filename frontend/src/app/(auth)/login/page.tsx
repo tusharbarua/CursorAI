@@ -19,6 +19,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import api from "@/lib/api";
+import { loginEndpointPath } from "@/lib/api-base-url";
+import { getLoginErrorMessage, parseLoginSuccess } from "@/lib/auth-login";
 import { getDefaultHomeRoute } from "@/lib/default-home-route";
 import { useAuthStore } from "@/stores/auth-store";
 import type { ApiSuccessResponse, AuthLoginResponse } from "@/types/api";
@@ -49,15 +51,15 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginForm) => {
     try {
       const response = await api.post<ApiSuccessResponse<AuthLoginResponse>>(
-        "/auth/login",
+        loginEndpointPath(),
         data
       );
-      const payload = response.data.data;
-      setAuth(payload.token, payload.user);
+      const { token, user } = parseLoginSuccess(response);
+      setAuth(token, user);
       toast.success("Welcome back!");
-      router.push(getDefaultHomeRoute(payload.user));
-    } catch {
-      toast.error("Invalid credentials or server unavailable");
+      router.push(getDefaultHomeRoute(user));
+    } catch (error) {
+      toast.error(getLoginErrorMessage(error));
     }
   };
 

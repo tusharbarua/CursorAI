@@ -5,12 +5,13 @@ import { CheckCircle2, ShieldCheck, XCircle } from "lucide-react";
 import { useParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getResolvedApiBaseUrl } from "@/lib/api-base-url";
 import type { ApiSuccessResponse } from "@/types/api";
 import type { PublicCertificateVerification } from "@/types/certificates";
 
 async function fetchVerification(certificateNumber: string): Promise<PublicCertificateVerification> {
   const response = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL ?? "/api/v1"}/public/certificate/verify/${encodeURIComponent(certificateNumber)}`,
+    `${getResolvedApiBaseUrl()}/public/certificate/verify/${encodeURIComponent(certificateNumber)}`,
     { headers: { Accept: "application/json" } }
   );
   const payload = await response.json();

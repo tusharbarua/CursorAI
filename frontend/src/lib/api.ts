@@ -1,8 +1,9 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
+import { getResolvedApiBaseUrl } from "@/lib/api-base-url";
 import { isRetryableError } from "@/lib/api-retry";
 
-// Relative URL routes through nginx on the same host/port (local Docker and production).
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
+// Baked at build time via NEXT_PUBLIC_API_URL (must end with /api/v1).
+const API_URL = getResolvedApiBaseUrl();
 
 if (typeof window !== "undefined") {
   // Remove credentials persisted by releases prior to session-scoped token storage.

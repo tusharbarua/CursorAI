@@ -1,3 +1,4 @@
+import { getResolvedApiBaseUrl } from "@/lib/api-base-url";
 import api from "@/lib/api";
 import type { ApiSuccessResponse } from "@/types/api";
 import type {
@@ -27,12 +28,12 @@ function multipartConfig() {
 }
 
 export function attachmentPreviewUrl(projectId: number, attachmentId: number) {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
+  const apiUrl = getResolvedApiBaseUrl();
   return `${apiUrl}${base(projectId)}/attachments/${attachmentId}/preview`;
 }
 
 export function attachmentDownloadUrl(projectId: number, attachmentId: number) {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
+  const apiUrl = getResolvedApiBaseUrl();
   return `${apiUrl}${base(projectId)}/attachments/${attachmentId}/download`;
 }
 
@@ -181,7 +182,7 @@ export async function generateExpensePdf(
 }
 
 export function expensePdfUrl(projectId: number, reportId: number) {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
+  const apiUrl = getResolvedApiBaseUrl();
   return `${apiUrl}/projects/${projectId}/expense-tracking/reports/${reportId}/pdf`;
 }
 
