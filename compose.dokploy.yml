@@ -103,21 +103,7 @@ services:
   storage-init:
     image: alektra-erp-backend:${APP_BUILD_ID:-production}
     user: "0:0"
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - >-
-        mkdir -p
-        /var/www/backend/storage/app/backups/db
-        /var/www/backend/storage/app/backups/documents
-        /var/www/backend/storage/app/documents
-        /var/www/backend/storage/app/images
-        /var/www/backend/storage/app/private/quotations
-        /var/www/backend/storage/app/public/quotation-templates
-        /var/www/backend/storage/app/uploads-temp
-        && chown -R www-data:www-data /var/www/backend/storage/app
-        && chmod -R u=rwX,g=rX,o= /var/www/backend/storage/app
-        && chmod -R u=rwX,g=rX,o=rX /var/www/backend/storage/app/public
-        && echo "[storage-init] persistent volume ready for www-data; public disk world-readable for gateway"
+    entrypoint: ["/usr/local/bin/alektra-init-storage-volume"]
     volumes:
       - type: volume
         source: app_storage

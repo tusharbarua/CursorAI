@@ -52,7 +52,7 @@ The Compose project creates two stable Docker volumes:
 - `alektra_app_storage` initialized by `storage-init`, mounted at `/var/www/backend/storage/app` in `api`, `worker`, `scheduler`, and `release`, and read-only at the same path in `gateway`.
 - `alektra_redis_data` mounted at `/data` in Redis.
 
-The one-shot `storage-init` service creates required Laravel storage directories and assigns them to the non-root PHP runtime (`www-data`) before dependent services start. `storage/app/public` is also made world-readable so the gateway `nginx` user (different UID) can serve `/storage/*` static assets. A successful exit is expected; do not configure it to restart continuously.
+The one-shot `storage-init` service runs `alektra-init-storage-volume` as root before dependent services start. It assigns ownership to `www-data`, sets `storage/app` to mode `751` (so Nginx UID 101 can traverse), `storage/app/public` directories to `755` and files to `644`, keeps `storage/app/private` non-world-accessible, then verifies read access as UID/GID `101` via `su-exec`. A successful exit is expected; do not configure it to restart continuously. Never use mode `777`.
 
 `public/storage -> /var/www/backend/storage/app/public` is created at **image build time** in both the API and gateway images. Do not run `php artisan storage:link` at runtime — `public/` is not writable by `www-data`, and the API entrypoint validates the baked-in symlink plus volume writability on every start.
 
