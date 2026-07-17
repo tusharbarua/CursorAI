@@ -119,11 +119,23 @@ In Dokploy, confirm:
 
 1. Confirm the release commit is on `main`.
 2. Run `scripts/predeploy-check.sh`; retain the validated dump and checksum off-host.
-3. Review pending migrations with `php artisan migrate:status`.
-4. Trigger a Dokploy rebuild/deploy.
-5. Run the release migration exactly once.
-6. Restart the worker so it loads the new code.
-7. Run `scripts/postdeploy-smoke-test.sh` and a representative authenticated workflow.
+3. Trigger a Dokploy rebuild/deploy (rebuild the `api` image so entrypoint changes apply).
+4. On each deploy the `api` container runs pending migrations and the idempotent `ProductCategoryMasterSeeder` automatically (`BOOTSTRAP_DATABASE=true` in `compose.dokploy.yml`). Check `api` logs for `[alektra-entrypoint] Ensuring product category master data…`.
+5. Restart the worker so it loads the new code.
+6. Run `scripts/postdeploy-smoke-test.sh` and a representative authenticated workflow.
+
+Optional manual one-off (same as API boot bootstrap):
+
+```bash
+docker compose -f compose.dokploy.yml exec api php artisan migrate --force --no-interaction
+docker compose -f compose.dokploy.yml exec api php artisan db:seed --class=ProductCategoryMasterSeeder --force --no-interaction
+```
+
+Or the legacy release profile:
+
+```bash
+docker compose -f compose.dokploy.yml --profile release run --rm release
+```
 
 Do not enable unattended deployment until backup verification, migration review, smoke tests, and rollback ownership are automated.
 

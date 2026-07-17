@@ -131,7 +131,9 @@ services:
     build:
       context: backend
       dockerfile: ../docker/php/Dockerfile.prod
-    environment: *backend-environment
+    environment:
+      <<: *backend-environment
+      BOOTSTRAP_DATABASE: "true"
     depends_on:
       redis:
         condition: service_healthy

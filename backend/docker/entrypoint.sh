@@ -15,6 +15,16 @@ mkdir -p \
     storage/logs \
     bootstrap/cache
 
+# Production Dokploy deploys run `compose up` only — the optional `release` profile
+# is not executed automatically. Bootstrap the database from the API container on boot.
+if [ "${BOOTSTRAP_DATABASE:-false}" = "true" ]; then
+    echo "[alektra-entrypoint] Applying pending migrations…"
+    php artisan migrate --force --no-interaction
+
+    echo "[alektra-entrypoint] Ensuring product category master data…"
+    php artisan db:seed --class=ProductCategoryMasterSeeder --force --no-interaction
+fi
+
 php artisan config:cache --no-interaction
 php artisan event:cache --no-interaction
 php artisan route:cache --no-interaction
