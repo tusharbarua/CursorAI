@@ -44,11 +44,9 @@
                 <div class="cover-signature-email">{{ $cover['preparedByEmail'] }}</div>
             </td>
             <td class="cover-qr" width="45%" valign="bottom">
-                <div class="cover-qr-label">Online Verification</div>
-                @if(!empty($qrUrl))
-                    <img src="{{ $qrUrl }}" class="cover-qr-image" alt="Verification QR Code">
-                @endif
+                <div class="cover-qr-label">Document Reference</div>
                 <div class="cover-qr-ref">{{ $cover['quotationReference'] }}</div>
+                <div style="font-size:7px;color:#64748b;margin-top:4px;">Verification QR is on the last page</div>
             </td>
         </tr>
     </table>

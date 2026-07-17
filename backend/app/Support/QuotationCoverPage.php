@@ -23,11 +23,7 @@ class QuotationCoverPage
             '/'
         );
 
-        if ($quotation->verification_code) {
-            return "{$verificationBase}/{$quotation->verification_code}";
-        }
-
-        return "{$verificationBase}/{$quotation->quotation_number}";
+        return QuotationVerification::publicUrl($quotation, $verificationBase);
     }
 
     /**
@@ -38,7 +34,9 @@ class QuotationCoverPage
         $styling = $template?->styling ?? [];
         $brandColor = $styling['primary_color'] ?? self::BRAND_COLOR;
         $verificationUrl = self::resolveVerificationUrl($quotation, $template);
-        $qrDataUri = PdfQrCode::dataUri($verificationUrl, 120);
+
+        // Single QR only — generated once for the footer verification section.
+        $qrDataUri = PdfQrCode::dataUri($verificationUrl, 110);
 
         $coverPath = $styling['cover_image_path'] ?? self::DEFAULT_COVER_IMAGE;
         $coverAbsolute = PdfImage::resolvePublicStoragePath($coverPath, self::DEFAULT_COVER_IMAGE);

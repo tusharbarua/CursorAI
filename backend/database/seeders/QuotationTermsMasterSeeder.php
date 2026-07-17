@@ -18,6 +18,22 @@ class QuotationTermsMasterSeeder extends Seeder
                 ->first();
 
             if ($existingDefault) {
+                // Backfill clauses only when the default set is completely empty
+                // (e.g. created by the settings "Initialize" button without clauses).
+                // Never touch customized production terms.
+                $clauseCount = QuotationTermClause::query()
+                    ->where('quotation_terms_id', $existingDefault->id)
+                    ->count();
+
+                if ($clauseCount === 0) {
+                    if (blank($existingDefault->intro)) {
+                        $existingDefault->update([
+                            'intro' => 'The following terms and conditions apply to this solar EPC quotation. By accepting this proposal, the client agrees to the terms outlined below.',
+                        ]);
+                    }
+                    $this->seedClauses($organization->id, $existingDefault->id);
+                }
+
                 return;
             }
 
@@ -31,6 +47,12 @@ class QuotationTermsMasterSeeder extends Seeder
                 'intro' => 'The following terms and conditions apply to this solar EPC quotation. By accepting this proposal, the client agrees to the terms outlined below.',
             ]);
 
+            $this->seedClauses($organization->id, $terms->id);
+        });
+    }
+
+    protected function seedClauses(int $organizationId, int $termsId): void
+    {
             $clauses = [
                 ['title' => 'Payment Terms', 'content' => '50% of the total contract value shall be paid as advance upon acceptance of this quotation. 40% shall be payable before delivery of major equipment (panels, inverters). The remaining 10% shall be due upon successful commissioning, net metering approval (if applicable), and project handover.'],
                 ['title' => 'Delivery & Installation Timeline', 'content' => 'Material delivery shall commence within 7-14 working days of receiving the advance payment, subject to stock availability. Installation shall be completed within 15-30 working days from material delivery, depending on system size and site conditions.'],
@@ -48,14 +70,13 @@ class QuotationTermsMasterSeeder extends Seeder
 
             foreach ($clauses as $index => $clause) {
                 QuotationTermClause::query()->create([
-                    'organization_id' => $organization->id,
-                    'quotation_terms_id' => $terms->id,
+                    'organization_id' => $organizationId,
+                    'quotation_terms_id' => $termsId,
                     'title' => $clause['title'],
                     'content' => $clause['content'],
                     'sort_order' => $index,
                     'is_enabled' => true,
                 ]);
             }
-        });
     }
 }

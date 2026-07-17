@@ -14,6 +14,7 @@ class ProductionMasterDataSeeder extends Seeder
             RolePermissionMasterSeeder::class,
             QuotationTemplateMasterSeeder::class,
             QuotationTermsMasterSeeder::class,
+            ChartOfAccountsMasterSeeder::class,
         ]);
     }
 }

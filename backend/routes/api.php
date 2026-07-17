@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\PublicCertificateVerifyController;
+use App\Http\Controllers\Api\V1\PublicQuotationVerifyController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\FieldSyncController;
 use App\Http\Controllers\Api\V1\HealthController;
@@ -72,6 +73,12 @@ Route::prefix('v1')->group(function () {
         ->name('system.health');
     Route::get('public/certificate/verify/{certificateNumber}', [PublicCertificateVerifyController::class, 'show'])
         ->name('public.certificate.verify');
+    Route::get('public/quotations/verify/{token}', [PublicQuotationVerifyController::class, 'show'])
+        ->middleware('throttle:30,1')
+        ->name('public.quotations.verify');
+    Route::get('public/quotations/verify/{token}/pdf', [PublicQuotationVerifyController::class, 'pdf'])
+        ->middleware('throttle:20,1')
+        ->name('public.quotations.verify.pdf');
 
     Route::prefix('auth')->group(function () {
         Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
@@ -162,6 +169,7 @@ Route::prefix('v1')->group(function () {
             Route::post('quotations/{quotation}/outcome/unsold', [QuotationController::class, 'markUnsold'])->name('quotations.outcome.unsold');
             Route::post('quotations/{quotation}/outcome/sold', [QuotationController::class, 'markSold'])->name('quotations.outcome.sold');
             Route::post('quotations/{quotation}/outcome/archive', [QuotationController::class, 'archive'])->name('quotations.outcome.archive');
+            Route::post('quotations/{quotation}/verification/revoke', [QuotationController::class, 'revokeVerification'])->name('quotations.verification.revoke');
             Route::get('quotations/{quotation}/versions', [QuotationController::class, 'versions'])->name('quotations.versions');
             Route::get('quotations/{quotation}/costing', [QuotationCostingController::class, 'show'])->name('quotations.costing.show');
             Route::put('quotations/{quotation}/costing', [QuotationCostingController::class, 'update'])->name('quotations.costing.update');

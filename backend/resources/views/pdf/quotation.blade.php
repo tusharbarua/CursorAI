@@ -449,12 +449,12 @@
                     @include('pdf.partials.quotation-proposal-signature', ['proposalSignature' => $proposalSignature])
                 </td>
                 <td width="40%" class="qr-box" valign="bottom">
-                    @if($quotation->verification_code)
-                        @if($qrUrl)
-                            <img src="{{ $qrUrl }}" alt="QR Code">
-                        @endif
-                        <div class="verify-code">{{ $quotation->verification_code }}</div>
-                        <div style="font-size:7px;color:#64748b;">Scan to verify authenticity</div>
+                    @if(!empty($qrUrl))
+                        <img src="{{ $qrUrl }}" alt="Verification QR Code">
+                    @endif
+                    <div style="font-size:8px;color:#0f172a;margin-top:4px;">Scan to verify this quotation and view the issued document.</div>
+                    @if(!empty($verificationUrl))
+                        <div style="font-size:6px;color:#64748b;word-break:break-all;margin-top:3px;">{{ $verificationUrl }}</div>
                     @endif
                 </td>
             </tr>

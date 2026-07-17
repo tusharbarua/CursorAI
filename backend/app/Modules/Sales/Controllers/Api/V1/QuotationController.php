@@ -402,6 +402,41 @@ class QuotationController extends ApiController
         return $this->success(new QuotationResource($quotation), 'Quotation archived');
     }
 
+    public function revokeVerification(Request $request, Quotation $quotation): JsonResponse
+    {
+        if (! \App\Support\QuotationVerificationAuthorization::canRevoke($request->user())) {
+            return $this->error('Only Super Admin can revoke quotation verification.', 403);
+        }
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'internal_note' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        try {
+            $quotation = \App\Support\QuotationVerification::revoke(
+                $quotation,
+                $request->user()->id,
+                $validated['reason'],
+                $validated['internal_note'] ?? null
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        Log::info('quotation.verification.revoked', [
+            'quotation' => $quotation->quotation_number,
+            'revision' => $quotation->revision_number,
+            'revoked_by' => $request->user()->id,
+            'reason' => $validated['reason'],
+        ]);
+
+        return $this->success(
+            new QuotationResource($this->quotations->loadFull($quotation)),
+            'Quotation verification revoked'
+        );
+    }
+
     public function versions(Quotation $quotation): JsonResponse
     {
         return $this->success(

@@ -27,7 +27,10 @@ class Quotation extends Model
         'total_amount', 'currency', 'capacity_kw', 'terms', 'custom_terms_html',
         'internal_notes', 'customer_notes', 'solar_summary',
         'converted_invoice_id', 'converted_project_id',
-        'sent_at', 'approved_at', 'rejected_at', 'approved_by', 'verification_code', 'created_by',
+        'sent_at', 'approved_at', 'rejected_at', 'approved_by', 'verification_code', 'verification_token',
+        'terms_snapshot', 'issued_pdf_path', 'issued_pdf_hash', 'issued_pdf_at', 'content_checksum',
+        'verification_revoked_at', 'verification_revoked_by', 'verification_revoke_reason', 'verification_revoke_note',
+        'superseded_at', 'superseded_by_token', 'created_by',
         'outcome_status', 'outcome_at', 'outcome_by', 'archived_at',
     ];
 
@@ -43,12 +46,26 @@ class Quotation extends Model
             'is_guest_customer' => 'boolean',
             'capacity_kw' => 'decimal:4',
             'solar_summary' => 'array',
+            'terms_snapshot' => 'array',
             'sent_at' => 'datetime',
             'approved_at' => 'datetime',
             'rejected_at' => 'datetime',
             'outcome_at' => 'datetime',
             'archived_at' => 'datetime',
+            'issued_pdf_at' => 'datetime',
+            'verification_revoked_at' => 'datetime',
+            'superseded_at' => 'datetime',
         ]);
+    }
+
+    public function issuedArchives(): HasMany
+    {
+        return $this->hasMany(QuotationIssuedArchive::class);
+    }
+
+    public function revokedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'verification_revoked_by');
     }
 
     public function outcomeByUser(): BelongsTo

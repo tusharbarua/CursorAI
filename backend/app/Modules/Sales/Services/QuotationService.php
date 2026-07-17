@@ -16,7 +16,9 @@ use App\Modules\Sales\Models\QuotationLine;
 use App\Modules\Sales\Models\QuotationVersion;
 use App\Support\BatteryProductSpecs;
 use App\Support\DocumentSequenceService;
+use App\Support\QuotationTermsSnapshot;
 use App\Support\QuotationValidity;
+use App\Support\QuotationVerification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -117,12 +119,18 @@ class QuotationService
             $data['created_by'] = $userId;
             unset($data['quotation_number']);
             $data['verification_code'] = $data['verification_code'] ?? Str::upper(Str::random(12));
+            $data['verification_token'] = $data['verification_token'] ?? Str::lower(bin2hex(random_bytes(32)));
             $data['status'] = $data['status'] ?? 'draft';
             $data['revision_number'] = $data['revision_number'] ?? 1;
 
             if (empty($data['quotation_template_id'])) {
                 $defaultTemplate = $this->templates->getDefault($organizationId);
                 $data['quotation_template_id'] = $defaultTemplate?->id;
+            }
+
+            if (empty($data['terms_snapshot']) && ! empty($data['quotation_terms_id'])) {
+                $terms = \App\Modules\Sales\Models\QuotationTerm::query()->find($data['quotation_terms_id']);
+                $data['terms_snapshot'] = QuotationTermsSnapshot::capture($terms);
             }
 
             $lines = $this->mergeInventoryLines($lines);
@@ -208,6 +216,18 @@ class QuotationService
                 }
             }
 
+            if (array_key_exists('quotation_terms_id', $data) || empty($quotation->terms_snapshot)) {
+                $termsId = $data['quotation_terms_id'] ?? $quotation->quotation_terms_id;
+                if ($termsId) {
+                    $terms = \App\Modules\Sales\Models\QuotationTerm::query()->find($termsId);
+                    $data['terms_snapshot'] = QuotationTermsSnapshot::capture($terms);
+                }
+            }
+
+            // Invalidate cached checksum so next download regenerates and supersedes the issued PDF.
+            // Keep issued_pdf_* so existing QR links remain resolvable until the new PDF is issued.
+            $data['content_checksum'] = null;
+
             $quotation->update($data);
 
             if ($lines !== null) {
@@ -251,6 +271,8 @@ class QuotationService
 
         $quotation->update([
             'revision_number' => $quotation->revision_number + 1,
+            'content_checksum' => null,
+            // Keep issued_pdf_* + verification_token until the new PDF is successfully issued.
         ]);
 
         return $version->load('creator');

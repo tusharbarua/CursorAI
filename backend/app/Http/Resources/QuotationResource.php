@@ -63,6 +63,17 @@ class QuotationResource extends BaseApiResource
             'customer_notes' => $this->customer_notes,
             'solar_summary' => $this->solar_summary,
             'verification_code' => $this->verification_code,
+            'verification_token' => $this->verification_token,
+            'issued_pdf_path' => $this->issued_pdf_path,
+            'issued_pdf_hash' => $this->issued_pdf_hash,
+            'issued_pdf_at' => $this->issued_pdf_at?->toIso8601String(),
+            'verification_revoked_at' => $this->verification_revoked_at?->toIso8601String(),
+            'verification_revoked_by' => $this->verification_revoked_by,
+            'verification_revoke_reason' => $this->verification_revoke_reason,
+            'verification_revoke_note' => $this->verification_revoke_note,
+            'verification_public_url' => $this->verification_token
+                ? rtrim((string) config('quotation_verification.url_base'), '/').'/'.$this->verification_token
+                : null,
             'converted_invoice_id' => $this->converted_invoice_id,
             'converted_project_id' => $this->converted_project_id,
             'converted_invoice' => $this->whenLoaded('convertedInvoice'),

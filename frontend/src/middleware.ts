@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const publicPaths = ["/login", "/forgot-password", "/reset-password", "/verify-email", "/certificate/verify"];
+const publicPaths = ["/login", "/forgot-password", "/reset-password", "/verify-email", "/certificate/verify", "/verify/quotation"];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
