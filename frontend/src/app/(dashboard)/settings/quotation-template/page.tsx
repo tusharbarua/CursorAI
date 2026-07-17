@@ -79,6 +79,21 @@ export default function QuotationTemplateSettingsPage() {
     onError: (err) => toast.error(getApiErrorMessage(err, "Failed to save template")),
   });
 
+  const initializeMutation = useMutation({
+    mutationFn: async () => {
+      await api.post("/sales/quotation-templates", {
+        name: "Alektra Default Solar EPC",
+        is_default: true,
+        is_active: true,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["quotation-templates"] });
+      toast.success("Quotation template initialized");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to initialize template")),
+  });
+
   const uploadFile = async (endpoint: "logo" | "cover" | "watermark" | "signature", file: File, field: string) => {
     if (!defaultTemplate || !canUploadLogo) return;
     const fd = new FormData();
@@ -101,7 +116,16 @@ export default function QuotationTemplateSettingsPage() {
   if (!defaultTemplate) {
     return (
       <div className="p-6">
-        <p className="text-muted-foreground">No quotation template found. Run database seeders first.</p>
+        <p className="mb-3 text-muted-foreground">No quotation template found.</p>
+        {canEditTemplate && (
+          <Button
+            className="bg-emerald-600 hover:bg-emerald-500"
+            onClick={() => initializeMutation.mutate()}
+            disabled={initializeMutation.isPending}
+          >
+            {initializeMutation.isPending ? "Initializing…" : "Initialize default template"}
+          </Button>
+        )}
       </div>
     );
   }

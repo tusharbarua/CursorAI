@@ -73,6 +73,7 @@ class UpdateProductRequest extends FormRequest
             'model_number' => ['nullable', 'string', 'max:100'],
             'origin' => ['nullable', 'string', 'max:100'],
             'inverter_type' => ['nullable', 'string', 'in:Ongrid,Hybrid,Offgrid'],
+            'hybrid_voltage_level' => ['nullable', 'string', 'required_if:inverter_type,Hybrid', 'in:hybrid-low-voltage,hybrid-high-voltage'],
             'capacity_kw' => ['nullable', 'numeric', 'min:0'],
             'mppt_count' => ['nullable', 'integer', 'min:0'],
             'strings_per_inverter' => ['nullable', 'integer', 'min:0'],

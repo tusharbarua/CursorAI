@@ -327,9 +327,16 @@ export function ProductFormDialog({
         }
       }
 
-      if (name === "inverter_type" && value === "Ongrid") {
-        next.battery_input_voltage_v = "";
-        next.backup_power_capacity_kw = "";
+      if (name === "inverter_type") {
+        if (value === "Ongrid") {
+          next.battery_input_voltage_v = "";
+          next.backup_power_capacity_kw = "";
+          next.hybrid_voltage_level = "";
+        } else if (value === "Offgrid") {
+          next.hybrid_voltage_level = "";
+        } else if (value === "Hybrid" && !next.hybrid_voltage_level) {
+          next.hybrid_voltage_level = "hybrid-low-voltage";
+        }
       }
 
       if (

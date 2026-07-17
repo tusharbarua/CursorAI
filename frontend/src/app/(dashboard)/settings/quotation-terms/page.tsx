@@ -330,6 +330,7 @@ function TermsEditor({ terms, canEdit }: TermsEditorProps) {
 }
 
 export default function QuotationTermsSettingsPage() {
+  const queryClient = useQueryClient();
   const { isLoading: authLoading, user: bootstrappedUser } = useAuthBootstrap();
   const storeUser = useAuthStore((s) => s.user);
   const currentUser = bootstrappedUser ?? storeUser;
@@ -352,6 +353,23 @@ export default function QuotationTermsSettingsPage() {
       );
       return detailed;
     },
+  });
+
+  const initializeMutation = useMutation({
+    mutationFn: async () => {
+      await api.post("/sales/quotation-terms", {
+        name: "Standard Solar EPC Terms",
+        category: "solar_epc",
+        is_default: true,
+        is_active: true,
+        include_in_pdf: true,
+      });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["quotation-terms-full"] });
+      toast.success("Quotation terms initialized");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to initialize terms")),
   });
 
   if (authLoading || isLoading) {
@@ -389,8 +407,17 @@ export default function QuotationTermsSettingsPage() {
         termsList.map((terms) => <TermsEditor key={terms.id} terms={terms} canEdit={canEdit} />)
       ) : (
         <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            No terms sets found for your organization. Run database seeders or contact an administrator.
+          <CardContent className="space-y-3 py-8 text-center text-sm text-muted-foreground">
+            <p>No terms sets found for your organization.</p>
+            {canEdit && (
+              <Button
+                className="bg-emerald-600 hover:bg-emerald-500"
+                onClick={() => initializeMutation.mutate()}
+                disabled={initializeMutation.isPending}
+              >
+                {initializeMutation.isPending ? "Initializing…" : "Initialize default terms"}
+              </Button>
+            )}
           </CardContent>
         </Card>
       )}

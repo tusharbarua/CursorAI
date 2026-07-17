@@ -1,0 +1,195 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Role;
+use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
+
+/**
+ * Production-safe role & permission bootstrap (guard: web).
+ */
+class RolePermissionMaster
+{
+    /** @var array<string, array<string>> */
+    private static array $modules = [
+        'core' => ['users', 'roles', 'settings', 'financial-years', 'audit-logs'],
+        'accounting' => ['chart-of-accounts', 'journal-entries', 'bank-accounts', 'reports', 'fiscal-periods'],
+        'sales' => ['customers', 'leads', 'quotations', 'proposals', 'sales-orders', 'invoices', 'delivery-challans', 'suppliers'],
+        'inventory' => ['warehouses', 'products', 'stock-levels', 'stock-movements', 'stock-transfers'],
+        'procurement' => ['purchase-requests', 'rfqs', 'purchase-orders', 'vendor-bills'],
+        'projects' => ['projects', 'project-tasks', 'project-milestones', 'net-metering', 'site-visits', 'documents', 'installation-certificates', 'project-expenses'],
+        'solar' => ['bom-templates', 'project-boms', 'calculators'],
+        'hr' => [
+            'employees', 'departments', 'designations', 'shifts', 'attendances',
+            'leave-requests', 'leave-types', 'leave-balances', 'payroll-runs', 'payroll-periods',
+            'payslips', 'salary-structures', 'appraisal-cycles', 'employee-kpis', 'employee-documents', 'expense-claims',
+        ],
+        'documents' => ['document-folders', 'documents'],
+        'reporting' => ['reports', 'dashboard'],
+        'notifications' => ['notifications'],
+    ];
+
+    /** @var array<string, array{financial: bool, description: string}> */
+    private static array $roles = [
+        'super-admin' => ['financial' => true, 'description' => 'Super Admin'],
+        'director' => ['financial' => true, 'description' => 'Director'],
+        'accounts' => ['financial' => true, 'description' => 'Accounts'],
+        'sales' => ['financial' => false, 'description' => 'Sales'],
+        'procurement' => ['financial' => false, 'description' => 'Procurement'],
+        'store-manager' => ['financial' => false, 'description' => 'Store Manager'],
+        'engineer' => ['financial' => false, 'description' => 'Engineer'],
+        'hr' => ['financial' => true, 'description' => 'HR'],
+        'viewer' => ['financial' => false, 'description' => 'Viewer'],
+    ];
+
+    /**
+     * @return array{permissions_created: int, roles_created: int, roles_synced: int}
+     */
+    public static function ensure(): array
+    {
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $stats = ['permissions_created' => 0, 'roles_created' => 0, 'roles_synced' => 0];
+
+        DB::transaction(function () use (&$stats) {
+            $actions = ['view', 'create', 'update', 'delete', 'approve', 'reject', 'export'];
+
+            foreach (self::$modules as $module => $resources) {
+                foreach ($resources as $resource) {
+                    foreach ($actions as $action) {
+                        $permission = Permission::firstOrCreate(
+                            ['name' => "{$module}.{$resource}.{$action}", 'guard_name' => 'web'],
+                            ['module' => $module]
+                        );
+                        if ($permission->wasRecentlyCreated) {
+                            $stats['permissions_created']++;
+                        }
+                    }
+                }
+            }
+
+            Permission::firstOrCreate(
+                ['name' => 'inventory.products.manage', 'guard_name' => 'web'],
+                ['module' => 'inventory']
+            );
+
+            Permission::firstOrCreate(
+                ['name' => 'sales.quotation-costing.view', 'guard_name' => 'web'],
+                ['module' => 'sales']
+            );
+            Permission::firstOrCreate(
+                ['name' => 'sales.quotation-costing.update', 'guard_name' => 'web'],
+                ['module' => 'sales']
+            );
+
+            $all = Permission::where('guard_name', 'web')->get();
+            $rolePermissions = self::defaultRolePermissions($all);
+
+            foreach (self::$roles as $roleName => $meta) {
+                $role = Role::firstOrCreate(
+                    ['name' => $roleName, 'guard_name' => 'web'],
+                    [
+                        'has_financial_access' => $meta['financial'],
+                        'description' => $meta['description'],
+                    ]
+                );
+
+                if ($role->wasRecentlyCreated) {
+                    $stats['roles_created']++;
+                }
+
+                $role->fill([
+                    'has_financial_access' => $meta['financial'],
+                    'description' => $meta['description'],
+                ])->save();
+
+                $shouldSync = $roleName === 'super-admin' || $role->permissions()->count() === 0;
+
+                if ($shouldSync) {
+                    $role->syncPermissions($rolePermissions[$roleName] ?? collect());
+                    $stats['roles_synced']++;
+                }
+            }
+        });
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        return $stats;
+    }
+
+    /** @return array<string, \Illuminate\Support\Collection<int, Permission>> */
+    private static function defaultRolePermissions($all): array
+    {
+        return [
+            'super-admin' => $all,
+            'director' => Permission::where('guard_name', 'web')
+                ->where(function ($query) {
+                    $query->where('name', 'not like', '%.delete')
+                        ->orWhereIn('name', [
+                            'hr.employees.delete',
+                            'hr.employee-documents.delete',
+                        ]);
+                })->get(),
+            'accounts' => Permission::where('guard_name', 'web')
+                ->where(function ($query) {
+                    $query->whereIn('module', ['accounting', 'reporting', 'core'])
+                        ->orWhere('name', 'like', 'sales.invoices.%')
+                        ->orWhere('name', 'like', 'sales.suppliers.%')
+                        ->orWhere('name', 'like', 'procurement.%')
+                        ->orWhereIn('name', [
+                            'projects.project-expenses.view',
+                            'projects.project-expenses.approve',
+                            'projects.project-expenses.reject',
+                            'projects.project-expenses.export',
+                            'hr.payroll-periods.view',
+                            'hr.payroll-periods.export',
+                            'hr.payroll-runs.view',
+                            'hr.payslips.view',
+                            'hr.payslips.export',
+                            'hr.salary-structures.view',
+                        ])
+                        ->orWhere('name', 'inventory.products.view')
+                        ->orWhere('name', 'inventory.products.manage')
+                        ->orWhere('name', 'like', 'notifications.%');
+                })->get(),
+            'sales' => Permission::where('guard_name', 'web')
+                ->whereIn('module', ['sales', 'projects'])
+                ->where('name', 'not like', '%.delete')
+                ->where('name', '!=', 'projects.installation-certificates.update')
+                ->get(),
+            'procurement' => Permission::where('guard_name', 'web')
+                ->where(function ($query) {
+                    $query->where('module', 'procurement')
+                        ->orWhere(function ($inner) {
+                            $inner->where('module', 'inventory')
+                                ->whereNotIn('name', [
+                                    'inventory.products.create',
+                                    'inventory.products.update',
+                                    'inventory.products.delete',
+                                    'inventory.products.manage',
+                                ]);
+                        });
+                })->get(),
+            'store-manager' => Permission::where('guard_name', 'web')
+                ->where(function ($query) {
+                    $query->where('module', 'inventory')
+                        ->whereNotIn('name', [
+                            'inventory.products.create',
+                            'inventory.products.update',
+                            'inventory.products.delete',
+                            'inventory.products.manage',
+                        ])
+                        ->orWhere('name', 'like', 'procurement.purchase-orders.%');
+                })->get(),
+            'engineer' => Permission::where('guard_name', 'web')
+                ->whereIn('module', ['projects', 'solar', 'documents'])
+                ->where('name', 'not like', '%.delete')
+                ->where('name', '!=', 'projects.installation-certificates.update')
+                ->get(),
+            'hr' => Permission::where('guard_name', 'web')->where('module', 'hr')->get(),
+            'viewer' => Permission::where('guard_name', 'web')->where('name', 'like', '%.view')->get(),
+        ];
+    }
+}

@@ -9,6 +9,7 @@ use App\Modules\Core\Services\UserManagementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use Spatie\Permission\Exceptions\RoleDoesNotExist;
 
 class UserController extends ApiController
 {
@@ -60,6 +61,8 @@ class UserController extends ApiController
             $user = $this->users->create($request->user()->organization_id, $validated, $request->user());
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
+        } catch (RoleDoesNotExist) {
+            return $this->error('Selected role is not configured for this organization. Run production master-data seeder.', 422);
         }
 
         return $this->success(new UserResource($user), 'User created', 201);
@@ -90,6 +93,8 @@ class UserController extends ApiController
             $updated = $this->users->update($user, $validated, $request->user());
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
+        } catch (RoleDoesNotExist) {
+            return $this->error('Selected role is not configured for this organization. Run production master-data seeder.', 422);
         }
 
         return $this->success(new UserResource($updated));

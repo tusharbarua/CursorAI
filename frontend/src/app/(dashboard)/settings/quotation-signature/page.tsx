@@ -122,6 +122,21 @@ export default function QuotationSignatureSettingsPage() {
     onError: (err) => toast.error(getApiErrorMessage(err, "Failed to save signatory details")),
   });
 
+  const initializeMutation = useMutation({
+    mutationFn: async () => {
+      await api.post("/sales/quotation-templates", {
+        name: "Alektra Default Solar EPC",
+        is_default: true,
+        is_active: true,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["quotation-templates"] });
+      toast.success("Quotation template initialized");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to initialize template")),
+  });
+
   const handleFileChange = (file: File | undefined) => {
     if (!file || !isSuperAdmin) return;
 
@@ -146,7 +161,16 @@ export default function QuotationSignatureSettingsPage() {
   if (!defaultTemplate) {
     return (
       <div className="p-6">
-        <p className="text-muted-foreground">No quotation template found. Run database seeders first.</p>
+        <p className="mb-3 text-muted-foreground">No quotation template found.</p>
+        {isSuperAdmin && (
+          <Button
+            className="bg-emerald-600 hover:bg-emerald-500"
+            onClick={() => initializeMutation.mutate()}
+            disabled={initializeMutation.isPending}
+          >
+            {initializeMutation.isPending ? "Initializing…" : "Initialize default template"}
+          </Button>
+        )}
       </div>
     );
   }

@@ -10,9 +10,15 @@ class PdfImage
     public static function resolvePublicStoragePath(?string $relativePath, ?string $fallbackRelative = null): ?string
     {
         foreach (array_filter([$relativePath, $fallbackRelative]) as $path) {
-            $absolute = public_path('storage/' . ltrim($path, '/'));
-            if (self::isDomPdfSupported($absolute)) {
-                return $absolute;
+            $relative = ltrim($path, '/');
+            $publicStoragePath = public_path('storage/' . $relative);
+            if (self::isDomPdfSupported($publicStoragePath)) {
+                return $publicStoragePath;
+            }
+
+            $storagePath = storage_path('app/public/' . $relative);
+            if (self::isDomPdfSupported($storagePath)) {
+                return $storagePath;
             }
         }
 

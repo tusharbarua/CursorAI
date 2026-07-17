@@ -10,8 +10,12 @@ class InverterProductSpecs
     public const INVERTER_TYPES = ['Ongrid', 'Hybrid', 'Offgrid'];
 
     /** @var list<string> */
+    public const HYBRID_VOLTAGE_LEVELS = ['hybrid-low-voltage', 'hybrid-high-voltage'];
+
+    /** @var list<string> */
     public const SPEC_KEYS = [
         'inverter_type',
+        'hybrid_voltage_level',
         'model',
         'brand',
         'origin',
@@ -55,6 +59,11 @@ class InverterProductSpecs
         return in_array($inverterType, ['Hybrid', 'Offgrid'], true);
     }
 
+    public static function showsHybridVoltageField(?string $inverterType): bool
+    {
+        return $inverterType === 'Hybrid';
+    }
+
     /**
      * @param  array<string, mixed>  $input
      * @return array<string, mixed>
@@ -66,6 +75,12 @@ class InverterProductSpecs
 
         if ($inverterType) {
             $specs['inverter_type'] = $inverterType;
+        }
+        if (self::showsHybridVoltageField($inverterType) && ! empty($input['hybrid_voltage_level'])) {
+            $hybridVoltageLevel = (string) $input['hybrid_voltage_level'];
+            if (in_array($hybridVoltageLevel, self::HYBRID_VOLTAGE_LEVELS, true)) {
+                $specs['hybrid_voltage_level'] = $hybridVoltageLevel;
+            }
         }
         if (! empty($input['model'])) {
             $specs['model'] = trim((string) $input['model']);
@@ -162,6 +177,7 @@ class InverterProductSpecs
 
         $map = [
             'inverter_type' => 'Type',
+            'hybrid_voltage_level' => 'Hybrid Voltage Type',
             'brand' => 'Brand',
             'model' => 'Model',
             'origin' => 'Origin',
@@ -185,6 +201,7 @@ class InverterProductSpecs
                 'mppt_count', 'strings_per_inverter' => (string) (int) $specifications[$key],
                 'rated_input_voltage_v' => self::formatNumber($specifications[$key]) . ' V',
                 'mppt_voltage_range' => self::formatMpptRange($specifications[$key]),
+                'hybrid_voltage_level' => self::formatHybridVoltageLabel($specifications[$key]),
                 default => (string) $specifications[$key],
             };
 
@@ -242,5 +259,14 @@ class InverterProductSpecs
         $number = (float) $value;
 
         return fmod($number, 1.0) === 0.0 ? (string) (int) $number : rtrim(rtrim(number_format($number, 2, '.', ''), '0'), '.');
+    }
+
+    protected static function formatHybridVoltageLabel(mixed $value): string
+    {
+        return match ((string) $value) {
+            'hybrid-low-voltage' => 'Low Voltage',
+            'hybrid-high-voltage' => 'High Voltage',
+            default => (string) $value,
+        };
     }
 }

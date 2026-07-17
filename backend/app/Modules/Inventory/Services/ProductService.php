@@ -318,8 +318,12 @@ class ProductService
         if (($data['specifications']['inverter_type'] ?? null) === 'Ongrid') {
             unset(
                 $data['specifications']['battery_input_voltage_v'],
-                $data['specifications']['backup_power_capacity_kw']
+                $data['specifications']['backup_power_capacity_kw'],
+                $data['specifications']['hybrid_voltage_level']
             );
+        }
+        if (($data['specifications']['inverter_type'] ?? null) === 'Offgrid') {
+            unset($data['specifications']['hybrid_voltage_level']);
         }
 
         if (! empty($data['specifications']['brand'])) {

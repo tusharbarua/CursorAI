@@ -67,6 +67,9 @@ COPY . .
 
 RUN composer dump-autoload --no-dev --classmap-authoritative --no-interaction --no-scripts \
     && php artisan package:discover --ansi \
+    && mkdir -p /opt/alektra/quotation-defaults \
+    && cp storage/app/public/quotation-templates/default/alektra-logo.png /opt/alektra/quotation-defaults/alektra-logo.png \
+    && cp storage/app/public/quotation-templates/default/proposal-cover.png /opt/alektra/quotation-defaults/proposal-cover.png \
     && mkdir -p \
         storage/app/backups/db \
         storage/app/backups/documents \

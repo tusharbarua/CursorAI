@@ -3,11 +3,16 @@ import type { Product, ProductCategory } from "@/types/inventory";
 import type { QuotationLine } from "@/types/quotations";
 
 export const INVERTER_TYPES = ["Ongrid", "Hybrid", "Offgrid"] as const;
+export const HYBRID_VOLTAGE_OPTIONS = [
+  { value: "hybrid-low-voltage", label: "Low Voltage" },
+  { value: "hybrid-high-voltage", label: "High Voltage" },
+] as const;
 
 export const INVERTER_CONDITIONAL_FIELDS = ["battery_input_voltage_v", "backup_power_capacity_kw"] as const;
 
 export const INVERTER_SPEC_KEYS = [
   "inverter_type",
+  "hybrid_voltage_level",
   "model",
   "brand",
   "origin",
@@ -28,6 +33,7 @@ export const INVERTER_SPEC_KEYS = [
 
 export const INVERTER_SUMMARY_KEYS = [
   "inverter_type",
+  "hybrid_voltage_level",
   "brand",
   "model",
   "capacity_kw",
@@ -49,6 +55,10 @@ export function findInverterCategory(categories: ProductCategory[]): ProductCate
 
 export function showsInverterBatteryFields(inverterType?: string | null): boolean {
   return inverterType === "Hybrid" || inverterType === "Offgrid";
+}
+
+export function showsHybridVoltageField(inverterType?: string | null): boolean {
+  return inverterType === "Hybrid";
 }
 
 export function mergeLegacyInverterSpecs(specs: Record<string, unknown>): Record<string, unknown> {
@@ -82,11 +92,19 @@ export function filterInverterFieldsByType(
   fields: FormFieldDef[],
   inverterType: string
 ): FormFieldDef[] {
-  if (showsInverterBatteryFields(inverterType)) {
+  if (showsInverterBatteryFields(inverterType) && showsHybridVoltageField(inverterType)) {
     return fields;
   }
 
-  return fields.filter((field) => !INVERTER_CONDITIONAL_FIELDS.includes(field.name as typeof INVERTER_CONDITIONAL_FIELDS[number]));
+  return fields.filter((field) => {
+    if (!showsInverterBatteryFields(inverterType) && INVERTER_CONDITIONAL_FIELDS.includes(field.name as typeof INVERTER_CONDITIONAL_FIELDS[number])) {
+      return false;
+    }
+    if (!showsHybridVoltageField(inverterType) && field.name === "hybrid_voltage_level") {
+      return false;
+    }
+    return true;
+  });
 }
 
 export function buildInverterProductFormFields(options: { includeCostFields?: boolean } = {}): FormFieldDef[] {
@@ -107,6 +125,13 @@ export function buildInverterProductFormFields(options: { includeCostFields?: bo
       type: "select",
       required: true,
       options: INVERTER_TYPES.map((value) => ({ value, label: value })),
+    },
+    {
+      name: "hybrid_voltage_level",
+      label: "Hybrid voltage type",
+      type: "select",
+      required: true,
+      options: HYBRID_VOLTAGE_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
     },
     { name: "model", label: "Model", type: "text", required: true, colSpan: 2 },
     { name: "brand", label: "Brand", type: "text", required: true },
@@ -161,6 +186,7 @@ export function inverterProductToFormValues(product: Product): Record<string, un
     sku: product.sku ?? "",
     category_id: product.category_id ? String(product.category_id) : "",
     inverter_type: specs.inverter_type ?? "Ongrid",
+    hybrid_voltage_level: specs.hybrid_voltage_level ?? "",
     model: specs.model ?? product.model ?? "",
     brand: specs.brand ?? product.brand ?? "",
     origin: specs.origin ?? "",
@@ -197,6 +223,9 @@ export function inverterFormValuesToProductPayload(values: Record<string, unknow
     if (!showsInverterBatteryFields(inverterType) && INVERTER_CONDITIONAL_FIELDS.includes(key as typeof INVERTER_CONDITIONAL_FIELDS[number])) {
       continue;
     }
+    if (!showsHybridVoltageField(inverterType) && key === "hybrid_voltage_level") {
+      continue;
+    }
     if (values[key] != null && values[key] !== "") {
       specs[key] = values[key];
     }
@@ -224,6 +253,10 @@ export function inverterFormValuesToProductPayload(values: Record<string, unknow
   };
 
   for (const key of INVERTER_SPEC_KEYS) {
+    if (!showsHybridVoltageField(inverterType) && key === "hybrid_voltage_level") {
+      payload[key] = "";
+      continue;
+    }
     payload[key] = values[key];
   }
 
@@ -239,6 +272,9 @@ export function inverterSpecsForQuotationLine(product: Product): Record<string, 
 
   for (const key of INVERTER_SPEC_KEYS) {
     if (!showsInverterBatteryFields(inverterType) && INVERTER_CONDITIONAL_FIELDS.includes(key as typeof INVERTER_CONDITIONAL_FIELDS[number])) {
+      continue;
+    }
+    if (!showsHybridVoltageField(inverterType) && key === "hybrid_voltage_level") {
       continue;
     }
     const value = specs[key];
@@ -273,6 +309,7 @@ export function buildInverterLineFromProduct(
 
 export const INVERTER_SPEC_LABELS: Record<string, string> = {
   inverter_type: "Type",
+  hybrid_voltage_level: "Hybrid Voltage Type",
   model: "Model",
   brand: "Brand",
   origin: "Origin",
@@ -293,6 +330,10 @@ export const INVERTER_SPEC_LABELS: Record<string, string> = {
 
 export function formatInverterSpecValue(key: string, value: unknown): string {
   if (value == null || value === "") return "—";
+  if (key === "hybrid_voltage_level") {
+    if (value === "hybrid-low-voltage") return "Low Voltage";
+    if (value === "hybrid-high-voltage") return "High Voltage";
+  }
   if (key === "capacity_kw" || key === "backup_power_capacity_kw") return `${value} kW`;
   if (key === "max_dc_input_current_per_mppt_a" || key === "max_output_current_a") return `${value} A`;
   if (

@@ -21,8 +21,10 @@ if [ "${BOOTSTRAP_DATABASE:-false}" = "true" ]; then
     echo "[alektra-entrypoint] Applying pending migrations…"
     php artisan migrate --force --no-interaction
 
-    echo "[alektra-entrypoint] Ensuring product category master data…"
-    php artisan db:seed --class=ProductCategoryMasterSeeder --force --no-interaction
+    echo "[alektra-entrypoint] Ensuring production master data…"
+    php artisan db:seed --class=ProductionMasterDataSeeder --force --no-interaction
+    php artisan permission:cache-reset --no-interaction || true
+    php artisan storage:link --no-interaction || true
 fi
 
 php artisan config:cache --no-interaction
