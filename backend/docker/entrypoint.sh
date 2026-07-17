@@ -22,8 +22,15 @@ if [ "${BOOTSTRAP_DATABASE:-false}" = "true" ]; then
     php artisan migrate --force --no-interaction
 
     echo "[alektra-entrypoint] Ensuring production master data…"
+    set +e
     php artisan db:seed --class=ProductionMasterDataSeeder --force --no-interaction
-    php artisan permission:cache-reset --no-interaction || true
+    seed_status=$?
+    set -e
+    if [ "$seed_status" -ne 0 ]; then
+        echo "[alektra-entrypoint] WARNING: ProductionMasterDataSeeder exited with status $seed_status; continuing startup"
+    fi
+
+    php artisan permission:cache-reset --no-interaction 2>/dev/null || php artisan cache:forget spatie.permission.cache --no-interaction 2>/dev/null || true
     php artisan storage:link --no-interaction || true
 fi
 

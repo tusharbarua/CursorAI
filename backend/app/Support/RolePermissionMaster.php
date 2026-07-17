@@ -105,7 +105,7 @@ class RolePermissionMaster
                     'description' => $meta['description'],
                 ])->save();
 
-                $shouldSync = $roleName === 'super-admin' || $role->permissions()->count() === 0;
+                $shouldSync = $role->permissions()->count() === 0;
 
                 if ($shouldSync) {
                     $role->syncPermissions($rolePermissions[$roleName] ?? collect());
