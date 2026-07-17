@@ -1,23 +1,56 @@
 #!/bin/sh
 # Initialize the persistent Laravel storage volume (root only).
-# Enforces gateway-traversable modes without world-writable (no 777).
+# Modes: storage/app=751, public dirs=755/files=644, private=750 (no world access).
+# Gateway Nginx runs as numeric UID/GID 101:101 (no /etc/passwd entry required).
 set -eu
 
-STORAGE_APP="${STORAGE_APP:-/var/www/backend/storage/app}"
+APP_ROOT="${APP_ROOT:-/var/www/backend}"
+STORAGE_PARENT="${APP_ROOT}/storage"
+STORAGE_APP="${STORAGE_APP:-${APP_ROOT}/storage/app}"
 PUBLIC_DIR="${STORAGE_APP}/public"
 PRIVATE_DIR="${STORAGE_APP}/private"
+PROBE="${PUBLIC_DIR}/.gateway-access-probe"
 NGINX_UID="${NGINX_UID:-101}"
 NGINX_GID="${NGINX_GID:-101}"
 WWW_UID="${WWW_UID:-82}"
 WWW_GID="${WWW_GID:-82}"
 
 fail() {
-    echo "[storage-init] ERROR: $*" >&2
+    echo "[alektra-storage] ERROR: $*" >&2
     exit 1
 }
 
 info() {
-    echo "[storage-init] $*"
+    echo "[alektra-storage] $*"
+}
+
+mode_octal() {
+    path="$1"
+    if stat -c '%a' "${path}" >/dev/null 2>&1; then
+        stat -c '%a' "${path}"
+    elif stat -f '%OLp' "${path}" >/dev/null 2>&1; then
+        stat -f '%OLp' "${path}"
+    else
+        fail "cannot determine mode for ${path}"
+    fi
+}
+
+owner_ids() {
+    path="$1"
+    if stat -c '%u:%g' "${path}" >/dev/null 2>&1; then
+        stat -c '%u:%g' "${path}"
+    else
+        stat -f '%u:%g' "${path}"
+    fi
+}
+
+print_path_state() {
+    path="$1"
+    if [ -e "${path}" ]; then
+        info "path ${path} mode=$(mode_octal "${path}") owner=$(owner_ids "${path}")"
+    else
+        info "path ${path} MISSING"
+    fi
 }
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -33,88 +66,70 @@ mkdir -p \
     "${PUBLIC_DIR}/quotation-templates" \
     "${STORAGE_APP}/uploads-temp"
 
+# Parent of the volume mount must be traversable by Nginx (image layer, not the volume).
+# Without this, UID 101 cannot reach storage/app even when app itself is 751.
+chmod 755 "${STORAGE_PARENT}"
+chown "${WWW_UID}:${WWW_GID}" "${STORAGE_PARENT}"
+
 # Ownership stays with the PHP runtime (www-data = 82 on php:*-alpine).
 chown -R "${WWW_UID}:${WWW_GID}" "${STORAGE_APP}"
 
-# Start locked down (no other access), then open only what Nginx needs.
+# Lock non-public content, then open only the Nginx contract.
 chmod -R u=rwX,g=rX,o= "${STORAGE_APP}"
-
-# Nginx UID 101 must traverse storage/app to reach public/ (751 = rwxr-x--x).
 chmod 751 "${STORAGE_APP}"
 
-# Public disk: directories 755, files 644 (world-readable for gateway static serving).
-if [ -d "${PUBLIC_DIR}" ]; then
-    find "${PUBLIC_DIR}" -type d -exec chmod 755 {} +
-    find "${PUBLIC_DIR}" -type f -exec chmod 644 {} +
-fi
+# Public disk: directories 755, files 644.
+find "${PUBLIC_DIR}" -type d -exec chmod 755 {} \;
+# BusyBox find -exec + can fail with status 1 when there are zero files; use \; .
+find "${PUBLIC_DIR}" -type f -exec chmod 644 {} \;
 
-# Private disk must remain non-public (no other rwx).
-chmod -R u=rwX,g=rX,o= "${PRIVATE_DIR}"
+# Private remains restricted (750 = owner/group only; no other rwx).
+chmod 750 "${PRIVATE_DIR}"
+chmod 750 "${PRIVATE_DIR}/quotations"
+find "${PRIVATE_DIR}" -mindepth 1 -type d -exec chmod 750 {} \;
+find "${PRIVATE_DIR}" -type f -exec chmod 640 {} \;
 
-# Probe file for Nginx readability checks.
-probe="${PUBLIC_DIR}/.nginx-read-probe"
-printf 'ok\n' > "${probe}"
-chown "${WWW_UID}:${WWW_GID}" "${probe}"
-chmod 644 "${probe}"
+info "effective modes before UID ${NGINX_UID} checks:"
+print_path_state "${STORAGE_PARENT}"
+print_path_state "${STORAGE_APP}"
+print_path_state "${PUBLIC_DIR}"
+print_path_state "${PRIVATE_DIR}"
+print_path_state "${PRIVATE_DIR}/quotations"
 
-mode_octal() {
-    # Portable: prefer stat -c (GNU), fall back to busybox/stat -f.
-    path="$1"
-    if stat -c '%a' "${path}" >/dev/null 2>&1; then
-        stat -c '%a' "${path}"
-    elif stat -f '%OLp' "${path}" >/dev/null 2>&1; then
-        stat -f '%OLp' "${path}"
-    else
-        ls -ld "${path}" | awk '{print $1}'
-    fi
-}
-
-app_mode="$(mode_octal "${STORAGE_APP}")"
-case "${app_mode}" in
-    *751) ;;
-    *) fail "storage/app mode is ${app_mode}, expected 751" ;;
-esac
-
-priv_mode="$(mode_octal "${PRIVATE_DIR}")"
-case "${priv_mode}" in
-    *751|*750|*700|*770|*710)
-        # Accept owner/group-only; reject any world bit via numeric mask below.
-        ;;
-esac
-
-# Reject world-readable/executable private tree.
-priv_world="$(find "${PRIVATE_DIR}" \( -perm -0004 -o -perm -0001 -o -perm -0002 \) -print -quit || true)"
-if [ -n "${priv_world}" ]; then
-    fail "private path is world-accessible: ${priv_world}"
-fi
-
-# Actual access test as the gateway Nginx user (UID/GID 101), not root.
 if ! command -v su-exec >/dev/null 2>&1; then
-    fail "su-exec is required to probe Nginx UID ${NGINX_UID} access"
+    fail "su-exec is missing from the backend image (required for numeric UID ${NGINX_UID} probes)"
 fi
 
-if ! su-exec "${NGINX_UID}:${NGINX_GID}" sh -c "
-    set -eu
-    test -x '${STORAGE_APP}'
-    test -r '${PUBLIC_DIR}'
-    test -x '${PUBLIC_DIR}'
-    test -r '${probe}'
-    # Private must not be readable or listable by Nginx.
-    if test -r '${PRIVATE_DIR}'; then
-        echo 'private is readable by nginx' >&2
-        exit 14
-    fi
-    if test -x '${PRIVATE_DIR}' && ls '${PRIVATE_DIR}' >/dev/null 2>&1; then
-        echo 'private is traversable/listable by nginx' >&2
-        exit 15
-    fi
-"; then
-    fail "Nginx UID ${NGINX_UID} cannot access public storage (or can access private). Check modes on ${STORAGE_APP}."
-fi
+# Create public probe before testing; remove afterward.
+printf 'probe\n' > "${PROBE}"
+chown "${WWW_UID}:${WWW_GID}" "${PROBE}"
+chmod 644 "${PROBE}"
 
-info "OK owner=${WWW_UID}:${WWW_GID} storage/app=${app_mode} public=755/644 private=restricted nginx_uid=${NGINX_UID} read_ok"
-
-# Full contract check (symlink + modes + Nginx UID probe).
-if [ -x /usr/local/bin/alektra-validate-storage ]; then
-    /usr/local/bin/alektra-validate-storage
+# Separate checks — never combine public success with expected private denial under set -e.
+if ! su-exec "${NGINX_UID}:${NGINX_GID}" test -x "${STORAGE_APP}"; then
+    fail "UID ${NGINX_UID} cannot traverse storage/app (mode=$(mode_octal "${STORAGE_APP}"); parent storage mode=$(mode_octal "${STORAGE_PARENT}"))"
 fi
+info "UID ${NGINX_UID} can traverse storage/app"
+
+if ! su-exec "${NGINX_UID}:${NGINX_GID}" test -x "${PUBLIC_DIR}"; then
+    fail "UID ${NGINX_UID} cannot traverse storage/app/public (mode=$(mode_octal "${PUBLIC_DIR}"))"
+fi
+info "UID ${NGINX_UID} can traverse storage/app/public"
+
+if ! su-exec "${NGINX_UID}:${NGINX_GID}" test -r "${PROBE}"; then
+    fail "UID ${NGINX_UID} cannot read public probe (mode=$(mode_octal "${PROBE}"))"
+fi
+info "UID ${NGINX_UID} can read public probe"
+
+# Expected denial: do not let a non-zero test status abort the script.
+if su-exec "${NGINX_UID}:${NGINX_GID}" test -x "${PRIVATE_DIR}"; then
+    fail "UID ${NGINX_UID} can traverse private storage (mode=$(mode_octal "${PRIVATE_DIR}"))"
+fi
+if su-exec "${NGINX_UID}:${NGINX_GID}" test -r "${PRIVATE_DIR}"; then
+    fail "UID ${NGINX_UID} can read private storage (mode=$(mode_octal "${PRIVATE_DIR}"))"
+fi
+info "private access correctly denied for UID ${NGINX_UID}"
+
+rm -f "${PROBE}"
+
+info "initialization complete owner=${WWW_UID}:${WWW_GID} storage/app=$(mode_octal "${STORAGE_APP}") public=$(mode_octal "${PUBLIC_DIR}") private=$(mode_octal "${PRIVATE_DIR}")"

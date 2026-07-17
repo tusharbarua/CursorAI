@@ -87,9 +87,12 @@ RUN composer dump-autoload --no-dev --classmap-authoritative --no-interaction --
     && chown -h www-data:www-data /var/www/backend/public/storage \
     && chown -R www-data:www-data storage bootstrap/cache \
     && chmod -R u=rwX,g=rX,o= storage bootstrap/cache \
+    && chmod 755 storage \
     && chmod 751 storage/app \
-    && find storage/app/public -type d -exec chmod 755 {} + \
-    && find storage/app/public -type f -exec chmod 644 {} +
+    && find storage/app/public -type d -exec chmod 755 {} \; \
+    && find storage/app/public -type f -exec chmod 644 {} \; \
+    && chmod 750 storage/app/private \
+    && chmod 750 storage/app/private/quotations
 
 COPY docker/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
 COPY docker/entrypoint.sh /usr/local/bin/alektra-entrypoint
