@@ -31,11 +31,13 @@ class ProductCategoryMasterSeeder extends Seeder
         ));
 
         $this->command?->info(sprintf(
-            'Mounting MMS products: orgs=%d created=%d updated=%d skipped=%d',
+            'Mounting MMS products: orgs=%d created=%d updated=%d restored=%d skipped=%d unchanged=%d',
             $mountingStats['organizations'],
             $mountingStats['created'],
             $mountingStats['updated'],
-            $mountingStats['skipped']
+            $mountingStats['restored'],
+            $mountingStats['skipped'],
+            $mountingStats['unchanged']
         ));
     }
 }

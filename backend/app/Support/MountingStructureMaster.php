@@ -76,11 +76,11 @@ class MountingStructureMaster
     }
 
     /**
-     * @return array{created: int, updated: int, skipped: int}
+     * @return array{created: int, updated: int, restored: int, skipped: int, unchanged: int}
      */
     public static function ensureForOrganization(int $organizationId): array
     {
-        $stats = ['created' => 0, 'updated' => 0, 'skipped' => 0];
+        $stats = ['created' => 0, 'updated' => 0, 'restored' => 0, 'skipped' => 0, 'unchanged' => 0];
 
         $category = ProductCategory::query()
             ->where('organization_id', $organizationId)
@@ -94,6 +94,11 @@ class MountingStructureMaster
         }
 
         foreach (self::productDefinitions() as $productData) {
+            if (empty($productData['sku'])) {
+                $stats['skipped']++;
+                continue;
+            }
+
             $product = Product::withTrashed()
                 ->where('organization_id', $organizationId)
                 ->where('sku', $productData['sku'])
@@ -102,6 +107,7 @@ class MountingStructureMaster
             $payload = array_merge($productData, [
                 'organization_id' => $organizationId,
                 'category_id' => $category->id,
+                'sku' => $productData['sku'],
                 'pricing_method' => PerWattProductPricing::PRICING_METHOD_PER_WATT,
                 'unit' => 'Wp',
                 'brand' => 'Alektra',
@@ -119,10 +125,12 @@ class MountingStructureMaster
                 continue;
             }
 
-            if ($product->trashed()) {
+            $wasTrashed = $product->trashed();
+            if ($wasTrashed) {
                 $product->restore();
             }
 
+            // Master-controlled fields only — preserve user-edited prices.
             $product->fill([
                 'category_id' => $category->id,
                 'name' => $payload['name'],
@@ -133,9 +141,17 @@ class MountingStructureMaster
                 'is_active' => true,
             ]);
 
-            if ($product->isDirty()) {
+            $dirty = $product->isDirty();
+            if ($dirty) {
                 $product->save();
+            }
+
+            if ($wasTrashed) {
+                $stats['restored']++;
+            } elseif ($dirty) {
                 $stats['updated']++;
+            } else {
+                $stats['unchanged']++;
             }
         }
 
@@ -143,16 +159,23 @@ class MountingStructureMaster
     }
 
     /**
-     * @return array{organizations: int, created: int, updated: int, skipped: int}
+     * @return array{organizations: int, created: int, updated: int, restored: int, skipped: int, unchanged: int}
      */
     public static function ensureForAllOrganizations(): array
     {
-        $totals = ['organizations' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0];
+        $totals = [
+            'organizations' => 0,
+            'created' => 0,
+            'updated' => 0,
+            'restored' => 0,
+            'skipped' => 0,
+            'unchanged' => 0,
+        ];
 
         Organization::query()->orderBy('id')->each(function (Organization $organization) use (&$totals) {
             $totals['organizations']++;
             $stats = self::ensureForOrganization((int) $organization->id);
-            foreach (['created', 'updated', 'skipped'] as $key) {
+            foreach (['created', 'updated', 'restored', 'skipped', 'unchanged'] as $key) {
                 $totals[$key] += $stats[$key];
             }
         });

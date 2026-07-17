@@ -9,6 +9,16 @@ class InstallationCommissioningMasterSeeder extends Seeder
 {
     public function run(): void
     {
-        InstallationCommissioningMaster::ensureForAllOrganizations();
+        $stats = InstallationCommissioningMaster::ensureForAllOrganizations();
+
+        $this->command?->info(sprintf(
+            'ITC products: orgs=%d created=%d updated=%d restored=%d skipped=%d unchanged=%d',
+            $stats['organizations'],
+            $stats['created'],
+            $stats['updated'],
+            $stats['restored'],
+            $stats['skipped'],
+            $stats['unchanged']
+        ));
     }
 }
