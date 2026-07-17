@@ -17,10 +17,12 @@ use App\Modules\Projects\Services\ProjectExpenseTrackingService;
 use App\Support\ProjectExpenseAuthorization;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class ProjectExpenseTrackingController extends ApiController
 {
@@ -276,7 +278,21 @@ class ProjectExpenseTrackingController extends ApiController
         abort_if((int) $report->project_id !== (int) $project->id, 404);
         $report->load('generator');
 
-        return $this->pdf->download($project, $report);
+        try {
+            return $this->pdf->download($project, $report);
+        } catch (Throwable $e) {
+            Log::error('project_expense_pdf.download_failed', [
+                'project_id' => $project->id,
+                'report_id' => $report->id,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            return $this->error(
+                'Failed to generate project expense PDF. Please try again or contact support if the problem continues.',
+                500
+            );
+        }
     }
 
     public function downloadAttachment(Request $request, Project $project, ProjectExpenseAttachment $attachment): StreamedResponse|JsonResponse

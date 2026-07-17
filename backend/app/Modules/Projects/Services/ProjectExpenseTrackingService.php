@@ -195,6 +195,7 @@ class ProjectExpenseTrackingService
                         'added_by' => $entry->creator?->name,
                         'added_at' => $entry->created_at?->toIso8601String(),
                         'attachment' => $attachment ? $this->attachmentPayload($attachment) : null,
+                        'has_receipt' => $attachment !== null,
                     ];
                 });
             })
@@ -221,6 +222,7 @@ class ProjectExpenseTrackingService
                 'attachment' => $entry->attachments->first()
                     ? $this->attachmentPayload($entry->attachments->first())
                     : null,
+                'has_receipt' => $entry->attachments->isNotEmpty(),
             ]);
     }
 

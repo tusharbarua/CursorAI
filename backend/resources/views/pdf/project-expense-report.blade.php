@@ -201,8 +201,8 @@
     </style>
 </head>
 <body>
-    @if($template?->logo_path)
-        <img src="{{ public_path('storage/'.$template->logo_path) }}" alt="Logo" style="height:30px;margin-bottom:2px;">
+    @if(!empty($logoPath))
+        <img src="{{ $logoPath }}" alt="Logo" style="height:30px;margin-bottom:2px;">
     @endif
     <h1>Project Expense Report</h1>
     <p class="company-name">{{ $template?->company_name ?? config('app.name') }}</p>
@@ -228,12 +228,26 @@
                 <span class="meta-value">{{ $project->site_address ?? '—' }}</span>
             </td>
             <td>
-                <span class="meta-label">Date Range</span>
+                <span class="meta-label">Expense Date Range</span>
                 <span class="meta-value">{{ $dateRangeLabel }}</span>
             </td>
             <td>
+                <span class="meta-label">Report Date</span>
+                <span class="meta-value">{{ $reportDate ?? now()->format('d M Y') }}</span>
+            </td>
+        </tr>
+        <tr>
+            <td>
                 <span class="meta-label">Prepared By</span>
-                <span class="meta-value">{{ $preparedBy ?? '—' }} · {{ $report->generated_at?->format('d M Y') }}</span>
+                <span class="meta-value">{{ $preparedBy ?? '—' }}</span>
+            </td>
+            <td>
+                <span class="meta-label">Generated At</span>
+                <span class="meta-value">{{ $report->generated_at?->format('d M Y H:i') ?? '—' }}</span>
+            </td>
+            <td>
+                <span class="meta-label">Currency</span>
+                <span class="meta-value">BDT</span>
             </td>
         </tr>
     </table>
@@ -285,17 +299,18 @@
     <table class="details-table">
         <thead>
             <tr>
-                <th style="width:7%">Day</th>
+                <th style="width:6%">Day</th>
                 <th style="width:9%">Date</th>
-                <th style="width:11%">Type</th>
-                <th style="width:32%">Description</th>
-                <th class="right" style="width:13%">Expense</th>
-                <th class="right" style="width:13%">Received</th>
-                <th style="width:15%">Remarks</th>
+                <th style="width:11%">Category</th>
+                <th style="width:28%">Description</th>
+                <th class="right" style="width:12%">Expense (BDT)</th>
+                <th class="right" style="width:12%">Received (BDT)</th>
+                <th style="width:14%">Remarks / Ref</th>
+                <th style="width:8%">Receipt</th>
             </tr>
         </thead>
         <tbody>
-            @foreach($rows as $row)
+            @forelse($rows as $row)
                 <tr class="data-row">
                     <td>{{ $row['day_counter'] }}</td>
                     <td>{{ \Carbon\Carbon::parse($row['date'])->format('d M Y') }}</td>
@@ -304,23 +319,37 @@
                     <td class="right">{{ $row['expense_amount'] > 0 ? number_format($row['expense_amount'], 2) : '—' }}</td>
                     <td class="right">{{ $row['received_amount'] > 0 ? number_format($row['received_amount'], 2) : '—' }}</td>
                     <td>{{ $row['remarks'] }}</td>
+                    <td>{{ !empty($row['has_receipt']) ? 'Yes' : '—' }}</td>
                 </tr>
-            @endforeach
+            @empty
+                <tr class="data-row">
+                    <td colspan="8">No expense or received entries in the selected date range.</td>
+                </tr>
+            @endforelse
             <tr class="total-row">
-                <td colspan="4" class="right">Total</td>
-                <td class="right">{{ number_format($dashboard['total_expense'], 2) }} BDT</td>
-                <td class="right">{{ number_format($dashboard['total_received'], 2) }} BDT</td>
-                <td></td>
+                <td colspan="4" class="right">Grand Total (BDT)</td>
+                <td class="right">{{ number_format($dashboard['total_expense'], 2) }}</td>
+                <td class="right">{{ number_format($dashboard['total_received'], 2) }}</td>
+                <td colspan="2"></td>
             </tr>
         </tbody>
     </table>
 
-    @if(!empty($dashboard['sticky_notes']))
+    @if(!empty($dashboard['sticky_notes']) && count($dashboard['sticky_notes']) > 0)
         <div class="notes-section">
             <h3>Sticky Notes</h3>
             <ul style="margin:0;padding-left:12px;">
                 @foreach($dashboard['sticky_notes'] as $note)
-                    <li>{{ $note->note }} — {{ $note->creator?->name }} ({{ $note->created_at?->format('d M Y') }})</li>
+                    @php
+                        $noteText = is_array($note) ? ($note['note'] ?? '') : ($note->note ?? '');
+                        $noteAuthor = is_array($note)
+                            ? ($note['creator']['name'] ?? $note['creator_name'] ?? '—')
+                            : ($note->creator?->name ?? '—');
+                        $noteDate = is_array($note)
+                            ? ($note['created_at'] ?? null)
+                            : ($note->created_at?->format('d M Y'));
+                    @endphp
+                    <li>{{ $noteText }} — {{ $noteAuthor }}@if($noteDate) ({{ is_string($noteDate) ? \Carbon\Carbon::parse($noteDate)->format('d M Y') : $noteDate }})@endif</li>
                 @endforeach
             </ul>
         </div>

@@ -26,13 +26,12 @@ import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import {
   deleteNote,
+  downloadExpensePdf,
   exportExpenseCsv,
-  expensePdfUrl,
   fetchDailyTable,
   fetchExpenseDashboard,
   fetchExpenseDetails,
   fetchReceivedDetails,
-  generateExpensePdf,
   saveNote,
   upsertProgress,
 } from "@/lib/project-expense-api";
@@ -115,25 +114,31 @@ export default function ProjectExpenseDashboardPage() {
   });
 
   const handlePdf = async () => {
-    const report = await generateExpensePdf(projectId, range);
-    const token = localStorage.getItem("alektra_auth_token");
-    const url = expensePdfUrl(projectId, report.id);
-    const response = await fetch(url, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    const blob = await response.blob();
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `${report.report_no}.pdf`;
-    link.click();
+    try {
+      const result = await downloadExpensePdf(projectId, range);
+      toast.success(`Downloaded ${result.filename}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to generate expense PDF";
+      toast.error(message);
+    }
   };
 
   const handleCsv = async () => {
-    const blob = await exportExpenseCsv(projectId, range);
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `project-${projectId}-expenses.csv`;
-    link.click();
+    try {
+      const blob = await exportExpenseCsv(projectId, range);
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `project-${projectId}-expenses.csv`;
+        link.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to export CSV";
+      toast.error(message);
+    }
   };
 
   if (isLoading) {

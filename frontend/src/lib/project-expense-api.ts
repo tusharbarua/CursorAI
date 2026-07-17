@@ -14,6 +14,54 @@ import type {
 
 const base = (projectId: number) => `/projects/${projectId}/expense-tracking`;
 
+async function readBlobText(blob: Blob): Promise<string> {
+  try {
+    return await blob.text();
+  } catch {
+    return "";
+  }
+}
+
+async function assertPdfBlob(blob: Blob): Promise<Blob> {
+  const header = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+  const signature = String.fromCharCode(...header);
+  if (signature === "%PDF-") {
+    return new Blob([blob], { type: "application/pdf" });
+  }
+
+  const text = await readBlobText(blob);
+  try {
+    const parsed = JSON.parse(text) as { message?: string };
+    throw new Error(parsed.message ?? "Failed to generate expense PDF");
+  } catch (error) {
+    if (error instanceof Error && error.message !== "Failed to generate expense PDF") {
+      throw error;
+    }
+    throw new Error(text || "Failed to generate expense PDF");
+  }
+}
+
+async function messageFromAxiosBlobError(error: unknown): Promise<string> {
+  const maybe = error as {
+    message?: string;
+    response?: { data?: Blob | { message?: string }; status?: number };
+  };
+  const data = maybe.response?.data;
+  if (data instanceof Blob) {
+    const text = await readBlobText(data);
+    try {
+      const parsed = JSON.parse(text) as { message?: string };
+      return parsed.message || text || "Failed to generate expense PDF";
+    } catch {
+      return text || maybe.message || "Failed to generate expense PDF";
+    }
+  }
+  if (data && typeof data === "object" && "message" in data && typeof data.message === "string") {
+    return data.message;
+  }
+  return maybe.message || "Failed to generate expense PDF";
+}
+
 function multipartConfig() {
   return {
     transformRequest: [
@@ -38,15 +86,11 @@ export function attachmentDownloadUrl(projectId: number, attachmentId: number) {
 }
 
 export async function fetchAttachmentBlob(projectId: number, attachmentId: number, download = false) {
-  const url = download
-    ? attachmentDownloadUrl(projectId, attachmentId)
-    : attachmentPreviewUrl(projectId, attachmentId);
-  const token = typeof window !== "undefined" ? localStorage.getItem("alektra_auth_token") : null;
-  const response = await fetch(url, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!response.ok) throw new Error("Could not load attachment");
-  return response.blob();
+  const path = download
+    ? `${base(projectId)}/attachments/${attachmentId}/download`
+    : `${base(projectId)}/attachments/${attachmentId}/preview`;
+  const { data } = await api.get<Blob>(path, { responseType: "blob", timeout: 120000 });
+  return data as Blob;
 }
 
 export async function fetchExpenseDashboard(
@@ -179,6 +223,37 @@ export async function generateExpensePdf(
     params ?? {}
   );
   return data.data;
+}
+
+export async function fetchExpensePdfBlob(projectId: number, reportId: number): Promise<Blob> {
+  try {
+    const { data } = await api.get<Blob>(`${base(projectId)}/reports/${reportId}/pdf`, {
+      responseType: "blob",
+      timeout: 120000,
+    });
+    return assertPdfBlob(data as Blob);
+  } catch (error) {
+    throw new Error(await messageFromAxiosBlobError(error));
+  }
+}
+
+export async function downloadExpensePdf(
+  projectId: number,
+  params?: { from?: string; to?: string }
+): Promise<{ filename: string; bytes: number }> {
+  const report = await generateExpensePdf(projectId, params);
+  const blob = await fetchExpensePdfBlob(projectId, report.id);
+  const filename = `Project-Expense-Report-${report.report_no}.pdf`;
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return { filename, bytes: blob.size };
 }
 
 export function expensePdfUrl(projectId: number, reportId: number) {

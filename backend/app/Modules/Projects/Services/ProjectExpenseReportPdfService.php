@@ -5,9 +5,13 @@ namespace App\Modules\Projects\Services;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Projects\Models\ProjectExpenseReport;
 use App\Modules\Sales\Models\QuotationTemplate;
+use App\Support\PdfImage;
 use App\Support\PdfRenderer;
+use App\Support\QuotationDefaultAssets;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
 
 class ProjectExpenseReportPdfService
 {
@@ -15,13 +19,20 @@ class ProjectExpenseReportPdfService
         protected ProjectExpenseTrackingService $tracking
     ) {}
 
-    public function generate(Project $project, ProjectExpenseReport $report): \Barryvdh\DomPDF\PDF
+    /**
+     * @return array{binary: string, filename: string, bytes: int, timings_ms: array<string, float>}
+     */
+    public function render(Project $project, ProjectExpenseReport $report): array
     {
-        $project->load(['customer']);
+        $timings = [];
+        $t0 = microtime(true);
+
+        $project->loadMissing(['customer']);
         $bounds = $this->tracking->projectDateBounds($project);
         $dateFrom = $report->date_from?->format('Y-m-d') ?? $bounds['from'];
         $dateTo = $report->date_to?->format('Y-m-d') ?? $bounds['to'];
 
+        $tQuery = microtime(true);
         $dashboard = $this->tracking->dashboard($project, [
             'from' => $dateFrom,
             'to' => $dateTo,
@@ -30,11 +41,19 @@ class ProjectExpenseReportPdfService
             'from' => $dateFrom,
             'to' => $dateTo,
         ]);
+        $timings['query_ms'] = round((microtime(true) - $tQuery) * 1000, 1);
+
+        QuotationDefaultAssets::ensureOnPublicDisk();
 
         $template = QuotationTemplate::query()
             ->where('organization_id', $project->organization_id)
             ->where('is_default', true)
             ->first();
+
+        $logoPath = PdfImage::resolvePublicStoragePath(
+            $template?->logo_path,
+            QuotationDefaultAssets::LOGO_RELATIVE
+        );
 
         $rows = [];
         foreach ($daily as $day) {
@@ -57,6 +76,7 @@ class ProjectExpenseReportPdfService
                     'expense_amount' => $expense['amount'],
                     'received_amount' => 0,
                     'remarks' => $expense['remarks'] ?? '—',
+                    'has_receipt' => (bool) ($expense['has_receipt'] ?? false),
                 ]);
             }
             foreach ($received as $recv) {
@@ -71,28 +91,82 @@ class ProjectExpenseReportPdfService
                     'expense_amount' => 0,
                     'received_amount' => $recv['amount'],
                     'remarks' => implode(' · ', $remarkParts) ?: '—',
+                    'has_receipt' => (bool) ($recv['has_receipt'] ?? false),
                 ]);
             }
         }
 
         $dateRangeLabel = $this->formatDateRangeLabel($dateFrom, $dateTo);
         $completion = (int) ($dashboard['work_completion_status'] ?? 0);
+        $filename = sprintf(
+            'Project-Expense-Report-%s.pdf',
+            preg_replace('/[^A-Za-z0-9._-]+/', '-', (string) ($project->project_code ?: $report->report_no)) ?: 'report'
+        );
 
-        return PdfRenderer::configure(Pdf::loadView('pdf.project-expense-report', [
+        $tRender = microtime(true);
+        $pdf = PdfRenderer::configure(Pdf::loadView('pdf.project-expense-report', [
             'project' => $project,
             'report' => $report,
             'dashboard' => $dashboard,
             'rows' => $rows,
             'template' => $template,
+            'logoPath' => $logoPath,
             'preparedBy' => $report->generator?->name,
             'dateRangeLabel' => $dateRangeLabel,
             'completionPercent' => $completion,
+            'reportDate' => now()->format('d M Y'),
         ]));
+
+        $binary = $pdf->output();
+        $timings['render_ms'] = round((microtime(true) - $tRender) * 1000, 1);
+        $timings['total_ms'] = round((microtime(true) - $t0) * 1000, 1);
+
+        $this->assertValidPdfBinary($binary, $project->id, $report->id, $timings);
+
+        return [
+            'binary' => $binary,
+            'filename' => $filename,
+            'bytes' => strlen($binary),
+            'timings_ms' => $timings,
+        ];
     }
 
     public function download(Project $project, ProjectExpenseReport $report): Response
     {
-        return $this->generate($project, $report)->download("{$report->report_no}.pdf");
+        $rendered = $this->render($project, $report);
+
+        return response($rendered['binary'], 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$rendered['filename'].'"',
+            'Content-Length' => (string) $rendered['bytes'],
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    /**
+     * @param  array<string, float>  $timings
+     */
+    protected function assertValidPdfBinary(string $binary, int $projectId, int $reportId, array $timings): void
+    {
+        $bytes = strlen($binary);
+        if ($bytes < 200 || ! str_starts_with($binary, '%PDF-')) {
+            Log::error('project_expense_pdf.invalid_output', [
+                'project_id' => $projectId,
+                'report_id' => $reportId,
+                'bytes' => $bytes,
+                'prefix' => substr($binary, 0, 16),
+                'timings_ms' => $timings,
+            ]);
+
+            throw new RuntimeException('Expense report PDF renderer returned invalid output.');
+        }
+
+        Log::info('project_expense_pdf.generated', [
+            'project_id' => $projectId,
+            'report_id' => $reportId,
+            'bytes' => $bytes,
+            'timings_ms' => $timings,
+        ]);
     }
 
     protected function formatDateRangeLabel(?string $from, ?string $to): string
