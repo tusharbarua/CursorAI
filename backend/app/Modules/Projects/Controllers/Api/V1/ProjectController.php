@@ -30,8 +30,21 @@ class ProjectController extends ApiController
 
     public function index(Request $request): JsonResponse
     {
+        $filters = $request->only([
+            'status',
+            'current_stage',
+            'customer_id',
+            'search',
+            'expense_access',
+            'created_by',
+        ]);
+
+        if ($request->filled('expense_access')) {
+            $filters['expense_user'] = $request->user();
+        }
+
         $paginator = $this->projects->paginate(
-            $request->only(['status', 'current_stage', 'customer_id', 'search']),
+            $filters,
             (int) $request->get('per_page', 25)
         );
 
@@ -45,10 +58,14 @@ class ProjectController extends ApiController
 
     public function store(StoreProjectRequest $request): JsonResponse
     {
-        $project = $this->projects->create($request->validated());
+        $payload = $request->validated();
+        $payload['created_by'] = $request->user()->id;
+        $payload['organization_id'] = $request->user()->organization_id;
+
+        $project = $this->projects->create($payload);
         $this->projectService->seedDefaultStages($project);
 
-        return $this->created(new ProjectResource($project->load('customer')));
+        return $this->created(new ProjectResource($project->load(['customer', 'creator.roles'])));
     }
 
     public function update(UpdateProjectRequest $request, Project $project): JsonResponse

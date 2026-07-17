@@ -77,6 +77,7 @@ class RolePermissionSeeder extends Seeder
                 ->orWhere('name', 'like', 'sales.suppliers.%')
                 ->orWhere('name', 'like', 'procurement.%')
                 ->orWhereIn('name', [
+                    'projects.projects.view',
                     'projects.project-expenses.view',
                     'projects.project-expenses.approve',
                     'projects.project-expenses.reject',
@@ -120,7 +121,13 @@ class RolePermissionSeeder extends Seeder
                 ->where('name', 'not like', '%.delete')
                 ->where('name', '!=', 'projects.installation-certificates.update')
                 ->get(),
-            'hr' => Permission::where('module', 'hr')->get(),
+            'hr' => Permission::where('module', 'hr')
+                ->orWhereIn('name', [
+                    'projects.projects.view',
+                    'projects.project-expenses.view',
+                    'projects.project-expenses.export',
+                ])
+                ->get(),
             'viewer' => Permission::where('name', 'like', '%.view')->get(),
         ];
 

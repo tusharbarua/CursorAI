@@ -62,6 +62,27 @@ class ProjectResource extends BaseApiResource
             'project_manager' => $this->whenLoaded('projectManager'),
             'site_supervisor_id' => $this->site_supervisor_id,
             'site_supervisor' => $this->whenLoaded('siteSupervisor'),
+            'created_by' => $this->created_by,
+            'creator' => $this->when(
+                $this->relationLoaded('creator'),
+                function () {
+                    if (! $this->creator) {
+                        return [
+                            'id' => null,
+                            'name' => 'Unknown/Legacy',
+                            'roles' => [],
+                        ];
+                    }
+
+                    return [
+                        'id' => $this->creator->id,
+                        'name' => $this->creator->name,
+                        'roles' => $this->creator->relationLoaded('roles')
+                            ? $this->creator->roles->pluck('name')->values()->all()
+                            : [],
+                    ];
+                }
+            ),
             'stages' => $this->whenLoaded('stages'),
             'milestones' => $this->whenLoaded('milestones'),
             'tasks' => ProjectTaskResource::collection($this->whenLoaded('tasks')),

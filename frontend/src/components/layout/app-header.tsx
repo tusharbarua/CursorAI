@@ -18,12 +18,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import api from "@/lib/api";
+import { endAuthenticatedSession } from "@/lib/auth-session";
 import { useAuthStore } from "@/stores/auth-store";
 
 export function AppHeader() {
   const { theme, setTheme } = useTheme();
   const router = useRouter();
-  const { user, clearAuth } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
 
   const initials =
     user?.name
@@ -39,9 +40,9 @@ export function AppHeader() {
     } catch {
       // proceed with local logout even if API fails
     } finally {
-      clearAuth();
+      endAuthenticatedSession();
       toast.success("Signed out successfully");
-      router.push("/login");
+      router.replace("/login");
     }
   };
 

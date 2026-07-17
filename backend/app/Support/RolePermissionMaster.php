@@ -112,11 +112,77 @@ class RolePermissionMaster
                     $stats['roles_synced']++;
                 }
             }
+
+            // Additive grants for production roles that already have customized permission sets.
+            self::ensureExpenseTrackingAdditiveGrants($stats);
         });
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         return $stats;
+    }
+
+    /**
+     * Grant Expense Tracking oversight / list permissions without wiping custom role matrices.
+     *
+     * @param  array{permissions_created: int, roles_created: int, roles_synced: int}  $stats
+     */
+    private static function ensureExpenseTrackingAdditiveGrants(array &$stats): void
+    {
+        $grants = [
+            'accounts' => [
+                'projects.projects.view',
+                'projects.project-expenses.view',
+                'projects.project-expenses.approve',
+                'projects.project-expenses.reject',
+                'projects.project-expenses.export',
+            ],
+            'hr' => [
+                'projects.projects.view',
+                'projects.project-expenses.view',
+                'projects.project-expenses.export',
+            ],
+            'sales' => [
+                'projects.projects.view',
+                'projects.projects.create',
+                'projects.project-expenses.view',
+                'projects.project-expenses.create',
+                'projects.project-expenses.update',
+                'projects.project-expenses.export',
+            ],
+            'engineer' => [
+                'projects.projects.view',
+                'projects.projects.create',
+                'projects.project-expenses.view',
+                'projects.project-expenses.create',
+                'projects.project-expenses.update',
+                'projects.project-expenses.export',
+            ],
+            'director' => [
+                'projects.projects.view',
+                'projects.project-expenses.view',
+                'projects.project-expenses.approve',
+                'projects.project-expenses.reject',
+                'projects.project-expenses.export',
+            ],
+        ];
+
+        foreach ($grants as $roleName => $permissionNames) {
+            $role = Role::where('name', $roleName)->where('guard_name', 'web')->first();
+            if (! $role) {
+                continue;
+            }
+
+            foreach ($permissionNames as $permissionName) {
+                $permission = Permission::firstOrCreate(
+                    ['name' => $permissionName, 'guard_name' => 'web'],
+                    ['module' => 'projects']
+                );
+                if (! $role->hasPermissionTo($permission)) {
+                    $role->givePermissionTo($permission);
+                }
+            }
+        }
     }
 
     /** @return array<string, \Illuminate\Support\Collection<int, Permission>> */
@@ -139,6 +205,7 @@ class RolePermissionMaster
                         ->orWhere('name', 'like', 'sales.suppliers.%')
                         ->orWhere('name', 'like', 'procurement.%')
                         ->orWhereIn('name', [
+                            'projects.projects.view',
                             'projects.project-expenses.view',
                             'projects.project-expenses.approve',
                             'projects.project-expenses.reject',
@@ -188,7 +255,15 @@ class RolePermissionMaster
                 ->where('name', 'not like', '%.delete')
                 ->where('name', '!=', 'projects.installation-certificates.update')
                 ->get(),
-            'hr' => Permission::where('guard_name', 'web')->where('module', 'hr')->get(),
+            'hr' => Permission::where('guard_name', 'web')
+                ->where(function ($query) {
+                    $query->where('module', 'hr')
+                        ->orWhereIn('name', [
+                            'projects.projects.view',
+                            'projects.project-expenses.view',
+                            'projects.project-expenses.export',
+                        ]);
+                })->get(),
             'viewer' => Permission::where('guard_name', 'web')->where('name', 'like', '%.view')->get(),
         ];
     }

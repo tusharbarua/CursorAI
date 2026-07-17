@@ -3,40 +3,44 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { endAuthenticatedSession, readAuthToken } from "@/lib/auth-session";
 import { useAuthStore } from "@/stores/auth-store";
 import type { ApiResponse, User } from "@/types/api";
 
 export function useAuthBootstrap() {
   const setUser = useAuthStore((s) => s.setUser);
-  const clearAuth = useAuthStore((s) => s.clearAuth);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const currentUserId = useAuthStore((s) => s.user?.id ?? null);
 
-  const hasToken =
-    typeof window !== "undefined" &&
-    !!localStorage.getItem("alektra_auth_token");
+  const hasToken = typeof window !== "undefined" && !!readAuthToken();
 
   const query = useQuery({
-    queryKey: ["auth", "me"],
+    queryKey: ["auth", "me", currentUserId ?? "anonymous"],
     queryFn: async () => {
       const { data } = await api.get<ApiResponse<User>>("/auth/me");
       return data.data;
     },
     enabled: hasToken || isAuthenticated,
     retry: false,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 1000,
   });
 
   useEffect(() => {
-    if (query.data) {
-      setUser(query.data);
+    if (!query.data) {
+      return;
     }
-  }, [query.data, setUser]);
+    // Never clobber a newer login with a stale /me payload for a different user.
+    if (currentUserId != null && query.data.id !== currentUserId) {
+      return;
+    }
+    setUser(query.data);
+  }, [query.data, setUser, currentUserId]);
 
   useEffect(() => {
     if (query.isError) {
-      clearAuth();
+      endAuthenticatedSession();
     }
-  }, [query.isError, clearAuth]);
+  }, [query.isError]);
 
   return {
     isLoading: (hasToken || isAuthenticated) && query.isLoading,

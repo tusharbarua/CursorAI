@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Plus, Receipt } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { SearchInput } from "@/components/shared/search-input";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCanPerformAction } from "@/hooks/use-can-action";
 import api from "@/lib/api";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
+import { normalizeRoles } from "@/lib/default-home-route";
+import { useAuthStore } from "@/stores/auth-store";
 import { toast } from "sonner";
 import type { ApiSuccessResponse, PaginatedResponse, User } from "@/types/api";
 import type { Customer } from "@/types/crm";
@@ -36,11 +38,19 @@ import type { Project, ProjectStatus } from "@/types/projects";
 
 type CreateMode = "existing_customer" | "new_customer";
 
+const VIEW_ALL_ROLES = ["super-admin", "director", "accounts", "hr"] as const;
+
 export default function ProjectExpensesHubPage() {
   const router = useRouter();
+  const authUser = useAuthStore((s) => s.user);
+  const roles = normalizeRoles(authUser?.roles);
+  const canViewAll = roles.some((role) =>
+    VIEW_ALL_ROLES.includes(role as (typeof VIEW_ALL_ROLES)[number])
+  );
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
+  const [scope, setScope] = useState<"own" | "all">(canViewAll ? "all" : "own");
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [existingProjectId, setExistingProjectId] = useState("");
@@ -57,6 +67,11 @@ export default function ProjectExpensesHubPage() {
     notes: "",
   });
   const canCreate = useCanPerformAction(ACTION_PERMISSIONS.projectExpense.create);
+
+  const expenseAccess = useMemo(() => {
+    if (canViewAll && scope === "all") return "all";
+    return "own";
+  }, [canViewAll, scope]);
 
   const { data: customers } = useQuery({
     queryKey: ["customers-lookup-expense"],
@@ -81,10 +96,10 @@ export default function ProjectExpensesHubPage() {
   });
 
   const { data: allProjects } = useQuery({
-    queryKey: ["projects-expense-picker"],
+    queryKey: ["projects-expense-picker", expenseAccess],
     queryFn: async () => {
       const { data: res } = await api.get<PaginatedResponse<Project>>("/projects", {
-        params: { per_page: 200 },
+        params: { per_page: 200, expense_access: expenseAccess },
       });
       return res.data;
     },
@@ -92,7 +107,7 @@ export default function ProjectExpensesHubPage() {
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ["projects-expense-hub", search, status, page],
+    queryKey: ["projects-expense-hub", search, status, page, expenseAccess, authUser?.id],
     queryFn: async () => {
       const { data: res } = await api.get<PaginatedResponse<Project>>("/projects", {
         params: {
@@ -100,6 +115,7 @@ export default function ProjectExpensesHubPage() {
           status: status === "all" ? undefined : status,
           page,
           per_page: 30,
+          expense_access: expenseAccess,
         },
       });
       return res;
@@ -174,6 +190,11 @@ export default function ProjectExpensesHubPage() {
   };
 
   const projectCount = data?.meta?.total ?? 0;
+  const creatorLabel = (project: Project) => {
+    const name = project.creator?.name ?? (project.created_by ? "—" : "Unknown/Legacy");
+    const role = project.creator?.roles?.[0];
+    return role ? `${name} · ${role}` : name;
+  };
 
   return (
     <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
@@ -204,6 +225,23 @@ export default function ProjectExpensesHubPage() {
       </div>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        {canViewAll ? (
+          <Tabs
+            value={scope}
+            onValueChange={(v) => {
+              setScope(v as "own" | "all");
+              setPage(1);
+            }}
+            className="w-full sm:w-auto"
+          >
+            <TabsList>
+              <TabsTrigger value="all">All Projects</TabsTrigger>
+              <TabsTrigger value="own">My Projects</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        ) : (
+          <p className="text-xs font-medium text-muted-foreground">My Projects</p>
+        )}
         <SearchInput
           value={search}
           onChange={(v) => {
@@ -255,6 +293,8 @@ export default function ProjectExpensesHubPage() {
                 <p className="truncate text-xs text-muted-foreground">
                   {project.customer?.name ?? "—"}
                   {project.site_address ? ` · ${project.site_address}` : ""}
+                  {" · Created by "}
+                  {creatorLabel(project)}
                 </p>
               </div>
               <span className="hidden shrink-0 text-[11px] capitalize text-muted-foreground sm:inline">

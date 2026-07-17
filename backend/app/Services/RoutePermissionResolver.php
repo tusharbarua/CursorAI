@@ -31,7 +31,8 @@ class RoutePermissionResolver
         }
 
         $module = $parts[0];
-        $resourceSegment = count($parts) > 1 ? $parts[1] : $routeAction;
+        // Top-level module resources (e.g. projects.index) use module name as the permission resource.
+        $resourceSegment = count($parts) > 1 ? $parts[1] : $module;
         $aliases = config('route_permissions.resource_aliases', []);
         $resource = $aliases[$resourceSegment] ?? $resourceSegment;
 

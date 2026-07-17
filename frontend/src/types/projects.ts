@@ -155,6 +155,12 @@ export interface Project {
   engineering_notes?: string | null;
   project_manager?: User | null;
   site_supervisor?: User | null;
+  created_by?: number | null;
+  creator?: {
+    id: number | null;
+    name: string;
+    roles?: string[];
+  } | null;
   stages?: ProjectStage[];
   tasks?: ProjectTask[];
   boms?: ProjectBom[];

@@ -33,7 +33,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function dashboard(Request $request, Project $project): JsonResponse
     {
-        $this->authorizeView($request);
+        $this->authorizeView($request, $project);
         $project->loadMissing('customer');
 
         return $this->success($this->tracking->dashboard($project, $request->only(['from', 'to'])));
@@ -41,28 +41,28 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function daily(Request $request, Project $project): JsonResponse
     {
-        $this->authorizeView($request);
+        $this->authorizeView($request, $project);
 
         return $this->success($this->tracking->dailyTable($project, $request->only(['from', 'to'])));
     }
 
     public function expenseDetails(Request $request, Project $project, string $date): JsonResponse
     {
-        $this->authorizeView($request);
+        $this->authorizeView($request, $project);
 
         return $this->success($this->tracking->expenseDetailsForDate($project, $date));
     }
 
     public function receivedDetails(Request $request, Project $project, string $date): JsonResponse
     {
-        $this->authorizeView($request);
+        $this->authorizeView($request, $project);
 
         return $this->success($this->tracking->receivedDetailsForDate($project, $date));
     }
 
     public function storeExpense(Request $request, Project $project): JsonResponse
     {
-        $this->authorizeCreate($request);
+        $this->authorizeCreate($request, $project);
         $data = $this->validateExpense($request);
 
         try {
@@ -87,7 +87,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function updateExpense(Request $request, Project $project, ProjectExpenseEntry $expense): JsonResponse
     {
-        $this->authorizeCreate($request);
+        $this->authorizeCreate($request, $project);
         abort_if((int) $expense->project_id !== (int) $project->id, 404);
 
         $entry = $this->tracking->updateExpense(
@@ -102,7 +102,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function destroyExpense(Request $request, Project $project, ProjectExpenseEntry $expense): JsonResponse
     {
-        $this->authorizeCreate($request);
+        $this->authorizeCreate($request, $project);
         abort_if((int) $expense->project_id !== (int) $project->id, 404);
 
         try {
@@ -116,7 +116,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function verifyExpense(Request $request, Project $project, ProjectExpenseEntry $expense): JsonResponse
     {
-        $this->authorizeApprove($request);
+        $this->authorizeApprove($request, $project);
         abort_if((int) $expense->project_id !== (int) $project->id, 404);
 
         $entry = $this->tracking->verifyExpense($expense, (int) $request->user()->id);
@@ -126,7 +126,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function rejectExpense(Request $request, Project $project, ProjectExpenseEntry $expense): JsonResponse
     {
-        $this->authorizeApprove($request);
+        $this->authorizeApprove($request, $project);
         abort_if((int) $expense->project_id !== (int) $project->id, 404);
 
         $request->validate(['reason' => ['required', 'string', 'max:1000']]);
@@ -137,7 +137,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function storeReceived(Request $request, Project $project): JsonResponse
     {
-        $this->authorizeCreate($request);
+        $this->authorizeCreate($request, $project);
         $data = $request->validate([
             'entry_date' => ['required', 'date'],
             'amount' => ['required', 'numeric', 'min:0'],
@@ -160,7 +160,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function updateReceived(Request $request, Project $project, ProjectReceivedEntry $received): JsonResponse
     {
-        $this->authorizeCreate($request);
+        $this->authorizeCreate($request, $project);
         abort_if((int) $received->project_id !== (int) $project->id, 404);
 
         $data = $request->validate([
@@ -178,7 +178,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function destroyReceived(Request $request, Project $project, ProjectReceivedEntry $received): JsonResponse
     {
-        $this->authorizeCreate($request);
+        $this->authorizeCreate($request, $project);
         abort_if((int) $received->project_id !== (int) $project->id, 404);
         $this->tracking->deleteReceived($received);
 
@@ -187,7 +187,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function upsertProgress(Request $request, Project $project): JsonResponse
     {
-        $this->authorizeCreate($request);
+        $this->authorizeCreate($request, $project);
         $data = $request->validate([
             'entry_date' => ['required', 'date'],
             'progress_percent' => ['required', 'integer', 'min:0', 'max:100'],
@@ -205,6 +205,9 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function storeNote(Request $request, Project $project): JsonResponse
     {
+        if (! ProjectExpenseAuthorization::canAccessProject($request->user(), $project)) {
+            abort(403, 'You are not allowed to access this expense project.');
+        }
         if (! ProjectExpenseAuthorization::canCreate($request->user())
             && ! ProjectExpenseAuthorization::canApprove($request->user())) {
             abort(403);
@@ -219,6 +222,9 @@ class ProjectExpenseTrackingController extends ApiController
     public function updateNote(Request $request, Project $project, ProjectExpenseNote $note): JsonResponse
     {
         abort_if((int) $note->project_id !== (int) $project->id, 404);
+        if (! ProjectExpenseAuthorization::canAccessProject($request->user(), $project)) {
+            abort(403, 'You are not allowed to access this expense project.');
+        }
         if (! ProjectExpenseAuthorization::canManageAll($request->user())
             && (int) $note->created_by !== (int) $request->user()->id) {
             abort(403);
@@ -233,6 +239,9 @@ class ProjectExpenseTrackingController extends ApiController
     public function destroyNote(Request $request, Project $project, ProjectExpenseNote $note): JsonResponse
     {
         abort_if((int) $note->project_id !== (int) $project->id, 404);
+        if (! ProjectExpenseAuthorization::canAccessProject($request->user(), $project)) {
+            abort(403, 'You are not allowed to access this expense project.');
+        }
         if (! ProjectExpenseAuthorization::canManageAll($request->user())
             && (int) $note->created_by !== (int) $request->user()->id) {
             abort(403);
@@ -244,7 +253,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function exportCsv(Request $request, Project $project): StreamedResponse
     {
-        $this->authorizeView($request);
+        $this->authorizeView($request, $project);
         $csv = $this->tracking->exportCsv($project, $request->only(['from', 'to']));
 
         return response()->streamDownload(
@@ -256,7 +265,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function generatePdf(Request $request, Project $project): JsonResponse
     {
-        $this->authorizeView($request);
+        $this->authorizeView($request, $project);
         $report = $this->tracking->generateReport(
             $project,
             (int) $request->user()->id,
@@ -274,7 +283,7 @@ class ProjectExpenseTrackingController extends ApiController
 
     public function downloadPdf(Request $request, Project $project, ProjectExpenseReport $report)
     {
-        $this->authorizeView($request);
+        $this->authorizeView($request, $project);
         abort_if((int) $report->project_id !== (int) $project->id, 404);
         $report->load('generator');
 
@@ -311,7 +320,7 @@ class ProjectExpenseTrackingController extends ApiController
         ProjectExpenseAttachment $attachment,
         bool $download
     ): StreamedResponse|JsonResponse {
-        $this->authorizeView($request);
+        $this->authorizeView($request, $project);
         $this->assertAttachmentBelongsToProject($project, $attachment);
 
         if (! Storage::disk(ProjectExpenseFileService::STORAGE_DISK)->exists($attachment->file_path)) {
@@ -394,24 +403,36 @@ class ProjectExpenseTrackingController extends ApiController
         ]);
     }
 
-    protected function authorizeView(Request $request): void
+    protected function authorizeView(Request $request, ?Project $project = null): void
     {
         if (! ProjectExpenseAuthorization::canView($request->user())) {
             abort(403, 'You are not allowed to view project expenses.');
         }
+
+        if ($project && ! ProjectExpenseAuthorization::canAccessProject($request->user(), $project)) {
+            abort(403, 'You are not allowed to access this expense project.');
+        }
     }
 
-    protected function authorizeCreate(Request $request): void
+    protected function authorizeCreate(Request $request, ?Project $project = null): void
     {
         if (! ProjectExpenseAuthorization::canCreate($request->user())) {
             abort(403, 'You are not allowed to manage project expenses.');
         }
+
+        if ($project && ! ProjectExpenseAuthorization::canAccessProject($request->user(), $project)) {
+            abort(403, 'You are not allowed to access this expense project.');
+        }
     }
 
-    protected function authorizeApprove(Request $request): void
+    protected function authorizeApprove(Request $request, ?Project $project = null): void
     {
         if (! ProjectExpenseAuthorization::canApprove($request->user())) {
             abort(403, 'You are not allowed to verify project expenses.');
+        }
+
+        if ($project && ! ProjectExpenseAuthorization::canAccessProject($request->user(), $project)) {
+            abort(403, 'You are not allowed to access this expense project.');
         }
     }
 }

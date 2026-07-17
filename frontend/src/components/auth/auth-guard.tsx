@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthBootstrap } from "@/hooks/use-auth-bootstrap";
+import { readAuthToken } from "@/lib/auth-session";
 import { useAuthStore } from "@/stores/auth-store";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -13,11 +14,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isLoading && (isError || !isAuthenticated)) {
-      const token =
-        typeof window !== "undefined"
-          ? localStorage.getItem("alektra_auth_token")
-          : null;
-      if (!token) {
+      if (!readAuthToken()) {
         router.replace("/login");
       }
     }

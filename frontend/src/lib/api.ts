@@ -1,6 +1,7 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { getResolvedApiBaseUrl } from "@/lib/api-base-url";
 import { isRetryableError } from "@/lib/api-retry";
+import { endAuthenticatedSession } from "@/lib/auth-session";
 
 // Baked at build time via NEXT_PUBLIC_API_URL (must end with /api/v1).
 const API_URL = getResolvedApiBaseUrl();
@@ -52,10 +53,8 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && typeof window !== "undefined") {
       const path = window.location.pathname;
       if (!path.startsWith("/login")) {
-        sessionStorage.removeItem("alektra_auth_token");
-        document.cookie =
-          "alektra_authenticated=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-        window.location.href = "/login";
+        endAuthenticatedSession();
+        window.location.replace("/login");
       }
     }
 

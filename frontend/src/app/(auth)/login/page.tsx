@@ -20,9 +20,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import api from "@/lib/api";
 import { loginEndpointPath } from "@/lib/api-base-url";
+import { beginAuthenticatedSession } from "@/lib/auth-session";
 import { getLoginErrorMessage, parseLoginSuccess } from "@/lib/auth-login";
 import { getDefaultHomeRoute } from "@/lib/default-home-route";
-import { useAuthStore } from "@/stores/auth-store";
 import type { ApiSuccessResponse, AuthLoginResponse } from "@/types/api";
 
 const loginSchema = z.object({
@@ -34,7 +34,6 @@ type LoginForm = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
   const router = useRouter();
-  const setAuth = useAuthStore((s) => s.setAuth);
 
   const {
     register,
@@ -55,9 +54,9 @@ export default function LoginPage() {
         data
       );
       const { token, user } = parseLoginSuccess(response);
-      setAuth(token, user);
+      beginAuthenticatedSession(token, user);
       toast.success("Welcome back!");
-      router.push(getDefaultHomeRoute(user));
+      router.replace(getDefaultHomeRoute(user));
     } catch (error) {
       toast.error(getLoginErrorMessage(error));
     }
