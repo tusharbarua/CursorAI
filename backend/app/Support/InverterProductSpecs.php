@@ -45,7 +45,9 @@ class InverterProductSpecs
             return false;
         }
 
-        return $category->code === 'INV' || $category->solar_category === 'inverter';
+        return $category->code === 'INV'
+            || $category->slug === 'inverter'
+            || $category->solar_category === 'inverter';
     }
 
     public static function showsBatteryFields(?string $inverterType): bool

@@ -27,6 +27,8 @@ class PerMeterProductPricing
             return false;
         }
 
-        return $category->code === 'CBL' || $category->solar_category === 'cable';
+        return $category->code === 'CBL'
+            || $category->slug === 'dc-ac-cable'
+            || $category->solar_category === 'cable';
     }
 }

@@ -9,7 +9,11 @@ export const CABLE_CROSS_SECTIONS = [
 export const CABLE_TYPES = ["DC-H1Z2Z2", "NYY", "BYA", "BYM", "BYA-Green", "BAT Cable"];
 
 export function isCableCategory(category?: ProductCategory | null): boolean {
-  return category?.code === "CBL" || category?.solar_category === "cable";
+  return (
+    category?.code === "CBL" ||
+    category?.slug === "dc-ac-cable" ||
+    category?.solar_category === "cable"
+  );
 }
 
 export function findCableCategory(categories: ProductCategory[]): ProductCategory | undefined {

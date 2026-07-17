@@ -211,7 +211,11 @@ services:
   release:
     profiles: ["release"]
     image: alektra-erp-backend:${APP_BUILD_ID:-production}
-    command: ["php", "artisan", "migrate", "--force", "--no-interaction"]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        php artisan migrate --force --no-interaction
+        && php artisan db:seed --class=ProductCategoryMasterSeeder --force --no-interaction
     environment: *backend-environment
     depends_on:
       redis:

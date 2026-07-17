@@ -14,13 +14,23 @@ class ProductCategory extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'organization_id', 'parent_id', 'code', 'name', 'solar_category', 'is_active',
+        'organization_id',
+        'parent_id',
+        'code',
+        'slug',
+        'name',
+        'solar_category',
+        'is_active',
+        'is_system',
+        'sort_order',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'is_system' => 'boolean',
+            'sort_order' => 'integer',
         ];
     }
 

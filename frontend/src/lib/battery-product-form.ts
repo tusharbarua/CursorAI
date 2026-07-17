@@ -30,7 +30,11 @@ export const BATTERY_SPEC_KEYS = [
 ] as const;
 
 export function isBatteryCategory(category?: ProductCategory | null): boolean {
-  return category?.code === "BAT" || category?.solar_category === "battery";
+  return (
+    category?.code === "BAT" ||
+    category?.slug === "battery-ess" ||
+    category?.solar_category === "battery"
+  );
 }
 
 export function findBatteryCategory(categories: ProductCategory[]): ProductCategory | undefined {

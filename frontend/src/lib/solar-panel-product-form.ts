@@ -26,7 +26,11 @@ export const PANEL_SUMMARY_KEYS = [
 ] as const;
 
 export function isPanelCategory(category?: ProductCategory | null): boolean {
-  return category?.code === "PNL" || category?.solar_category === "panel";
+  return (
+    category?.code === "PNL" ||
+    category?.slug === "solar-module" ||
+    category?.solar_category === "panel"
+  );
 }
 
 export function findPanelCategory(categories: ProductCategory[]): ProductCategory | undefined {

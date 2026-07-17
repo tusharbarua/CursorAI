@@ -48,7 +48,9 @@ class BatteryProductSpecs
             return false;
         }
 
-        return $category->code === 'BAT' || $category->solar_category === 'battery';
+        return $category->code === 'BAT'
+            || $category->slug === 'battery-ess'
+            || $category->solar_category === 'battery';
     }
 
     /**

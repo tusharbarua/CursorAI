@@ -93,7 +93,14 @@ php artisan migrate:status
 php artisan migrate --force --no-interaction
 ```
 
-Never substitute `migrate:fresh`, `migrate:refresh`, `db:wipe`, or `db:seed`.
+Never substitute `migrate:fresh`, `migrate:refresh`, `db:wipe`, or the full demo `db:seed`.
+
+The release profile applies schema migrations plus the production-safe category master seeder only:
+
+```bash
+php artisan migrate --force --no-interaction
+php artisan db:seed --class=ProductCategoryMasterSeeder --force --no-interaction
+```
 
 ## 7. Verify runtime services
 

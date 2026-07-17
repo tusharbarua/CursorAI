@@ -27,6 +27,7 @@ class ProductCategoryController extends ApiController
                 });
             })
             ->with(['parent', 'children'])
+            ->orderBy('sort_order')
             ->orderBy('code')
             ->paginate($request->integer('per_page', 50));
 
@@ -70,6 +71,11 @@ class ProductCategoryController extends ApiController
             'is_active' => ['nullable', 'boolean'],
         ]);
 
+        // Protect stable master codes from being renamed away from their system key.
+        if ($productCategory->is_system && array_key_exists('code', $validated)) {
+            unset($validated['code']);
+        }
+
         $category = $this->products->updateCategory($productCategory, $validated);
 
         return $this->success(new ProductCategoryResource($category));
@@ -77,6 +83,15 @@ class ProductCategoryController extends ApiController
 
     public function destroy(ProductCategory $productCategory): JsonResponse
     {
+        if ($productCategory->is_system) {
+            $productCategory->update(['is_active' => false]);
+
+            return $this->success(
+                new ProductCategoryResource($productCategory->fresh()),
+                'System category deactivated (protected master data cannot be deleted)'
+            );
+        }
+
         $productCategory->delete();
 
         return $this->success(null, 'Category deleted');

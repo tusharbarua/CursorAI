@@ -18,9 +18,12 @@ export interface ProductCategory {
   id: number;
   parent_id?: number | null;
   code: string;
+  slug?: string | null;
   name: string;
   solar_category?: SolarCategory | null;
   is_active?: boolean;
+  is_system?: boolean;
+  sort_order?: number;
 }
 
 export interface Warehouse {

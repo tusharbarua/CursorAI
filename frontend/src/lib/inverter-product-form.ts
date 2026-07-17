@@ -36,7 +36,11 @@ export const INVERTER_SUMMARY_KEYS = [
 ] as const;
 
 export function isInverterCategory(category?: ProductCategory | null): boolean {
-  return category?.code === "INV" || category?.solar_category === "inverter";
+  return (
+    category?.code === "INV" ||
+    category?.slug === "inverter" ||
+    category?.solar_category === "inverter"
+  );
 }
 
 export function findInverterCategory(categories: ProductCategory[]): ProductCategory | undefined {

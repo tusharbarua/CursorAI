@@ -7,6 +7,7 @@ use App\Modules\Inventory\Models\ProductCategory;
 use App\Modules\Inventory\Models\Warehouse;
 use App\Modules\Procurement\Models\Supplier;
 use App\Support\PerWattTierPricing;
+use App\Support\ProductCategoryMaster;
 use Illuminate\Database\Seeder;
 
 class InventorySeeder extends Seeder
@@ -15,26 +16,13 @@ class InventorySeeder extends Seeder
     {
         $orgId = app('current_organization_id');
 
-        $categories = [
-            ['code' => 'PNL', 'name' => 'Solar Panels', 'solar_category' => 'panel'],
-            ['code' => 'INV', 'name' => 'Inverters', 'solar_category' => 'inverter'],
-            ['code' => 'BAT', 'name' => 'Batteries', 'solar_category' => 'battery'],
-            ['code' => 'STR', 'name' => 'Mounting Structures', 'solar_category' => 'structure'],
-            ['code' => 'CBL', 'name' => 'DC/AC Cables', 'solar_category' => 'cable'],
-            ['code' => 'CON', 'name' => 'Connectors & Junction Boxes', 'solar_category' => 'connector'],
-            ['code' => 'MTR', 'name' => 'Net Meters', 'solar_category' => 'meter'],
-            ['code' => 'ACC', 'name' => 'Accessories', 'solar_category' => 'accessory'],
-            ['code' => 'ITC', 'name' => 'Installation, Testing & Commissioning', 'solar_category' => 'service'],
-        ];
+        ProductCategoryMaster::ensureForOrganization((int) $orgId);
 
-        $categoryMap = [];
-        foreach ($categories as $cat) {
-            $category = ProductCategory::create(array_merge($cat, [
-                'organization_id' => $orgId,
-                'is_active' => true,
-            ]));
-            $categoryMap[$cat['code']] = $category->id;
-        }
+        $categoryMap = ProductCategory::query()
+            ->where('organization_id', $orgId)
+            ->whereIn('code', ProductCategoryMaster::requiredCodes())
+            ->pluck('id', 'code')
+            ->all();
 
         $mainWarehouse = Warehouse::create([
             'organization_id' => $orgId,
@@ -210,6 +198,6 @@ class InventorySeeder extends Seeder
             ]));
         }
 
-        $this->command?->info('Inventory seeded: ' . count($categories) . ' categories, 2 warehouses, 6 products, 1 supplier.');
+        $this->command?->info('Inventory seeded: ' . count($categoryMap) . ' categories, 2 warehouses, 6 products, 1 supplier.');
     }
 }

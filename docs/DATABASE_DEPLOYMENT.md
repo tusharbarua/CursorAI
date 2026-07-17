@@ -16,6 +16,17 @@ Known application-level limitation: some PHP resources and calculations cast dec
 
 Production release does not run the demo `DatabaseSeeder`. It is non-idempotent and contains sample business data. Demo seeding requires `SEED_ADMIN_EMAIL` and a runtime `SEED_ADMIN_PASSWORD` of at least 12 characters.
 
+Master product categories are version-controlled and applied safely via:
+
+```bash
+php artisan migrate --force --no-interaction
+php artisan db:seed --class=ProductCategoryMasterSeeder --force --no-interaction
+# or:
+php artisan alektra:seed-product-categories
+```
+
+`ProductCategoryMasterSeeder` is idempotent: it creates missing categories, corrects names/slugs for known codes, restores soft-deleted master rows, and does not delete products, quotations, or other user data.
+
 ## Required pre-release checks
 
 Use a disposable PostgreSQL 16 database, never the production database:

@@ -40,7 +40,9 @@ class SolarPanelProductSpecs
             return false;
         }
 
-        return $category->code === 'PNL' || $category->solar_category === 'panel';
+        return $category->code === 'PNL'
+            || $category->slug === 'solar-module'
+            || $category->solar_category === 'panel';
     }
 
     /**
