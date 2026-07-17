@@ -217,7 +217,9 @@ services:
     command:
       - >-
         php artisan migrate --force --no-interaction
-        && php artisan db:seed --class=ProductCategoryMasterSeeder --force --no-interaction
+        && php artisan db:seed --class=ProductionMasterDataSeeder --force --no-interaction
+        && php artisan permission:cache-reset --no-interaction
+        && php artisan storage:link --no-interaction
     environment: *backend-environment
     depends_on:
       redis:
