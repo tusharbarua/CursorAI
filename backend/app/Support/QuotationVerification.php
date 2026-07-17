@@ -229,25 +229,23 @@ class QuotationVerification
             return null;
         }
 
-        $disk = self::issuedPdfDisk();
-        if ($disk !== 'local') {
-            // Public verification requires a local readable path for DomPDF/file response.
-            // Object storage downloads should be streamed separately; for now require local.
-            $tmp = Storage::disk($disk)->get((string) $relative);
-            if ($tmp === null) {
-                return null;
-            }
-        }
+        $diskName = self::issuedPdfDisk();
+        $disk = Storage::disk($diskName);
 
-        $root = realpath(storage_path('app'));
-        if ($root === false) {
+        if (! $disk->exists((string) $relative)) {
             return null;
         }
 
-        $path = $root.DIRECTORY_SEPARATOR.str_replace(['/', '\\'], DIRECTORY_SEPARATOR, ltrim((string) $relative, '/'));
+        $path = $disk->path((string) $relative);
         $real = realpath($path);
+        $root = realpath($disk->path(''));
 
-        if ($real === false || ! is_file($real) || ! str_starts_with($real, $root.DIRECTORY_SEPARATOR)) {
+        if ($real === false || $root === false || ! is_file($real)) {
+            return null;
+        }
+
+        $rootPrefix = rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
+        if (! str_starts_with($real, $rootPrefix) && $real !== $root) {
             return null;
         }
 

@@ -74,20 +74,25 @@ RUN composer dump-autoload --no-dev --classmap-authoritative --no-interaction --
         storage/app/backups/documents \
         storage/app/documents \
         storage/app/images \
-        storage/app/private \
-        storage/app/public \
+        storage/app/private/quotations \
+        storage/app/public/quotation-templates \
         storage/app/uploads-temp \
         storage/framework/cache/data \
         storage/framework/sessions \
         storage/framework/views \
         storage/logs \
+        bootstrap/cache \
+    && ln -sfn /var/www/backend/storage/app/public /var/www/backend/public/storage \
+    && chown -h www-data:www-data /var/www/backend/public/storage \
     && chown -R www-data:www-data storage bootstrap/cache \
-    && chmod -R u=rwX,g=rX,o= storage bootstrap/cache
+    && chmod -R u=rwX,g=rX,o= storage bootstrap/cache \
+    && chmod -R u=rwX,g=rX,o=rX storage/app/public
 
 COPY docker/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
 COPY docker/entrypoint.sh /usr/local/bin/alektra-entrypoint
+COPY docker/validate-storage.sh /usr/local/bin/alektra-validate-storage
 
-RUN chmod 0755 /usr/local/bin/alektra-entrypoint
+RUN chmod 0755 /usr/local/bin/alektra-entrypoint /usr/local/bin/alektra-validate-storage
 
 USER www-data
 

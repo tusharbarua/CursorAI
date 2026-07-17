@@ -111,11 +111,13 @@ services:
         /var/www/backend/storage/app/backups/documents
         /var/www/backend/storage/app/documents
         /var/www/backend/storage/app/images
-        /var/www/backend/storage/app/private
-        /var/www/backend/storage/app/public
+        /var/www/backend/storage/app/private/quotations
+        /var/www/backend/storage/app/public/quotation-templates
         /var/www/backend/storage/app/uploads-temp
         && chown -R www-data:www-data /var/www/backend/storage/app
         && chmod -R u=rwX,g=rX,o= /var/www/backend/storage/app
+        && chmod -R u=rwX,g=rX,o=rX /var/www/backend/storage/app/public
+        && echo "[storage-init] persistent volume ready for www-data; public disk world-readable for gateway"
     volumes:
       - type: volume
         source: app_storage
@@ -216,10 +218,10 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        php artisan migrate --force --no-interaction
+        /usr/local/bin/alektra-validate-storage
+        && php artisan migrate --force --no-interaction
         && php artisan db:seed --class=ProductionMasterDataSeeder --force --no-interaction
         && php artisan permission:cache-reset --no-interaction
-        && php artisan storage:link --no-interaction
     environment: *backend-environment
     depends_on:
       redis:

@@ -26,7 +26,8 @@ php artisan key:generate
 cd ..\docker
 docker compose up -d --build
 docker compose exec api php artisan migrate --seed
-docker compose exec api php artisan storage:link
+# Prefer baking the link in the image; runtime storage:link needs write access to public/.
+docker compose exec -u root api php artisan storage:link
 ```
 
 Access:

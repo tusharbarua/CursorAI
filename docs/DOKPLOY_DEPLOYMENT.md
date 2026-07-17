@@ -52,7 +52,9 @@ The Compose project creates two stable Docker volumes:
 - `alektra_app_storage` initialized by `storage-init`, mounted at `/var/www/backend/storage/app` in `api`, `worker`, `scheduler`, and `release`, and read-only at the same path in `gateway`.
 - `alektra_redis_data` mounted at `/data` in Redis.
 
-The one-shot `storage-init` service creates required Laravel storage directories and assigns them to the non-root PHP runtime before dependent services start. A successful exit is expected; do not configure it to restart continuously.
+The one-shot `storage-init` service creates required Laravel storage directories and assigns them to the non-root PHP runtime (`www-data`) before dependent services start. `storage/app/public` is also made world-readable so the gateway `nginx` user (different UID) can serve `/storage/*` static assets. A successful exit is expected; do not configure it to restart continuously.
+
+`public/storage -> /var/www/backend/storage/app/public` is created at **image build time** in both the API and gateway images. Do not run `php artisan storage:link` at runtime — `public/` is not writable by `www-data`, and the API entrypoint validates the baked-in symlink plus volume writability on every start.
 
 Do not create duplicate Dokploy mounts for those paths. Confirm both volumes exist after the first deployment and never use `docker compose down --volumes`. Include `alektra_app_storage` in off-host VPS backups.
 

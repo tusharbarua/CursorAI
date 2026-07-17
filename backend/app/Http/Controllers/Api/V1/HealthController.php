@@ -15,6 +15,7 @@ class HealthController extends ApiController
             'database' => $this->checkDatabase(),
             'redis' => $this->checkRedis(),
             'cache' => $this->checkCache(),
+            'storage' => $this->checkStorage(),
         ];
 
         $healthy = collect($checks)->every(fn (array $check) => $check['status'] === 'ok');
@@ -84,5 +85,49 @@ class HealthController extends ApiController
         } catch (\Throwable) {
             return ['status' => 'fail'];
         }
+    }
+
+    protected function checkStorage(): array
+    {
+        $publicLink = public_path('storage');
+        $publicDisk = storage_path('app/public');
+        $privateDisk = storage_path('app/private');
+
+        if (! is_link($publicLink)) {
+            return [
+                'status' => 'fail',
+                'detail' => 'public/storage symlink missing (rebuild API image)',
+            ];
+        }
+
+        if (! is_dir($publicDisk) || ! is_dir($privateDisk)) {
+            return [
+                'status' => 'fail',
+                'detail' => 'persistent storage/app mount incomplete',
+            ];
+        }
+
+        $probe = $publicDisk.DIRECTORY_SEPARATOR.'.health-write-'.getmypid();
+        try {
+            if (@file_put_contents($probe, 'ok') === false) {
+                return [
+                    'status' => 'fail',
+                    'detail' => 'storage/app/public not writable',
+                ];
+            }
+            @unlink($probe);
+        } catch (\Throwable) {
+            @unlink($probe);
+
+            return [
+                'status' => 'fail',
+                'detail' => 'storage/app/public not writable',
+            ];
+        }
+
+        return [
+            'status' => 'ok',
+            'public_link' => readlink($publicLink) ?: null,
+        ];
     }
 }
