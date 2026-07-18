@@ -47,6 +47,7 @@ class PdfRenderer
             ->setOption('defaultMediaType', 'print')
             ->setOption('isRemoteEnabled', false)
             ->setOption('isHtml5ParserEnabled', true)
+            ->setOption('isPhpEnabled', true)
             ->setOption('defaultFont', 'DejaVu Sans');
     }
 }

@@ -29,6 +29,12 @@ export function AppSidebar() {
     if (item.requireFinancial && !hasFinancial) return false;
     if (item.href === "/" && !userHasExecutiveDashboard(user)) return false;
     if (user?.roles?.includes("super-admin")) return true;
+    if (item.href === "/reports") {
+      return Boolean(
+        user?.permissions?.includes("reporting.reports.view") ||
+          user?.permissions?.includes("reporting.daily-conveyance.view")
+      );
+    }
     return Boolean(user?.permissions?.includes(item.permission));
   });
 

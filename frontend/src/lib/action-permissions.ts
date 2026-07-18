@@ -96,6 +96,15 @@ export const ACTION_PERMISSIONS = {
     export: { permission: "projects.project-expenses.export" },
     pdf: { permission: "projects.project-expenses.view" },
   },
+  dailyConveyance: {
+    view: { permission: "reporting.daily-conveyance.view" },
+    create: { permission: "reporting.daily-conveyance.create" },
+    update: { permission: "reporting.daily-conveyance.update" },
+    delete: { permission: "reporting.daily-conveyance.delete" },
+    approve: { permission: "reporting.daily-conveyance.approve" },
+    reject: { permission: "reporting.daily-conveyance.reject" },
+    export: { permission: "reporting.daily-conveyance.export" },
+  },
   supplierQuotation: {
     select: { permission: "procurement.purchase-orders.update" },
     createPo: { permission: "procurement.purchase-orders.create" },

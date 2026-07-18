@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Role;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
@@ -27,7 +28,7 @@ class RolePermissionMaster
             'payslips', 'salary-structures', 'appraisal-cycles', 'employee-kpis', 'employee-documents', 'expense-claims',
         ],
         'documents' => ['document-folders', 'documents'],
-        'reporting' => ['reports', 'dashboard'],
+        'reporting' => ['reports', 'dashboard', 'daily-conveyance'],
         'notifications' => ['notifications'],
     ];
 
@@ -115,6 +116,7 @@ class RolePermissionMaster
 
             // Additive grants for production roles that already have customized permission sets.
             self::ensureExpenseTrackingAdditiveGrants($stats);
+            self::ensureDailyConveyanceAdditiveGrants($stats);
         });
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
@@ -185,7 +187,54 @@ class RolePermissionMaster
         }
     }
 
-    /** @return array<string, \Illuminate\Support\Collection<int, Permission>> */
+    /**
+     * Grant Daily Conveyance permissions without wiping custom role matrices.
+     *
+     * @param  array{permissions_created: int, roles_created: int, roles_synced: int}  $stats
+     */
+    private static function ensureDailyConveyanceAdditiveGrants(array &$stats): void
+    {
+        $own = [
+            'reporting.daily-conveyance.view',
+            'reporting.daily-conveyance.create',
+            'reporting.daily-conveyance.update',
+            'reporting.daily-conveyance.delete',
+            'reporting.daily-conveyance.export',
+        ];
+        $review = [
+            ...$own,
+            'reporting.daily-conveyance.approve',
+            'reporting.daily-conveyance.reject',
+        ];
+
+        $grants = [
+            'sales' => $own,
+            'engineer' => $own,
+            'hr' => $review,
+            'accounts' => $review,
+            'director' => $review,
+        ];
+
+        foreach ($grants as $roleName => $permissionNames) {
+            $role = Role::where('name', $roleName)->where('guard_name', 'web')->first();
+            if (! $role) {
+                continue;
+            }
+
+            foreach ($permissionNames as $permissionName) {
+                $permission = Permission::firstOrCreate(
+                    ['name' => $permissionName, 'guard_name' => 'web'],
+                    ['module' => 'reporting']
+                );
+                if (! $role->hasPermissionTo($permission)) {
+                    $role->givePermissionTo($permission);
+                    $stats['permissions_created'] = ($stats['permissions_created'] ?? 0);
+                }
+            }
+        }
+    }
+
+    /** @return array<string, Collection<int, Permission>> */
     private static function defaultRolePermissions($all): array
     {
         return [
@@ -222,10 +271,19 @@ class RolePermissionMaster
                         ->orWhere('name', 'like', 'notifications.%');
                 })->get(),
             'sales' => Permission::where('guard_name', 'web')
-                ->whereIn('module', ['sales', 'projects'])
-                ->where('name', 'not like', '%.delete')
-                ->where('name', '!=', 'projects.installation-certificates.update')
-                ->get(),
+                ->where(function ($query) {
+                    $query->where(function ($inner) {
+                        $inner->whereIn('module', ['sales', 'projects'])
+                            ->where('name', 'not like', '%.delete')
+                            ->where('name', '!=', 'projects.installation-certificates.update');
+                    })->orWhereIn('name', [
+                        'reporting.daily-conveyance.view',
+                        'reporting.daily-conveyance.create',
+                        'reporting.daily-conveyance.update',
+                        'reporting.daily-conveyance.delete',
+                        'reporting.daily-conveyance.export',
+                    ]);
+                })->get(),
             'procurement' => Permission::where('guard_name', 'web')
                 ->where(function ($query) {
                     $query->where('module', 'procurement')
@@ -251,10 +309,19 @@ class RolePermissionMaster
                         ->orWhere('name', 'like', 'procurement.purchase-orders.%');
                 })->get(),
             'engineer' => Permission::where('guard_name', 'web')
-                ->whereIn('module', ['projects', 'solar', 'documents'])
-                ->where('name', 'not like', '%.delete')
-                ->where('name', '!=', 'projects.installation-certificates.update')
-                ->get(),
+                ->where(function ($query) {
+                    $query->where(function ($inner) {
+                        $inner->whereIn('module', ['projects', 'solar', 'documents'])
+                            ->where('name', 'not like', '%.delete')
+                            ->where('name', '!=', 'projects.installation-certificates.update');
+                    })->orWhereIn('name', [
+                        'reporting.daily-conveyance.view',
+                        'reporting.daily-conveyance.create',
+                        'reporting.daily-conveyance.update',
+                        'reporting.daily-conveyance.delete',
+                        'reporting.daily-conveyance.export',
+                    ]);
+                })->get(),
             'hr' => Permission::where('guard_name', 'web')
                 ->where(function ($query) {
                     $query->where('module', 'hr')
@@ -262,6 +329,13 @@ class RolePermissionMaster
                             'projects.projects.view',
                             'projects.project-expenses.view',
                             'projects.project-expenses.export',
+                            'reporting.daily-conveyance.view',
+                            'reporting.daily-conveyance.create',
+                            'reporting.daily-conveyance.update',
+                            'reporting.daily-conveyance.delete',
+                            'reporting.daily-conveyance.export',
+                            'reporting.daily-conveyance.approve',
+                            'reporting.daily-conveyance.reject',
                         ]);
                 })->get(),
             'viewer' => Permission::where('guard_name', 'web')->where('name', 'like', '%.view')->get(),

@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Modules\Reporting\Requests;
+
+use App\Http\Requests\BaseFormRequest;
+use App\Modules\Reporting\Models\DailyConveyanceEntry;
+use App\Support\DailyConveyanceAuthorization;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
+
+class UpdateDailyConveyanceEntryRequest extends BaseFormRequest
+{
+    public function authorize(): bool
+    {
+        return DailyConveyanceAuthorization::canCreate($this->user());
+    }
+
+    public function rules(): array
+    {
+        return [
+            'conveyance_date' => ['required', 'date', 'after_or_equal:2026-01-01'],
+            'started_from' => ['required', 'string', 'max:255'],
+            'departure_time' => ['required', 'date_format:H:i'],
+            'destination' => ['required', 'string', 'max:255'],
+            'arrival_time' => ['required', 'date_format:H:i'],
+            'transport_means' => ['required', Rule::in(DailyConveyanceEntry::TRANSPORT_MEANS)],
+            'other_transport_means' => ['nullable', 'string', 'max:255'],
+            'amount' => ['required', 'numeric', 'gt:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'remarks' => ['nullable', 'string', 'max:2000'],
+        ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator) {
+            if (trim((string) $this->input('started_from')) === '') {
+                $validator->errors()->add('started_from', 'Started From is required.');
+            }
+            if (trim((string) $this->input('destination')) === '') {
+                $validator->errors()->add('destination', 'Destination is required.');
+            }
+            if ($this->input('transport_means') === 'other'
+                && trim((string) $this->input('other_transport_means')) === '') {
+                $validator->errors()->add('other_transport_means', 'Please specify the transport means.');
+            }
+        });
+    }
+}

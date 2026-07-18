@@ -49,8 +49,10 @@ class RoutePermissionResolver
         }
 
         if ($module === 'reporting') {
-            $module = 'reporting';
-            $resource = 'dashboard';
+            // Keep explicit reporting resources (e.g. daily-conveyance); only default overview to dashboard.
+            if ($resourceSegment === 'dashboard' || $resource === 'reporting' || $resourceSegment === 'overview') {
+                $resource = 'dashboard';
+            }
         }
 
         if ($module === 'documents' && $resourceSegment === 'search') {

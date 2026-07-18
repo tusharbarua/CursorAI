@@ -23,7 +23,7 @@ class RolePermissionSeeder extends Seeder
             'payslips', 'salary-structures', 'appraisal-cycles', 'employee-kpis', 'employee-documents', 'expense-claims',
         ],
         'documents' => ['document-folders', 'documents'],
-        'reporting' => ['reports', 'dashboard'],
+        'reporting' => ['reports', 'dashboard', 'daily-conveyance'],
         'notifications' => ['notifications'],
     ];
 
@@ -62,8 +62,6 @@ class RolePermissionSeeder extends Seeder
 
         $all = Permission::all();
 
-        $all = Permission::all();
-
         $rolePermissions = [
             'super-admin' => $all,
             'director' => Permission::where('name', 'not like', '%.delete')
@@ -93,10 +91,19 @@ class RolePermissionSeeder extends Seeder
                 ->orWhere('name', 'inventory.products.manage')
                 ->orWhere('name', 'like', 'notifications.%')
                 ->get(),
-            'sales' => Permission::whereIn('module', ['sales', 'projects'])
-                ->where('name', 'not like', '%.delete')
-                ->where('name', '!=', 'projects.installation-certificates.update')
-                ->get(),
+            'sales' => Permission::where(function ($query) {
+                $query->where(function ($inner) {
+                    $inner->whereIn('module', ['sales', 'projects'])
+                        ->where('name', 'not like', '%.delete')
+                        ->where('name', '!=', 'projects.installation-certificates.update');
+                })->orWhereIn('name', [
+                    'reporting.daily-conveyance.view',
+                    'reporting.daily-conveyance.create',
+                    'reporting.daily-conveyance.update',
+                    'reporting.daily-conveyance.delete',
+                    'reporting.daily-conveyance.export',
+                ]);
+            })->get(),
             'procurement' => Permission::where('module', 'procurement')
                 ->orWhere(function ($query) {
                     $query->where('module', 'inventory')
@@ -117,15 +124,31 @@ class RolePermissionSeeder extends Seeder
                 ])
                 ->orWhere('name', 'like', 'procurement.purchase-orders.%')
                 ->get(),
-            'engineer' => Permission::whereIn('module', ['projects', 'solar', 'documents'])
-                ->where('name', 'not like', '%.delete')
-                ->where('name', '!=', 'projects.installation-certificates.update')
-                ->get(),
+            'engineer' => Permission::where(function ($query) {
+                $query->where(function ($inner) {
+                    $inner->whereIn('module', ['projects', 'solar', 'documents'])
+                        ->where('name', 'not like', '%.delete')
+                        ->where('name', '!=', 'projects.installation-certificates.update');
+                })->orWhereIn('name', [
+                    'reporting.daily-conveyance.view',
+                    'reporting.daily-conveyance.create',
+                    'reporting.daily-conveyance.update',
+                    'reporting.daily-conveyance.delete',
+                    'reporting.daily-conveyance.export',
+                ]);
+            })->get(),
             'hr' => Permission::where('module', 'hr')
                 ->orWhereIn('name', [
                     'projects.projects.view',
                     'projects.project-expenses.view',
                     'projects.project-expenses.export',
+                    'reporting.daily-conveyance.view',
+                    'reporting.daily-conveyance.create',
+                    'reporting.daily-conveyance.update',
+                    'reporting.daily-conveyance.delete',
+                    'reporting.daily-conveyance.export',
+                    'reporting.daily-conveyance.approve',
+                    'reporting.daily-conveyance.reject',
                 ])
                 ->get(),
             'viewer' => Permission::where('name', 'like', '%.view')->get(),

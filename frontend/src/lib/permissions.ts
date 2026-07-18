@@ -35,6 +35,7 @@ export const routePermissionRules: RoutePermissionRule[] = [
   { prefix: "/accounting", permission: "accounting.chart-of-accounts.view", requireFinancial: true },
   { prefix: "/solar-tools", permission: "solar.calculators.view" },
   { prefix: "/hr", permission: "hr.employees.view" },
+  { prefix: "/reports/daily-conveyance", permission: "reporting.daily-conveyance.view" },
   { prefix: "/reports", permission: "reporting.reports.view" },
   { prefix: "/settings", permission: "core.settings.view" },
   { prefix: "/", permission: "reporting.dashboard.view" },
@@ -69,6 +70,14 @@ export function canAccessRoute(
 
   if (normalized === "/") {
     return true;
+  }
+
+  // Reports hub: either general reports access or daily conveyance alone.
+  if (normalized === "/reports") {
+    return Boolean(
+      permissions?.includes("reporting.reports.view") ||
+        permissions?.includes("reporting.daily-conveyance.view")
+    );
   }
 
   const rule = resolveRoutePermission(pathname);
