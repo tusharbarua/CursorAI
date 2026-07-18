@@ -167,24 +167,22 @@ class RolePermissionMaster
                 'projects.project-expenses.reject',
                 'projects.project-expenses.export',
             ],
+            // Production Super Admin roles are rarely empty, so they skip syncPermissions($all).
+            // Grant the full expense-tracking set additively so route middleware $user->can() passes.
+            'super-admin' => [
+                'projects.projects.view',
+                'projects.projects.create',
+                'projects.project-expenses.view',
+                'projects.project-expenses.create',
+                'projects.project-expenses.update',
+                'projects.project-expenses.delete',
+                'projects.project-expenses.approve',
+                'projects.project-expenses.reject',
+                'projects.project-expenses.export',
+            ],
         ];
 
-        foreach ($grants as $roleName => $permissionNames) {
-            $role = Role::where('name', $roleName)->where('guard_name', 'web')->first();
-            if (! $role) {
-                continue;
-            }
-
-            foreach ($permissionNames as $permissionName) {
-                $permission = Permission::firstOrCreate(
-                    ['name' => $permissionName, 'guard_name' => 'web'],
-                    ['module' => 'projects']
-                );
-                if (! $role->hasPermissionTo($permission)) {
-                    $role->givePermissionTo($permission);
-                }
-            }
-        }
+        self::givePermissionsAdditively($grants, 'projects', $stats);
     }
 
     /**
@@ -213,8 +211,19 @@ class RolePermissionMaster
             'hr' => $review,
             'accounts' => $review,
             'director' => $review,
+            // EnforceRoutePermission has no Super Admin bypass — permissions must be assigned.
+            'super-admin' => $review,
         ];
 
+        self::givePermissionsAdditively($grants, 'reporting', $stats);
+    }
+
+    /**
+     * @param  array<string, list<string>>  $grants
+     * @param  array{permissions_created: int, roles_created: int, roles_synced: int}  $stats
+     */
+    private static function givePermissionsAdditively(array $grants, string $module, array &$stats): void
+    {
         foreach ($grants as $roleName => $permissionNames) {
             $role = Role::where('name', $roleName)->where('guard_name', 'web')->first();
             if (! $role) {
@@ -224,11 +233,13 @@ class RolePermissionMaster
             foreach ($permissionNames as $permissionName) {
                 $permission = Permission::firstOrCreate(
                     ['name' => $permissionName, 'guard_name' => 'web'],
-                    ['module' => 'reporting']
+                    ['module' => $module]
                 );
+                if ($permission->wasRecentlyCreated) {
+                    $stats['permissions_created']++;
+                }
                 if (! $role->hasPermissionTo($permission)) {
                     $role->givePermissionTo($permission);
-                    $stats['permissions_created'] = ($stats['permissions_created'] ?? 0);
                 }
             }
         }
