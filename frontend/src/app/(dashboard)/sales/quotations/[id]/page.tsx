@@ -226,8 +226,13 @@ export default function QuotationDetailPage() {
   const downloadPdf = async () => {
     setPdfDownloading(true);
     try {
-      const blob = await fetchQuotationPdfBlob(id, true);
+      // Reissue only when an issued PDF exists and content was edited (checksum cleared).
+      const needsReissue = Boolean(quotation?.issued_pdf_hash) && !quotation?.content_checksum;
+      const blob = await fetchQuotationPdfBlob(id, true, { reissue: needsReissue });
       openPdfBlob(blob, `${quotation?.quotation_number}.pdf`);
+      if (needsReissue) {
+        queryClient.invalidateQueries({ queryKey: ["quotation", id] });
+      }
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to download PDF"));
     } finally {

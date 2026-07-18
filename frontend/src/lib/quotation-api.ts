@@ -14,7 +14,8 @@ async function readBlobText(blob: Blob): Promise<string> {
 
 export async function fetchQuotationPdfBlob(
   quotationId: number,
-  download = false
+  download = false,
+  options?: { reissue?: boolean }
 ): Promise<Blob> {
   const endpoint = download
     ? `/sales/quotations/${quotationId}/pdf`
@@ -23,6 +24,7 @@ export async function fetchQuotationPdfBlob(
   const { data } = await api.get<Blob>(endpoint, {
     responseType: "blob",
     timeout: 120000,
+    params: download && options?.reissue ? { reissue: 1 } : undefined,
   });
 
   const blob = data as Blob;

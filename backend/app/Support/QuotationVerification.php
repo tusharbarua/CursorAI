@@ -18,7 +18,9 @@ class QuotationVerification
         }
 
         $token = self::newToken();
+        $quotation->timestamps = false;
         $quotation->forceFill(['verification_token' => $token])->saveQuietly();
+        $quotation->timestamps = true;
 
         return $token;
     }
@@ -123,16 +125,20 @@ class QuotationVerification
     }
 
     /**
-     * Store a newly issued PDF. If a previous issued PDF exists, archive it and
-     * rotate the verification token so the old QR becomes superseded.
+     * Store a newly issued PDF.
      *
-     * The new PDF bytes are written to staging first. Database supersede/rotate
-     * only commits after that write succeeds, then staging is promoted to the
-     * final path so a storage failure cannot leave an archived previous version
-     * without a usable successor document.
+     * Supersede only when content actually changed (caller passes $previousTokenToArchive).
+     * Identical content checksums must never rotate tokens or create archives.
+     *
+     * @param  string|null  $previousTokenToArchive  Old token to archive when reissuing; null = first issue or same-content rewrite.
+     * @return array{reused: bool, superseded: bool, path: string, hash: string}
      */
-    public static function storeIssuedPdf(Quotation $quotation, string $binary): void
-    {
+    public static function storeIssuedPdf(
+        Quotation $quotation,
+        string $binary,
+        string $contentChecksum,
+        ?string $previousTokenToArchive = null
+    ): array {
         $hash = hash('sha256', $binary);
         $diskName = self::issuedPdfDisk();
         $disk = Storage::disk($diskName);
@@ -146,13 +152,31 @@ class QuotationVerification
             $quotation->revision_number
         );
 
+        // Idempotent reuse: same content + same bytes + file present → no mutation.
+        if (filled($quotation->content_checksum)
+            && hash_equals((string) $quotation->content_checksum, $contentChecksum)
+            && filled($quotation->issued_pdf_hash)
+            && hash_equals((string) $quotation->issued_pdf_hash, $hash)
+            && filled($quotation->issued_pdf_path)
+            && $disk->exists((string) $quotation->issued_pdf_path)
+        ) {
+            return [
+                'reused' => true,
+                'superseded' => false,
+                'path' => (string) $quotation->issued_pdf_path,
+                'hash' => (string) $quotation->issued_pdf_hash,
+            ];
+        }
+
+        // Same content checksum but missing/corrupt file: rewrite in place, never supersede.
+        $willSupersede = filled($previousTokenToArchive)
+            && filled($quotation->issued_pdf_path)
+            && filled($quotation->issued_pdf_hash)
+            && ! hash_equals((string) ($quotation->content_checksum ?? ''), $contentChecksum);
+
         $previousPath = $quotation->issued_pdf_path;
         $previousHash = $quotation->issued_pdf_hash;
-        $previousToken = $quotation->verification_token;
         $previousAt = $quotation->issued_pdf_at;
-
-        $willSupersede = filled($previousPath) && filled($previousHash) && filled($previousToken)
-            && ($previousPath !== $path || $previousHash !== $hash);
 
         $staging = $path.'.staging-'.bin2hex(random_bytes(4));
         $disk->put($staging, $binary);
@@ -162,28 +186,43 @@ class QuotationVerification
                 $quotation,
                 $hash,
                 $path,
+                $contentChecksum,
                 $willSupersede,
                 $previousPath,
                 $previousHash,
-                $previousToken,
+                $previousTokenToArchive,
                 $previousAt
             ) {
-                if ($willSupersede) {
-                    $newToken = self::newToken();
+                if ($willSupersede && filled($previousTokenToArchive)) {
+                    $newToken = (string) $quotation->verification_token;
+                    if ($newToken === '' || hash_equals($newToken, (string) $previousTokenToArchive)) {
+                        $newToken = self::newToken();
+                        $quotation->verification_token = $newToken;
+                    }
+
                     $archivedRevision = self::revisionFromIssuedPath((string) $previousPath)
                         ?? max(1, (int) $quotation->revision_number - 1);
 
-                    QuotationIssuedArchive::query()->create([
-                        'organization_id' => $quotation->organization_id,
-                        'quotation_id' => $quotation->id,
-                        'revision_number' => $archivedRevision,
-                        'verification_token' => $previousToken,
-                        'issued_pdf_path' => $previousPath,
-                        'issued_pdf_hash' => $previousHash,
-                        'issued_pdf_at' => $previousAt,
-                        'superseded_at' => now(),
-                        'superseded_by_token' => $newToken,
-                    ]);
+                    // Avoid duplicate archive rows for the same token (retry / race).
+                    $existingArchive = QuotationIssuedArchive::query()
+                        ->where('verification_token', $previousTokenToArchive)
+                        ->first();
+
+                    if (! $existingArchive) {
+                        QuotationIssuedArchive::query()->create([
+                            'organization_id' => $quotation->organization_id,
+                            'quotation_id' => $quotation->id,
+                            'revision_number' => $archivedRevision,
+                            'verification_token' => $previousTokenToArchive,
+                            'issued_pdf_path' => $previousPath,
+                            'issued_pdf_hash' => $previousHash,
+                            'content_checksum' => $quotation->getOriginal('content_checksum'),
+                            'issued_pdf_at' => $previousAt,
+                            'superseded_at' => now(),
+                            'superseded_by_token' => $newToken,
+                            'status' => 'superseded',
+                        ]);
+                    }
 
                     $quotation->forceFill([
                         'verification_token' => $newToken,
@@ -198,11 +237,14 @@ class QuotationVerification
                     $quotation->forceFill(['verification_token' => self::newToken()]);
                 }
 
+                $quotation->timestamps = false;
                 $quotation->forceFill([
                     'issued_pdf_path' => $path,
                     'issued_pdf_hash' => $hash,
-                    'issued_pdf_at' => now(),
+                    'issued_pdf_at' => ($willSupersede || blank($quotation->issued_pdf_at)) ? now() : $quotation->issued_pdf_at,
+                    'content_checksum' => $contentChecksum,
                 ])->saveQuietly();
+                $quotation->timestamps = true;
             });
 
             $disk->put($path, $disk->get($staging));
@@ -211,6 +253,13 @@ class QuotationVerification
             $disk->delete($staging);
             throw $e;
         }
+
+        return [
+            'reused' => false,
+            'superseded' => $willSupersede,
+            'path' => $path,
+            'hash' => $hash,
+        ];
     }
 
     public static function revisionFromIssuedPath(string $path): ?int

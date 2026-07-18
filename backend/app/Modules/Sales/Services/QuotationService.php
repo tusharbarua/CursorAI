@@ -224,8 +224,8 @@ class QuotationService
                 }
             }
 
-            // Invalidate cached checksum so next download regenerates and supersedes the issued PDF.
-            // Keep issued_pdf_* so existing QR links remain resolvable until the new PDF is issued.
+            // Invalidate cached checksum so next intentional PDF download reissues.
+            // Keep issued_pdf_* + verification_token so existing QR links stay valid until reissue.
             $data['content_checksum'] = null;
 
             $quotation->update($data);

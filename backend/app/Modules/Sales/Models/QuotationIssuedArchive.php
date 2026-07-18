@@ -17,9 +17,11 @@ class QuotationIssuedArchive extends Model
         'verification_token',
         'issued_pdf_path',
         'issued_pdf_hash',
+        'content_checksum',
         'issued_pdf_at',
         'superseded_at',
         'superseded_by_token',
+        'status',
     ];
 
     protected function casts(): array

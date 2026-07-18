@@ -152,10 +152,10 @@ class QuotationController extends ApiController
         }
     }
 
-    public function pdf(Quotation $quotation)
+    public function pdf(Request $request, Quotation $quotation)
     {
         try {
-            return $this->pdf->download($quotation);
+            return $this->pdf->download($quotation, $request->boolean('reissue'));
         } catch (Throwable $e) {
             Log::error('Quotation PDF download failed', [
                 'quotation_id' => $quotation->id,

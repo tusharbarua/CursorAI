@@ -67,6 +67,7 @@ class QuotationResource extends BaseApiResource
             'issued_pdf_path' => $this->issued_pdf_path,
             'issued_pdf_hash' => $this->issued_pdf_hash,
             'issued_pdf_at' => $this->issued_pdf_at?->toIso8601String(),
+            'content_checksum' => $this->content_checksum,
             'verification_revoked_at' => $this->verification_revoked_at?->toIso8601String(),
             'verification_revoked_by' => $this->verification_revoked_by,
             'verification_revoke_reason' => $this->verification_revoke_reason,

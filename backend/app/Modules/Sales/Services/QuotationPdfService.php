@@ -14,6 +14,7 @@ use App\Support\QuotationTermsSnapshot;
 use App\Support\QuotationVerification;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -140,33 +141,99 @@ class QuotationPdfService
         return $pdf;
     }
 
+    /**
+     * Stable content fingerprint for issued-document identity.
+     * Must exclude timestamps, tokens, PDF paths, and other volatile metadata.
+     */
     public function contentChecksum(Quotation $quotation): string
     {
-        $quotation->loadMissing(['lines', 'itemGroups.lines', 'termsSet.clauses']);
+        $quotation->loadMissing(['lines', 'itemGroups.lines', 'customer']);
+
+        $lines = $quotation->lines
+            ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+            ->values()
+            ->map(fn ($l) => [
+                'id' => (int) $l->id,
+                'product_id' => $l->product_id !== null ? (int) $l->product_id : null,
+                'description' => (string) ($l->description ?? ''),
+                'quantity' => $this->normalizeDecimal($l->quantity),
+                'unit_price' => $this->normalizeDecimal($l->unit_price),
+                'discount_amount' => $this->normalizeDecimal($l->discount_amount ?? 0),
+                'line_total' => $this->normalizeDecimal($l->line_total ?? 0),
+                'is_optional' => (bool) ($l->is_optional ?? false),
+                'sort_order' => (int) ($l->sort_order ?? 0),
+            ])
+            ->all();
+
+        $groups = $quotation->itemGroups
+            ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+            ->values()
+            ->map(fn ($g) => [
+                'id' => (int) $g->id,
+                'name' => (string) ($g->name ?? ''),
+                'sort_order' => (int) ($g->sort_order ?? 0),
+                'lines' => $g->lines
+                    ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+                    ->values()
+                    ->map(fn ($l) => [
+                        'id' => (int) $l->id,
+                        'description' => (string) ($l->description ?? ''),
+                        'quantity' => $this->normalizeDecimal($l->quantity),
+                        'unit_price' => $this->normalizeDecimal($l->unit_price),
+                        'line_total' => $this->normalizeDecimal($l->line_total ?? 0),
+                        'sort_order' => (int) ($l->sort_order ?? 0),
+                    ])
+                    ->all(),
+            ])
+            ->all();
 
         $payload = [
-            'id' => $quotation->id,
-            'revision' => $quotation->revision_number,
-            'updated_at' => optional($quotation->updated_at)?->timestamp,
-            'total' => (string) $quotation->total_amount,
-            'subtotal' => (string) $quotation->subtotal,
-            'vat' => (string) $quotation->vat_amount,
-            'terms_snapshot' => $quotation->terms_snapshot,
-            'lines' => $quotation->lines->map(fn ($l) => [
-                $l->id, $l->quantity, $l->unit_price, $l->description, $l->updated_at?->timestamp,
-            ])->all(),
-            'groups' => $quotation->itemGroups->map(fn ($g) => [
-                $g->id,
-                $g->lines->map(fn ($l) => [$l->id, $l->quantity, $l->unit_price])->all(),
-            ])->all(),
+            'id' => (int) $quotation->id,
+            'quotation_number' => (string) $quotation->quotation_number,
+            'revision' => (int) $quotation->revision_number,
+            'title' => (string) ($quotation->title ?? ''),
+            'customer_id' => $quotation->customer_id !== null ? (int) $quotation->customer_id : null,
+            'guest_name' => (string) ($quotation->guest_name ?? ''),
+            'project_location' => (string) ($quotation->project_location ?? ''),
+            'contact_person' => (string) ($quotation->contact_person ?? ''),
+            'quotation_date' => optional($quotation->quotation_date)?->format('Y-m-d'),
+            'valid_until' => optional($quotation->valid_until)?->format('Y-m-d'),
+            'validity_days' => $quotation->validity_days !== null ? (int) $quotation->validity_days : null,
+            'capacity_kw' => $this->normalizeDecimal($quotation->capacity_kw),
+            'subtotal' => $this->normalizeDecimal($quotation->subtotal),
+            'discount_amount' => $this->normalizeDecimal($quotation->discount_amount),
+            'vat_rate' => $this->normalizeDecimal($quotation->vat_rate),
+            'vat_amount' => $this->normalizeDecimal($quotation->vat_amount),
+            'vat_type' => (string) ($quotation->vat_type ?? ''),
+            'vat_enabled' => (bool) $quotation->vat_enabled,
+            'vat_inclusive' => (bool) $quotation->vat_inclusive,
+            'total' => $this->normalizeDecimal($quotation->total_amount),
+            'currency' => (string) ($quotation->currency ?? 'BDT'),
+            'terms_snapshot' => $this->normalizeJson($quotation->terms_snapshot),
+            'custom_terms_html' => (string) ($quotation->custom_terms_html ?? ''),
+            'terms' => (string) ($quotation->terms ?? ''),
+            'customer_notes' => (string) ($quotation->customer_notes ?? ''),
+            'solar_summary' => $this->normalizeJson($quotation->solar_summary),
+            'lines' => $lines,
+            'groups' => $groups,
         ];
 
-        return hash('sha256', json_encode($payload));
+        return hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
-    public function download(Quotation $quotation): Response|BinaryFileResponse
+    public function download(Quotation $quotation, bool $forceReissue = false): Response|BinaryFileResponse
     {
         $filename = "{$quotation->quotation_number}-rev{$quotation->revision_number}.pdf";
+
+        if (! $forceReissue) {
+            // Always serve the currently issued document when present — never mutate on download.
+            $integrity = QuotationVerification::verifyIssuedPdfIntegrity($quotation);
+            if ($integrity['ok'] && $integrity['path'] !== null) {
+                return response()->download($integrity['path'], $filename, [
+                    'Content-Type' => 'application/pdf',
+                ]);
+            }
+        }
 
         if ($cached = $this->maybeReuseIssuedPdf($quotation)) {
             return response()->download($cached, $filename, [
@@ -174,9 +241,7 @@ class QuotationPdfService
             ]);
         }
 
-        $pdf = $this->generate($quotation);
-        $binary = $pdf->output();
-        $this->persistIssuedPdf($quotation, $binary);
+        $binary = $this->issueOrReissue($quotation);
 
         return response($binary, 200, [
             'Content-Type' => 'application/pdf',
@@ -184,9 +249,22 @@ class QuotationPdfService
         ]);
     }
 
+    /**
+     * Preview is read-only with respect to issued versions.
+     * Serves the issued PDF when one exists; otherwise streams an ephemeral draft
+     * render without creating/superseding a version.
+     */
     public function stream(Quotation $quotation): Response|BinaryFileResponse
     {
         $filename = "{$quotation->quotation_number}.pdf";
+
+        $integrity = QuotationVerification::verifyIssuedPdfIntegrity($quotation);
+        if ($integrity['ok'] && $integrity['path'] !== null) {
+            return response()->file($integrity['path'], [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="'.$filename.'"',
+            ]);
+        }
 
         if ($cached = $this->maybeReuseIssuedPdf($quotation)) {
             return response()->file($cached, [
@@ -195,9 +273,9 @@ class QuotationPdfService
             ]);
         }
 
-        $pdf = $this->generate($quotation);
-        $binary = $pdf->output();
-        $this->persistIssuedPdf($quotation, $binary);
+        // Never persist from preview — opening the quotation page must not supersede.
+        QuotationVerification::ensureToken($quotation);
+        $binary = $this->generate($quotation)->output();
 
         return response($binary, 200, [
             'Content-Type' => 'application/pdf',
@@ -205,22 +283,84 @@ class QuotationPdfService
         ]);
     }
 
-    public function output(Quotation $quotation): string
+    public function output(Quotation $quotation, bool $forceReissue = false): string
     {
+        if (! $forceReissue) {
+            $integrity = QuotationVerification::verifyIssuedPdfIntegrity($quotation);
+            if ($integrity['ok'] && $integrity['path'] !== null) {
+                return (string) file_get_contents($integrity['path']);
+            }
+        }
+
         if ($cached = $this->maybeReuseIssuedPdf($quotation)) {
             return (string) file_get_contents($cached);
         }
 
-        $binary = $this->generate($quotation)->output();
-        $this->persistIssuedPdf($quotation, $binary);
+        return $this->issueOrReissue($quotation);
+    }
 
-        return $binary;
+    /**
+     * Issue (first time) or reissue (content changed) under a row lock.
+     * Idempotent for identical content checksums.
+     */
+    public function issueOrReissue(Quotation $quotation): string
+    {
+        return DB::transaction(function () use ($quotation) {
+            /** @var Quotation $locked */
+            $locked = Quotation::query()->whereKey($quotation->id)->lockForUpdate()->firstOrFail();
+            $checksum = $this->contentChecksum($locked);
+
+            if ($path = $this->issuedPathIfChecksumMatches($locked, $checksum)) {
+                return (string) file_get_contents($path);
+            }
+
+            $previousChecksum = (string) ($locked->content_checksum ?? '');
+            $hasIssued = filled($locked->issued_pdf_path)
+                && filled($locked->issued_pdf_hash)
+                && filled($locked->verification_token);
+
+            // Supersede when content changed, or when checksum was cleared after an edit (dirty).
+            $willSupersede = $hasIssued && (
+                $previousChecksum === ''
+                || ! hash_equals($previousChecksum, $checksum)
+            );
+
+            $previousToken = (string) ($locked->verification_token ?? '');
+
+            if ($willSupersede) {
+                // In-memory only until store succeeds — QR embeds the new token.
+                $locked->verification_token = QuotationVerification::newToken();
+            } else {
+                QuotationVerification::ensureToken($locked);
+                $locked->refresh();
+            }
+
+            $binary = $this->generate($locked)->output();
+
+            QuotationVerification::storeIssuedPdf(
+                $locked,
+                $binary,
+                $checksum,
+                $willSupersede ? $previousToken : null
+            );
+
+            $locked->refresh();
+
+            return $binary;
+        });
     }
 
     protected function maybeReuseIssuedPdf(Quotation $quotation): ?string
     {
         $checksum = $this->contentChecksum($quotation);
-        if (! $quotation->content_checksum || ! hash_equals((string) $quotation->content_checksum, $checksum)) {
+
+        return $this->issuedPathIfChecksumMatches($quotation, $checksum);
+    }
+
+    protected function issuedPathIfChecksumMatches(Quotation $quotation, string $checksum): ?string
+    {
+        if (! filled($quotation->content_checksum)
+            || ! hash_equals((string) $quotation->content_checksum, $checksum)) {
             return null;
         }
 
@@ -232,12 +372,52 @@ class QuotationPdfService
         return $integrity['path'];
     }
 
-    protected function persistIssuedPdf(Quotation $quotation, string $binary): void
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    protected function saveIssuedFields(Quotation $quotation, array $attributes): void
     {
-        QuotationVerification::ensureToken($quotation);
-        QuotationVerification::storeIssuedPdf($quotation, $binary);
-        $quotation->forceFill([
-            'content_checksum' => $this->contentChecksum($quotation->fresh()),
-        ])->saveQuietly();
+        $quotation->timestamps = false;
+        $quotation->forceFill($attributes)->saveQuietly();
+        $quotation->timestamps = true;
+    }
+
+    protected function normalizeDecimal(mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return '0';
+        }
+
+        return number_format((float) $value, 4, '.', '');
+    }
+
+    protected function normalizeJson(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        return $this->sortRecursive($value);
+    }
+
+    /**
+     * @param  array<mixed>  $data
+     * @return array<mixed>
+     */
+    protected function sortRecursive(array $data): array
+    {
+        foreach ($data as $key => $item) {
+            if (is_array($item)) {
+                $data[$key] = $this->sortRecursive($item);
+            }
+        }
+
+        if (array_is_list($data)) {
+            return $data;
+        }
+
+        ksort($data);
+
+        return $data;
     }
 }

@@ -101,6 +101,11 @@ export interface Quotation {
   internal_notes?: string;
   customer_notes?: string;
   verification_code?: string;
+  verification_token?: string | null;
+  issued_pdf_path?: string | null;
+  issued_pdf_hash?: string | null;
+  issued_pdf_at?: string | null;
+  content_checksum?: string | null;
   converted_invoice_id?: number;
   converted_project_id?: number;
   outcome_status?: QuotationOutcomeStatus | null;
