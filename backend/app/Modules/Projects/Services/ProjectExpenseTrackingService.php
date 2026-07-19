@@ -2,6 +2,9 @@
 
 namespace App\Modules\Projects\Services;
 
+use App\Modules\Accounting\Models\AccountMapping;
+use App\Modules\Accounting\Services\AccountMappingService;
+use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Projects\Models\Project;
 use App\Modules\Projects\Models\ProjectExpenseAttachment;
 use App\Modules\Projects\Models\ProjectExpenseEntry;
@@ -22,7 +25,9 @@ class ProjectExpenseTrackingService
 {
     public function __construct(
         protected ProjectExpenseFileService $files,
-        protected DocumentSequenceService $sequences
+        protected DocumentSequenceService $sequences,
+        protected AccountingPostingService $posting,
+        protected AccountMappingService $mappings
     ) {}
 
     public function dashboard(Project $project, array $filters = []): array
@@ -368,15 +373,50 @@ class ProjectExpenseTrackingService
 
     public function verifyExpense(ProjectExpenseEntry $entry, int $userId): ProjectExpenseEntry
     {
-        $entry->update([
-            'status' => 'verified',
-            'verified_by' => $userId,
-            'verified_at' => now(),
-            'rejection_reason' => null,
-            'updated_by' => $userId,
-        ]);
+        return DB::transaction(function () use ($entry, $userId) {
+            $entry = ProjectExpenseEntry::query()->lockForUpdate()->findOrFail($entry->id);
 
-        return $entry->fresh(['lines', 'creator', 'verifier']);
+            if ($entry->status === 'verified' && $entry->journal_entry_id) {
+                return $entry->fresh(['lines', 'creator', 'verifier']);
+            }
+
+            $entry->update([
+                'status' => 'verified',
+                'verified_by' => $userId,
+                'verified_at' => now(),
+                'rejection_reason' => null,
+                'updated_by' => $userId,
+            ]);
+
+            if (! $entry->journal_entry_id && (float) $entry->total_amount > 0) {
+                $this->mappings->ensureDefaults((int) $entry->organization_id);
+                $expenseAccount = $this->mappings->require(
+                    (int) $entry->organization_id,
+                    AccountMapping::KEY_OPERATING_EXPENSES
+                );
+                $creditAccount = $this->mappings->require(
+                    (int) $entry->organization_id,
+                    AccountMapping::KEY_DEFAULT_CASH
+                );
+
+                $journal = $this->posting->postDirectExpense(
+                    (int) $entry->organization_id,
+                    $userId,
+                    ProjectExpenseEntry::class,
+                    (int) $entry->id,
+                    'PE-'.$entry->id,
+                    $entry->entry_date?->format('Y-m-d') ?? now()->toDateString(),
+                    (float) $entry->total_amount,
+                    $expenseAccount->id,
+                    $creditAccount->id,
+                    (int) $entry->project_id
+                );
+
+                $entry->update(['journal_entry_id' => $journal->id]);
+            }
+
+            return $entry->fresh(['lines', 'creator', 'verifier']);
+        });
     }
 
     public function rejectExpense(ProjectExpenseEntry $entry, int $userId, string $reason): ProjectExpenseEntry

@@ -2,8 +2,7 @@
 
 namespace App\Modules\Inventory\Services;
 
-use App\Modules\Accounting\Services\GeneralLedgerService;
-use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductBatch;
 use App\Modules\Inventory\Models\StockLevel;
@@ -18,8 +17,7 @@ use InvalidArgumentException;
 class StockService
 {
     public function __construct(
-        protected JournalEntryService $journalEntry,
-        protected GeneralLedgerService $ledger
+        protected AccountingPostingService $posting
     ) {}
 
     public function stockIn(int $organizationId, int $userId, array $data): StockMovement
@@ -51,14 +49,14 @@ class StockService
             if (! empty($data['post_accounting'])) {
                 $vatAmount = (float) ($data['vat_amount'] ?? 0);
                 $subtotal = $totalCost;
-                $entry = $this->journalEntry->postVendorBill(
+                $entry = $this->posting->postVendorBill(
                     $organizationId,
                     $userId,
+                    $movement->id,
+                    $movement->movement_number,
+                    now()->toDateString(),
                     $subtotal,
                     $vatAmount,
-                    StockMovement::class,
-                    $movement->id,
-                    now()->toDateString(),
                     true
                 );
                 $movement->update(['journal_entry_id' => $entry->id]);
@@ -438,22 +436,15 @@ class StockService
         string $referenceType,
         int $referenceId
     ) {
-        $cogs = $this->ledger->findSystemAccount($organizationId, 'cogs');
-        $inventory = $this->ledger->findSystemAccount($organizationId, 'inventory');
-
-        $entry = $this->journalEntry->create($organizationId, $userId, [
-            'entry_date' => now()->toDateString(),
-            'entry_type' => 'auto',
-            'reference_type' => $referenceType,
-            'reference_id' => $referenceId,
-            'narration' => 'COGS on stock issue',
-            'lines' => [
-                ['account_id' => $cogs->id, 'debit' => $amount, 'credit' => 0, 'description' => 'Cost of goods sold'],
-                ['account_id' => $inventory->id, 'debit' => 0, 'credit' => $amount, 'description' => 'Inventory reduction'],
-            ],
-        ]);
-
-        return $this->journalEntry->post($entry, $userId);
+        return $this->posting->postCogs(
+            $organizationId,
+            $userId,
+            $referenceType,
+            $referenceId,
+            'COGS-'.$referenceId,
+            now()->toDateString(),
+            $amount
+        );
     }
 
     protected function createMovement(int $organizationId, int $userId, array $data): StockMovement
