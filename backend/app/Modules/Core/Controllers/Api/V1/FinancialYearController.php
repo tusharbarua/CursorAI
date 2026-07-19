@@ -4,6 +4,7 @@ namespace App\Modules\Core\Controllers\Api\V1;
 
 use App\Http\Controllers\Api\V1\ApiController;
 use App\Modules\Accounting\Models\FiscalPeriod;
+use App\Modules\Accounting\Services\AccountingPeriodService;
 use App\Modules\Core\Models\FinancialYear;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,7 +22,7 @@ class FinancialYearController extends ApiController
         return $this->success($years);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, AccountingPeriodService $periods): JsonResponse
     {
         $validated = $request->validate([
             'name' => 'required|string|max:100',
@@ -42,7 +43,9 @@ class FinancialYearController extends ApiController
             'is_active' => $request->boolean('is_active', true),
         ]);
 
-        return $this->success($year, 'Financial year created', 201);
+        $periods->ensurePeriodsForFinancialYear($year);
+
+        return $this->success($year->load('fiscalPeriods'), 'Financial year created', 201);
     }
 
     public function close(Request $request, FinancialYear $financialYear): JsonResponse

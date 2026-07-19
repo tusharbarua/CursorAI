@@ -63,6 +63,19 @@ class ChartOfAccountController extends ApiController
             return $this->error('System accounts cannot be modified', 403);
         }
 
+        if (in_array($chartOfAccount->account_type, ['receivable', 'payable', 'vat_input', 'vat_output', 'inventory', 'cogs'], true)) {
+            $validated = $request->validate([
+                'name' => 'sometimes|string|max:255',
+                'description' => 'nullable|string',
+                'is_active' => 'boolean',
+                'sort_order' => 'nullable|integer|min:0',
+            ]);
+            // Control accounts: name/active only — never change type/code/parent via API.
+            $chartOfAccount->update($validated);
+
+            return $this->success(new ChartOfAccountResource($chartOfAccount->fresh()));
+        }
+
         $chartOfAccount->update($request->validate([
             'name' => 'sometimes|string|max:255',
             'description' => 'nullable|string',
@@ -77,6 +90,10 @@ class ChartOfAccountController extends ApiController
     {
         if ($chartOfAccount->is_system) {
             return $this->error('System accounts cannot be deleted', 403);
+        }
+
+        if (in_array($chartOfAccount->account_type, ['receivable', 'payable', 'vat_input', 'vat_output', 'inventory', 'cogs', 'bank', 'cash'], true)) {
+            return $this->error('Control accounts cannot be deleted', 403);
         }
 
         if ($chartOfAccount->journalLines()->exists()) {

@@ -87,22 +87,69 @@ class GeneralLedgerService
 
     public function trialBalance(int $organizationId, ?string $asOf = null): Collection
     {
-        return ChartOfAccount::query()
+        $accounts = ChartOfAccount::query()
             ->where('organization_id', $organizationId)
             ->where('is_group', false)
             ->where('is_active', true)
             ->orderBy('code')
-            ->get()
-            ->map(fn (ChartOfAccount $account) => [
-                'account_id' => $account->id,
-                'code' => $account->code,
-                'name' => $account->name,
-                'root_type' => $account->root_type,
-                'debit' => $account->isDebitNormal() && $account->current_balance > 0
-                    ? (float) $account->current_balance : 0,
-                'credit' => ! $account->isDebitNormal() && $account->current_balance > 0
-                    ? (float) $account->current_balance : 0,
-            ]);
+            ->get();
+
+        if (! $asOf) {
+            return $accounts->map(fn (ChartOfAccount $account) => $this->trialBalanceRow(
+                $account,
+                (float) $account->current_balance,
+                null
+            ));
+        }
+
+        return $accounts->map(function (ChartOfAccount $account) use ($asOf) {
+            $lines = JournalEntryLine::query()
+                ->where('account_id', $account->id)
+                ->whereHas('journalEntry', function ($q) use ($asOf) {
+                    $q->where('status', 'posted')->whereDate('entry_date', '<=', $asOf);
+                })
+                ->get();
+
+            $debit = (float) $lines->sum('debit');
+            $credit = (float) $lines->sum('credit');
+            $opening = (float) $account->opening_balance;
+            $balance = $account->isDebitNormal()
+                ? round($opening + $debit - $credit, 4)
+                : round($opening + $credit - $debit, 4);
+
+            return $this->trialBalanceRow($account, $balance, $asOf);
+        });
+    }
+
+    /**
+     * @return array{account_id:int,code:string,name:string,root_type:string,debit:float,credit:float,as_of:?string}
+     */
+    protected function trialBalanceRow(ChartOfAccount $account, float $signedBalance, ?string $asOf): array
+    {
+        $debit = 0.0;
+        $credit = 0.0;
+
+        if ($account->isDebitNormal()) {
+            if ($signedBalance >= 0) {
+                $debit = $signedBalance;
+            } else {
+                $credit = abs($signedBalance);
+            }
+        } elseif ($signedBalance >= 0) {
+            $credit = $signedBalance;
+        } else {
+            $debit = abs($signedBalance);
+        }
+
+        return [
+            'account_id' => $account->id,
+            'code' => $account->code,
+            'name' => $account->name,
+            'root_type' => $account->root_type,
+            'debit' => $debit,
+            'credit' => $credit,
+            'as_of' => $asOf,
+        ];
     }
 
     public function findSystemAccount(int $organizationId, string $accountType): ChartOfAccount
