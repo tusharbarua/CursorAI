@@ -2,6 +2,7 @@
 
 namespace App\Modules\Sales\Services;
 
+use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Accounting\Services\JournalEntryService;
 use App\Modules\Core\Models\User;
 use App\Modules\Sales\Models\CreditNote;
@@ -22,6 +23,7 @@ class InvoiceService
         protected QuotationCalculationService $calculator,
         protected QuotationTemplateService $templates,
         protected JournalEntryService $journalEntries,
+        protected AccountingPostingService $accountingPosting,
         protected DocumentSequenceService $sequences
     ) {}
 
@@ -169,21 +171,25 @@ class InvoiceService
             $invoice = $this->loadFull($invoice);
             $netSubtotal = (float) $invoice->subtotal - (float) $invoice->discount_amount;
 
-            $journal = $this->journalEntries->postInvoice(
+            $journal = $this->accountingPosting->postSalesInvoice(
                 $invoice->organization_id,
                 $userId,
+                $invoice->id,
+                $invoice->invoice_number,
+                $invoice->invoice_date->format('Y-m-d'),
                 $netSubtotal,
                 (float) $invoice->vat_amount,
-                Invoice::class,
-                $invoice->id,
-                $invoice->invoice_date->format('Y-m-d'),
-                "Invoice {$invoice->invoice_number}"
+                $invoice->tax_treatment ?? 'standard',
+                $invoice->customer_id,
+                $invoice->project_id
             );
 
             $invoice->update([
                 'journal_entry_id' => $journal->id,
                 'posted_at' => now(),
                 'status' => 'unpaid',
+                'document_status' => 'posted',
+                'payment_status' => 'unpaid',
                 'balance_amount' => $invoice->total_amount,
             ]);
 
