@@ -6,7 +6,13 @@ use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\PublicCertificateVerifyController;
 use App\Http\Controllers\Api\V1\PublicQuotationVerifyController;
 use App\Http\Controllers\Api\V1\SystemController;
+use App\Modules\Accounting\Controllers\Api\V1\AccountingPayableController;
+use App\Modules\Accounting\Controllers\Api\V1\AccountingReceivableController;
+use App\Modules\Accounting\Controllers\Api\V1\AccountingReportController;
+use App\Modules\Accounting\Controllers\Api\V1\AccountingSettingsController;
+use App\Modules\Accounting\Controllers\Api\V1\BankAccountController;
 use App\Modules\Accounting\Controllers\Api\V1\ChartOfAccountController;
+use App\Modules\Accounting\Controllers\Api\V1\FixedAssetController;
 use App\Modules\Accounting\Controllers\Api\V1\JournalEntryController;
 use App\Modules\Core\Controllers\Api\V1\ActivityLogController;
 use App\Modules\Core\Controllers\Api\V1\CompanySettingsController;
@@ -144,6 +150,41 @@ Route::prefix('v1')->group(function () {
             Route::post('journal-entries/{journal_entry}/reverse', [JournalEntryController::class, 'reverse'])->name('journal-entries.reverse');
             Route::get('reports/trial-balance', [JournalEntryController::class, 'trialBalance'])->name('reports.trial-balance');
             Route::get('reports/ledger/{accountId}', [JournalEntryController::class, 'ledger'])->name('reports.ledger');
+            Route::get('reports/profit-and-loss', [AccountingReportController::class, 'profitAndLoss'])->name('reports.profit-and-loss');
+            Route::get('reports/balance-sheet', [AccountingReportController::class, 'balanceSheet'])->name('reports.balance-sheet');
+            Route::get('reports/cash-flow', [AccountingReportController::class, 'cashFlow'])->name('reports.cash-flow');
+            Route::get('reports/control-ar-ap', [AccountingReportController::class, 'controlArAp'])->name('reports.control-ar-ap');
+
+            Route::get('dashboard', [AccountingReceivableController::class, 'dashboard'])->name('dashboard');
+            Route::get('customers', [AccountingReceivableController::class, 'customers'])->name('customers.index');
+            Route::get('customers/{customer}', [AccountingReceivableController::class, 'customerProfile'])->name('customers.show');
+            Route::get('customers/{customer}/ledger', [AccountingReceivableController::class, 'customerLedger'])->name('customers.ledger');
+            Route::get('customers/{customer}/ledger/classic-pdf', [AccountingReceivableController::class, 'classicLedgerPdf'])->name('customers.ledger.classic-pdf');
+            Route::get('customers/{customer}/ledger/statement-pdf', [AccountingReceivableController::class, 'modernStatementPdf'])->name('customers.ledger.statement-pdf');
+
+            Route::get('suppliers', [AccountingPayableController::class, 'suppliers'])->name('suppliers.index');
+            Route::get('suppliers/{supplier}', [AccountingPayableController::class, 'supplierProfile'])->name('suppliers.show');
+            Route::get('suppliers/{supplier}/ledger', [AccountingPayableController::class, 'supplierLedger'])->name('suppliers.ledger');
+            Route::get('suppliers/{supplier}/ledger/classic-pdf', [AccountingPayableController::class, 'classicLedgerPdf'])->name('suppliers.ledger.classic-pdf');
+            Route::get('suppliers/{supplier}/ledger/statement-pdf', [AccountingPayableController::class, 'modernStatementPdf'])->name('suppliers.ledger.statement-pdf');
+            Route::get('payable/summary', [AccountingPayableController::class, 'summary'])->name('payable.summary');
+            Route::get('ageing/receivable', [AccountingReceivableController::class, 'ageingReceivable'])->name('ageing.receivable');
+            Route::get('ageing/payable', [AccountingPayableController::class, 'ageingPayable'])->name('ageing.payable');
+
+            Route::get('bank-accounts', [BankAccountController::class, 'index'])->name('bank-accounts.index');
+            Route::post('bank-accounts', [BankAccountController::class, 'store'])->name('bank-accounts.store');
+            Route::put('bank-accounts/{bankAccount}', [BankAccountController::class, 'update'])->name('bank-accounts.update');
+            Route::get('bank-accounts/{bankAccount}/transactions', [BankAccountController::class, 'transactions'])->name('bank-accounts.transactions');
+            Route::post('bank-accounts/transfer', [BankAccountController::class, 'transfer'])->name('bank-accounts.transfer');
+            Route::post('bank-accounts/{bankAccount}/reconcile', [BankAccountController::class, 'reconcile'])->name('bank-accounts.reconcile');
+
+            Route::get('fixed-assets', [FixedAssetController::class, 'index'])->name('fixed-assets.index');
+            Route::post('fixed-assets', [FixedAssetController::class, 'store'])->name('fixed-assets.store');
+
+            Route::get('settings/mappings', [AccountingSettingsController::class, 'mappings'])->name('settings.mappings');
+            Route::put('settings/mappings', [AccountingSettingsController::class, 'updateMapping'])->name('settings.mappings.update');
+            Route::get('settings/tax-codes', [AccountingSettingsController::class, 'taxCodes'])->name('settings.tax-codes');
+            Route::post('settings/tax-codes', [AccountingSettingsController::class, 'storeTaxCode'])->name('settings.tax-codes.store');
         });
 
         Route::prefix('sales')->name('sales.')->group(function () {
