@@ -3,7 +3,8 @@
 namespace App\Modules\Procurement\Services;
 
 use App\Modules\Accounting\Models\ChartOfAccount;
-use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Accounting\Models\PaymentAllocation;
+use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Procurement\Models\VendorBill;
 use App\Modules\Procurement\Models\VendorBillPayment;
 use Illuminate\Support\Facades\DB;
@@ -12,7 +13,7 @@ use InvalidArgumentException;
 class VendorBillPaymentService
 {
     public function __construct(
-        protected JournalEntryService $journalEntries
+        protected AccountingPostingService $posting
     ) {}
 
     public function recordPayment(VendorBill $bill, int $userId, array $data): VendorBillPayment
@@ -37,6 +38,8 @@ class VendorBillPaymentService
         }
 
         return DB::transaction(function () use ($bill, $userId, $data, $amount, $method) {
+            $bill = VendorBill::query()->lockForUpdate()->findOrFail($bill->id);
+
             $isAdvance = (bool) ($data['is_advance'] ?? false);
             $allocatedFromAdvance = (bool) ($data['allocated_from_advance'] ?? false);
             $paymentDate = $data['payment_date'] ?? now()->toDateString();
@@ -59,39 +62,46 @@ class VendorBillPaymentService
             ]);
 
             if ($allocatedFromAdvance) {
-                $journal = $this->journalEntries->postSupplierAdvanceSettlement(
+                $journal = $this->posting->postSupplierAdvanceSettlement(
                     $bill->organization_id,
                     $userId,
-                    $amount,
-                    VendorBillPayment::class,
                     $payment->id,
-                    $paymentDate
-                );
-            } elseif ($isAdvance) {
-                $journal = $this->journalEntries->postSupplierAdvance(
-                    $bill->organization_id,
-                    $userId,
+                    $payment->payment_number,
+                    $paymentDate,
                     $amount,
-                    $bankAccountId,
-                    VendorBillPayment::class,
-                    $payment->id,
-                    $paymentDate
+                    $bill->supplier_id
                 );
             } else {
-                $journal = $this->journalEntries->postVendorPayment(
+                $journal = $this->posting->postSupplierPayment(
                     $bill->organization_id,
                     $userId,
+                    $payment->id,
+                    $payment->payment_number,
+                    $paymentDate,
                     $amount,
                     $bankAccountId,
-                    VendorBillPayment::class,
-                    $payment->id,
-                    $paymentDate
+                    $isAdvance,
+                    $bill->supplier_id
                 );
             }
 
             $payment->update(['journal_entry_id' => $journal->id]);
 
             if (! $isAdvance) {
+                PaymentAllocation::create([
+                    'organization_id' => $bill->organization_id,
+                    'source_type' => VendorBillPayment::class,
+                    'source_id' => $payment->id,
+                    'target_type' => VendorBill::class,
+                    'target_id' => $bill->id,
+                    'allocated_amount' => $amount,
+                    'reversed_amount' => 0,
+                    'allocation_date' => $paymentDate,
+                    'currency' => 'BDT',
+                    'exchange_rate' => 1,
+                    'allocated_by' => $userId,
+                ]);
+
                 $bill->update([
                     'paid_amount' => round((float) $bill->paid_amount + $amount, 4),
                 ]);
@@ -142,7 +152,7 @@ class VendorBillPaymentService
             $next = (int) $matches[1] + 1;
         }
 
-        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) $next, 5, '0', STR_PAD_LEFT);
     }
 
     public function generateReceiptNumber(int $organizationId): string
@@ -161,6 +171,6 @@ class VendorBillPaymentService
             $next = (int) $matches[1] + 1;
         }
 
-        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) $next, 5, '0', STR_PAD_LEFT);
     }
 }

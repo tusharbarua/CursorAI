@@ -2,7 +2,7 @@
 
 namespace App\Modules\Procurement\Services;
 
-use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Procurement\Models\GoodsReceivedNote;
 use App\Modules\Procurement\Models\VendorBill;
 use App\Modules\Procurement\Models\VendorBillLine;
@@ -15,7 +15,7 @@ class VendorBillService
 {
     public function __construct(
         protected QuotationCalculationService $calculator,
-        protected JournalEntryService $journalEntries
+        protected AccountingPostingService $posting
     ) {}
 
     public function generateNumber(int $organizationId): string
@@ -150,15 +150,16 @@ class VendorBillService
             $bill = $this->loadFull($bill);
             $netSubtotal = (float) $bill->subtotal;
 
-            $journal = $this->journalEntries->postVendorBill(
+            $journal = $this->posting->postVendorBill(
                 $bill->organization_id,
                 $userId,
+                $bill->id,
+                $bill->bill_number,
+                $bill->bill_date->format('Y-m-d'),
                 $netSubtotal,
                 (float) $bill->vat_amount,
-                VendorBill::class,
-                $bill->id,
-                $bill->bill_date->format('Y-m-d'),
-                true
+                true,
+                $bill->supplier_id
             );
 
             $bill->update([
