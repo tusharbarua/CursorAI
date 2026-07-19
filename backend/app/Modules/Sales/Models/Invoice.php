@@ -22,9 +22,9 @@ class Invoice extends Model
         'organization_id', 'invoice_number', 'revision_number', 'invoice_type',
         'billing_milestone', 'mushak_challan_no', 'customer_id', 'sales_order_id',
         'quotation_id', 'parent_invoice_id', 'project_id', 'quotation_template_id',
-        'invoice_date', 'due_date', 'status', 'payment_type', 'subtotal',
+        'invoice_date', 'due_date', 'status', 'document_status', 'payment_status', 'payment_type', 'subtotal',
         'discount_amount', 'vat_rate', 'vat_amount', 'ait_amount', 'vat_type',
-        'vat_inclusive', 'total_amount', 'paid_amount', 'balance_amount', 'currency',
+        'vat_inclusive', 'tax_code_id', 'tax_treatment', 'total_amount', 'paid_amount', 'balance_amount', 'currency',
         'journal_entry_id', 'verification_code', 'posted_at', 'sent_at',
         'delivery_challan_id', 'credit_note_id', 'debit_note_id', 'notes', 'created_by',
     ];
@@ -148,10 +148,17 @@ class Invoice extends Model
             $status = $this->status;
         }
 
+        $paymentStatus = match (true) {
+            $balance <= 0 && $paid > 0 => 'paid',
+            $paid > 0 && $balance > 0 => 'partially_paid',
+            default => 'unpaid',
+        };
+
         $this->update([
             'paid_amount' => $paid,
             'balance_amount' => $balance,
             'status' => $status,
+            'payment_status' => $paymentStatus,
         ]);
 
         return $this->fresh();

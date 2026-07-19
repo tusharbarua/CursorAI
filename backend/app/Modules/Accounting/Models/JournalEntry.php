@@ -21,10 +21,14 @@ class JournalEntry extends Model
         'fiscal_period_id',
         'entry_number',
         'entry_date',
+        'posting_date',
         'entry_type',
         'status',
         'reference_type',
         'reference_id',
+        'source_type',
+        'source_id',
+        'source_document_number',
         'narration',
         'total_debit',
         'total_credit',
@@ -33,12 +37,14 @@ class JournalEntry extends Model
         'posted_by',
         'posted_at',
         'reversed_journal_entry_id',
+        'idempotency_key',
     ];
 
     protected function casts(): array
     {
         return [
             'entry_date' => 'date',
+            'posting_date' => 'date',
             'total_debit' => 'decimal:4',
             'total_credit' => 'decimal:4',
             'posted_at' => 'datetime',

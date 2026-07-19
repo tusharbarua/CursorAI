@@ -8,6 +8,8 @@
 !**/.env.example
 !**/.env*.example
 
+# Local validation artifacts (never deploy)
+.validation-backups/
 # Build / cache
 **/.next/
 **/out/
@@ -65,3 +67,6 @@ frontend-build.log
 _incident_backup_*/
 backend/C*Users*Dell*Projects*storage*logs/
 backend/storage/framework/testing/
+
+backend/storage/app/testing/
+
