@@ -27,11 +27,10 @@ export const reportCards: ReportCard[] = [
   },
   {
     title: "Financial Reports",
-    description: "P&L, cash flow, and ledger summaries across modules.",
-    href: "/reports/financial",
-    permission: "reporting.reports.view",
+    description: "P&L, balance sheet, cash flow, and AR/AP control from Accounting.",
+    href: "/accounting/reports",
+    permission: "accounting.reports.view",
     icon: LineChart,
-    comingSoon: true,
   },
   {
     title: "Sales Analytics",

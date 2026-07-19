@@ -1,43 +1,78 @@
+"use client";
+
 import Link from "next/link";
-import { BookOpen, FileSpreadsheet, Scale } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-
-const modules = [
-  {
-    title: "Chart of Accounts",
-    description: "Manage assets, liabilities, income, and expense accounts",
-    href: "/accounting/chart-of-accounts",
-    icon: BookOpen,
-  },
-  {
-    title: "Journal Entries",
-    description: "Manual journals, posting, reversals, double-entry",
-    href: "/accounting/journal-entries",
-    icon: FileSpreadsheet,
-  },
-  {
-    title: "Trial Balance",
-    description: "View debit/credit balances across all accounts",
-    href: "/accounting/journal-entries?tab=trial-balance",
-    icon: Scale,
-  },
-];
+import { accountingSubModules } from "@/lib/accounting-navigation";
+import api from "@/lib/api";
+import { formatBdtLabel } from "@/lib/format";
+import type { ApiSuccessResponse } from "@/types/api";
 
 export default function AccountingPage() {
+  const { data: dashboard } = useQuery({
+    queryKey: ["accounting-dashboard"],
+    queryFn: async () => {
+      const { data } = await api.get<
+        ApiSuccessResponse<{
+          accounts_receivable: number;
+          overdue_receivable: number;
+          customer_advances: number;
+          financial_year: number;
+          open_period: string;
+        }>
+      >("/accounting/dashboard");
+      return data.data;
+    },
+  });
+
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
+    <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
       <PageHeader
         title="Accounting"
-        description="Double-entry general ledger for Alektra Renewable — BDT, 15% VAT"
+        description="Operational double-entry ledger — BDT, configurable VAT"
       />
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Accounts Receivable</CardDescription>
+            <CardTitle className="text-xl tabular-nums">
+              {formatBdtLabel(dashboard?.accounts_receivable ?? 0)}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Overdue Receivable</CardDescription>
+            <CardTitle className="text-xl tabular-nums">
+              {formatBdtLabel(dashboard?.overdue_receivable ?? 0)}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Customer Advances</CardDescription>
+            <CardTitle className="text-xl tabular-nums">
+              {formatBdtLabel(dashboard?.customer_advances ?? 0)}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Open Period</CardDescription>
+            <CardTitle className="text-xl">{dashboard?.open_period ?? "—"}</CardTitle>
+          </CardHeader>
+        </Card>
+      </div>
+
       <div className="grid gap-4 md:grid-cols-3">
-        {modules.map((m) => (
-          <Link key={m.href} href={m.href}>
-            <Card className="h-full transition-colors hover:border-emerald-500/50 hover:bg-muted/30">
+        {accountingSubModules.map((m) => (
+          <Link key={m.href + m.title} href={m.href}>
+            <Card className="h-full transition-colors hover:border-primary/40 hover:bg-muted/30">
               <CardHeader>
-                <m.icon className="mb-2 h-8 w-8 text-emerald-600" />
-                <CardTitle className="text-lg">{m.title}</CardTitle>
+                <m.icon className="mb-2 h-7 w-7 text-foreground" />
+                <CardTitle className="text-base">{m.title}</CardTitle>
                 <CardDescription>{m.description}</CardDescription>
               </CardHeader>
             </Card>
