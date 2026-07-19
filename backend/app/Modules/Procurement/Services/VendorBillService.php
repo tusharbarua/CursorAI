@@ -148,6 +148,12 @@ class VendorBillService
 
         return DB::transaction(function () use ($bill, $userId) {
             $bill = $this->loadFull($bill);
+            $currency = strtoupper((string) ($bill->currency ?: 'BDT'));
+            if ($currency !== 'BDT') {
+                throw new InvalidArgumentException(
+                    "Only BDT vendor bills can be posted to the ledger until FX posting is enabled. Bill currency: {$currency}"
+                );
+            }
             $netSubtotal = (float) $bill->subtotal;
 
             $journal = $this->posting->postVendorBill(
@@ -159,7 +165,9 @@ class VendorBillService
                 $netSubtotal,
                 (float) $bill->vat_amount,
                 true,
-                $bill->supplier_id
+                $bill->supplier_id,
+                null,
+                $currency
             );
 
             $bill->update([

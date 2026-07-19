@@ -46,6 +46,29 @@ class AccountingFxGuardTest extends TestCase
         );
     }
 
+    public function test_post_sales_invoice_rejects_non_bdt_document_currency(): void
+    {
+        $org = $this->seedAccountingOrg();
+        $admin = $this->actingAsRole('accounts', $org, true);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Only BDT currency posting is supported');
+
+        app(AccountingPostingService::class)->postSalesInvoice(
+            $org->id,
+            $admin->id,
+            9001,
+            'INV-USD-1',
+            '2026-06-01',
+            100,
+            0,
+            'standard',
+            null,
+            null,
+            'USD'
+        );
+    }
+
     public function test_post_balanced_journal_allows_bdt_and_null_currency(): void
     {
         $org = $this->seedAccountingOrg();

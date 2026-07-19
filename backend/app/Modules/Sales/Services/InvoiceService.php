@@ -169,6 +169,12 @@ class InvoiceService
 
         return DB::transaction(function () use ($invoice, $userId) {
             $invoice = $this->loadFull($invoice);
+            $currency = strtoupper((string) ($invoice->currency ?: 'BDT'));
+            if ($currency !== 'BDT') {
+                throw new InvalidArgumentException(
+                    "Only BDT invoices can be posted to the ledger until FX posting is enabled. Invoice currency: {$currency}"
+                );
+            }
             $netSubtotal = (float) $invoice->subtotal - (float) $invoice->discount_amount;
 
             $journal = $this->accountingPosting->postSalesInvoice(
@@ -181,7 +187,8 @@ class InvoiceService
                 (float) $invoice->vat_amount,
                 $invoice->tax_treatment ?? 'standard',
                 $invoice->customer_id,
-                $invoice->project_id
+                $invoice->project_id,
+                $currency
             );
 
             $invoice->update([

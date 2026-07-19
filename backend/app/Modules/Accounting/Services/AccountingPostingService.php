@@ -124,8 +124,11 @@ class AccountingPostingService
         float $vatAmount,
         string $taxTreatment = 'standard',
         ?int $customerId = null,
-        ?int $projectId = null
+        ?int $projectId = null,
+        ?string $currency = 'BDT'
     ): JournalEntry {
+        $this->assertSupportedCurrency($currency);
+
         $key = "invoice:{$organizationId}:{$invoiceId}:post";
         if ($existing = $this->findByIdempotency($organizationId, $key)) {
             return $existing;
@@ -174,7 +177,9 @@ class AccountingPostingService
             "Sales invoice {$invoiceNumber}",
             'invoice',
             $invoiceId,
-            $invoiceNumber
+            $invoiceNumber,
+            'auto',
+            $currency
         );
     }
 
@@ -238,8 +243,11 @@ class AccountingPostingService
         float $vatAmount,
         bool $toInventory = true,
         ?int $supplierId = null,
-        ?int $projectId = null
+        ?int $projectId = null,
+        ?string $currency = 'BDT'
     ): JournalEntry {
+        $this->assertSupportedCurrency($currency);
+
         $key = "vendor_bill:{$organizationId}:{$billId}:post";
         if ($existing = $this->findByIdempotency($organizationId, $key)) {
             return $existing;
@@ -288,7 +296,9 @@ class AccountingPostingService
             "Vendor bill {$billNumber}",
             'vendor_bill',
             $billId,
-            $billNumber
+            $billNumber,
+            'auto',
+            $currency
         );
     }
 
