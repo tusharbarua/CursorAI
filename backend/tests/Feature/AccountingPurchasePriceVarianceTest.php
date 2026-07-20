@@ -106,6 +106,7 @@ class AccountingPurchasePriceVarianceTest extends TestCase
             'status' => 'approved',
             'subtotal' => $qty * $grnCost,
             'vat_amount' => 0,
+            'vat_rate' => 0,
             'total_amount' => $qty * $grnCost,
             'currency' => 'BDT',
             'created_by' => $userId,
@@ -124,7 +125,7 @@ class AccountingPurchasePriceVarianceTest extends TestCase
             'line_number' => 1,
         ]);
 
-        $grn = app(GrnService::class)->createFromPo($po, $userId);
+        $grn = app(GrnService::class)->createFromPo($po, $userId, ['received_date' => '2026-06-10']);
         $grn = app(GrnService::class)->postGrn($grn, $userId);
 
         $bill = app(VendorBillService::class)->createFromGrn($grn, $userId);
@@ -135,6 +136,7 @@ class AccountingPurchasePriceVarianceTest extends TestCase
         ]);
         $bill->update([
             'subtotal' => $qty * $billUnitPrice,
+            'vat_amount' => 0,
             'total_amount' => $qty * $billUnitPrice,
             'balance_amount' => $qty * $billUnitPrice,
         ]);

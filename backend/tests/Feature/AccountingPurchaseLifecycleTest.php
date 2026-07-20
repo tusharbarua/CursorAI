@@ -69,7 +69,7 @@ class AccountingPurchaseLifecycleTest extends TestCase
         $this->assertSame($before, JournalEntry::query()->where('organization_id', $org->id)->count());
     }
 
-    public function test_goods_receipt_increases_inventory_once_without_gl(): void
+    public function test_goods_receipt_posts_inventory_and_grni_without_duplicate_stock_gl(): void
     {
         $org = $this->seedAccountingOrg();
         $admin = $this->actingAsRole('accounts', $org, true);
@@ -77,8 +77,8 @@ class AccountingPurchaseLifecycleTest extends TestCase
         [$product, $warehouse] = $this->seedProductAndWarehouse($org->id);
 
         $po = $this->makeApprovedPo($org->id, $admin->id, $supplier->id, $warehouse->id, $product->id);
-        $grn = app(GrnService::class)->createFromPo($po, $admin->id);
-        app(GrnService::class)->postGrn($grn, $admin->id);
+        $grn = app(GrnService::class)->createFromPo($po, $admin->id, ['received_date' => '2026-06-10']);
+        $grn = app(GrnService::class)->postGrn($grn, $admin->id);
 
         $level = StockLevel::query()
             ->where('organization_id', $org->id)
@@ -87,14 +87,17 @@ class AccountingPurchaseLifecycleTest extends TestCase
             ->first();
 
         $this->assertEquals(10.0, (float) $level->quantity_on_hand);
-        $this->assertSame(1, StockMovement::query()
-            ->where('organization_id', $org->id)
-            ->where('movement_type', 'receipt')
-            ->count());
-        $this->assertSame(0, JournalEntry::query()
-            ->where('organization_id', $org->id)
-            ->where('source_type', StockMovement::class)
-            ->count());
+        $this->assertNotNull($grn->fresh()->journal_entry_id);
+
+        $inventory = app(AccountMappingService::class)->require($org->id, AccountMapping::KEY_INVENTORY);
+        $grni = app(AccountMappingService::class)->require($org->id, AccountMapping::KEY_GOODS_RECEIVED_NOT_INVOICED);
+        $entry = JournalEntry::query()->findOrFail($grn->journal_entry_id);
+        $this->assertEquals(10000.0, (float) $entry->lines->where('account_id', $inventory->id)->sum('debit'));
+        $this->assertEquals(10000.0, (float) $entry->lines->where('account_id', $grni->id)->sum('credit'));
+
+        $report = app(\App\Modules\Accounting\Services\InventoryControlService::class)->build($org->id, '2026-06-30');
+        $this->assertEqualsWithDelta(0.0, $report['difference'], 0.01);
+        $this->assertEqualsWithDelta(0.0, $report['grni_difference'], 0.01);
     }
 
     public function test_supplier_bill_creates_ap_without_second_inventory_receipt(): void
@@ -105,7 +108,7 @@ class AccountingPurchaseLifecycleTest extends TestCase
         [$product, $warehouse] = $this->seedProductAndWarehouse($org->id);
 
         $po = $this->makeApprovedPo($org->id, $admin->id, $supplier->id, $warehouse->id, $product->id);
-        $grn = app(GrnService::class)->createFromPo($po, $admin->id);
+        $grn = app(GrnService::class)->createFromPo($po, $admin->id, ['received_date' => '2026-06-10']);
         $grn = app(GrnService::class)->postGrn($grn, $admin->id);
 
         $qtyBefore = (float) StockLevel::query()

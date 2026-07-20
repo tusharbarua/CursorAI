@@ -27,6 +27,7 @@ use App\Modules\Sales\Models\Invoice;
 use App\Modules\Sales\Models\InvoiceLine;
 use App\Modules\Sales\Models\InvoicePayment;
 use App\Modules\Sales\Services\InvoiceService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\InteractsWithApi;
 use Tests\Concerns\SeedsAccountingOrg;
@@ -42,6 +43,17 @@ class AccountingEndToEndValidationTest extends TestCase
     use SeedsAccountingOrg;
 
     public function test_representative_postings_reconcile_controls_with_non_zero_balances(): void
+    {
+        Carbon::setTestNow('2026-06-20 12:00:00');
+
+        try {
+            $this->runRepresentativeScenario();
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    protected function runRepresentativeScenario(): void
     {
         $org = $this->seedAccountingOrg();
         $admin = $this->actingAsRole('accounts', $org, true);
@@ -144,9 +156,22 @@ class AccountingEndToEndValidationTest extends TestCase
             'warehouse_id' => $warehouse->id,
             'line_number' => 1,
         ]);
-        $grn = app(GrnService::class)->createFromPo($po, $admin->id);
+        $grn = app(GrnService::class)->createFromPo($po, $admin->id, ['received_date' => '2026-06-10']);
         $grn = app(GrnService::class)->postGrn($grn, $admin->id);
-        $inventoryBill = app(VendorBillService::class)->createFromGrn($grn, $admin->id);
+        $grnItem = $grn->items->first();
+        $inventoryBill = app(VendorBillService::class)->createFromGrn($grn, $admin->id, [
+            'bill_date' => '2026-06-11',
+            'vat_rate' => 15,
+            'lines' => [[
+                'grn_item_id' => $grnItem->id,
+                'product_id' => $product->id,
+                'description' => 'Panels billed',
+                'quantity' => 8,
+                'unit' => 'pcs',
+                'unit_price' => 10500,
+                'vat_rate' => 15,
+            ]],
+        ]);
         $inventoryBill = app(VendorBillService::class)->postBill($inventoryBill, $admin->id);
 
         $expenseBill = app(VendorBillService::class)->create($org->id, $admin->id, [
@@ -174,12 +199,14 @@ class AccountingEndToEndValidationTest extends TestCase
         ]);
 
         app(SalesReturnService::class)->processReturn($taxable->fresh(), $admin->id, [
+            'credit_date' => '2026-06-19',
             'subtotal' => 20000,
             'vat_amount' => 3000,
             'settlement' => SalesReturnService::SETTLEMENT_REDUCE_AR,
         ]);
 
         app(PurchaseReturnService::class)->processReturn($inventoryBill->fresh(), $admin->id, [
+            'return_date' => '2026-06-19',
             'lines' => [['vendor_bill_line_id' => $inventoryBill->lines->first()->id, 'quantity' => 1, 'warehouse_id' => $warehouse->id]],
         ]);
 
@@ -201,6 +228,17 @@ class AccountingEndToEndValidationTest extends TestCase
         $this->assertGreaterThan(0, abs($pl['net_profit']));
         $this->assertGreaterThan(0, $bs['total_assets']);
         $this->assertGreaterThan(0, $bs['total_liabilities'] + $bs['total_equity']);
+
+        $inventoryControl = app(InventoryControlService::class)->build($org->id, $asOf);
+        $this->assertEqualsWithDelta(0.0, $inventoryControl['difference'], 0.01, json_encode([
+            'gl' => $inventoryControl['gl_balance'],
+            'stock' => $inventoryControl['stock_valuation'],
+            'diff' => $inventoryControl['difference'],
+        ]));
+        $this->assertEqualsWithDelta(0.0, $inventoryControl['grni_difference'], 0.01);
+        $this->assertEmpty($inventoryControl['duplicate_inventory_postings']);
+        $this->assertNotEquals(0.0, (float) $inventoryControl['gl_balance']);
+        $this->assertNotEquals(0.0, abs((float) $inventoryControl['ppv_balance']));
     }
 
     protected function makeInvoice(int $orgId, int $userId, int $customerId, string $suffix, float $subtotal, float $vat, string $treatment): Invoice
