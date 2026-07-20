@@ -154,6 +154,19 @@ Route::prefix('v1')->group(function () {
             Route::get('reports/balance-sheet', [AccountingReportController::class, 'balanceSheet'])->name('reports.balance-sheet');
             Route::get('reports/cash-flow', [AccountingReportController::class, 'cashFlow'])->name('reports.cash-flow');
             Route::get('reports/control-ar-ap', [AccountingReportController::class, 'controlArAp'])->name('reports.control-ar-ap');
+            Route::get('reports/control-inventory', [AccountingReportController::class, 'controlInventory'])->name('reports.control-inventory');
+            Route::get('reports/vat-sales', [AccountingReportController::class, 'vatSalesRegister'])->name('reports.vat-sales');
+            Route::get('reports/vat-purchases', [AccountingReportController::class, 'vatPurchaseRegister'])->name('reports.vat-purchases');
+            Route::get('reports/vat-output-summary', [AccountingReportController::class, 'vatOutputSummary'])->name('reports.vat-output-summary');
+            Route::get('reports/vat-input-summary', [AccountingReportController::class, 'vatInputSummary'])->name('reports.vat-input-summary');
+            Route::get('reports/vat-liability-summary', [AccountingReportController::class, 'vatLiabilitySummary'])->name('reports.vat-liability-summary');
+            Route::get('reports/vat-zero-rated', [AccountingReportController::class, 'vatZeroRated'])->name('reports.vat-zero-rated');
+            Route::get('reports/vat-exempt', [AccountingReportController::class, 'vatExempt'])->name('reports.vat-exempt');
+            Route::get('reports/vat-out-of-scope', [AccountingReportController::class, 'vatOutOfScope'])->name('reports.vat-out-of-scope');
+            Route::get('reports/export/trial-balance', [AccountingReportController::class, 'exportTrialBalanceCsv'])->name('reports.export.trial-balance');
+            Route::get('reports/export/inventory-control', [AccountingReportController::class, 'exportInventoryControlCsv'])->name('reports.export.inventory-control');
+            Route::get('reports/export/vat-sales', [AccountingReportController::class, 'exportVatSalesCsv'])->name('reports.export.vat-sales');
+            Route::get('reports/export/vat-purchases', [AccountingReportController::class, 'exportVatPurchaseCsv'])->name('reports.export.vat-purchases');
 
             Route::get('dashboard', [AccountingReceivableController::class, 'dashboard'])->name('dashboard');
             Route::get('customers', [AccountingReceivableController::class, 'customers'])->name('customers.index');
@@ -180,6 +193,10 @@ Route::prefix('v1')->group(function () {
 
             Route::get('fixed-assets', [FixedAssetController::class, 'index'])->name('fixed-assets.index');
             Route::post('fixed-assets', [FixedAssetController::class, 'store'])->name('fixed-assets.store');
+            Route::get('fixed-assets/{fixedAsset}', [FixedAssetController::class, 'show'])->name('fixed-assets.show');
+            Route::put('fixed-assets/{fixedAsset}', [FixedAssetController::class, 'update'])->name('fixed-assets.update');
+            Route::post('fixed-assets/{fixedAsset}/activate', [FixedAssetController::class, 'activate'])->name('fixed-assets.activate');
+            Route::post('fixed-assets/{fixedAsset}/dispose', [FixedAssetController::class, 'dispose'])->name('fixed-assets.dispose');
 
             Route::get('settings/mappings', [AccountingSettingsController::class, 'mappings'])->name('settings.mappings');
             Route::put('settings/mappings', [AccountingSettingsController::class, 'updateMapping'])->name('settings.mappings.update');

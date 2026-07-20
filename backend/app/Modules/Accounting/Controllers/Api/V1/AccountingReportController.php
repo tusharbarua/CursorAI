@@ -6,14 +6,18 @@ use App\Http\Controllers\Api\V1\ApiController;
 use App\Modules\Accounting\Models\AccountMapping;
 use App\Modules\Accounting\Models\ChartOfAccount;
 use App\Modules\Accounting\Services\AccountMappingService;
+use App\Modules\Accounting\Services\AccountingExportService;
 use App\Modules\Accounting\Services\CustomerLedgerService;
 use App\Modules\Accounting\Services\FinancialReportService;
 use App\Modules\Accounting\Services\GeneralLedgerService;
+use App\Modules\Accounting\Services\InventoryControlService;
 use App\Modules\Accounting\Services\SupplierLedgerService;
+use App\Modules\Accounting\Services\VatRegisterService;
 use App\Modules\Procurement\Models\Supplier;
 use App\Modules\Sales\Models\Customer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 class AccountingReportController extends ApiController
 {
@@ -22,7 +26,10 @@ class AccountingReportController extends ApiController
         protected GeneralLedgerService $ledger,
         protected AccountMappingService $mappings,
         protected CustomerLedgerService $customerLedgers,
-        protected SupplierLedgerService $supplierLedgers
+        protected SupplierLedgerService $supplierLedgers,
+        protected InventoryControlService $inventoryControl,
+        protected VatRegisterService $vatRegisters,
+        protected AccountingExportService $exports
     ) {}
 
     public function profitAndLoss(Request $request): JsonResponse
@@ -124,6 +131,169 @@ class AccountingReportController extends ApiController
                     'name' => $apAccount->name,
                 ] : null,
             ],
+        ]);
+    }
+
+    public function controlInventory(Request $request): JsonResponse
+    {
+        $asOf = $request->query('as_of', now()->toDateString());
+
+        return $this->success(
+            $this->inventoryControl->build($request->user()->organization_id, $asOf)
+        );
+    }
+
+    public function vatSalesRegister(Request $request): JsonResponse
+    {
+        return $this->success(
+            $this->vatRegisters->salesRegister(
+                $request->user()->organization_id,
+                $this->registerFilters($request)
+            )
+        );
+    }
+
+    public function vatPurchaseRegister(Request $request): JsonResponse
+    {
+        return $this->success(
+            $this->vatRegisters->purchaseRegister(
+                $request->user()->organization_id,
+                $this->registerFilters($request)
+            )
+        );
+    }
+
+    public function vatOutputSummary(Request $request): JsonResponse
+    {
+        return $this->success(
+            $this->vatRegisters->outputVatSummary(
+                $request->user()->organization_id,
+                $this->registerFilters($request)
+            )
+        );
+    }
+
+    public function vatInputSummary(Request $request): JsonResponse
+    {
+        return $this->success(
+            $this->vatRegisters->inputVatSummary(
+                $request->user()->organization_id,
+                $this->registerFilters($request)
+            )
+        );
+    }
+
+    public function vatLiabilitySummary(Request $request): JsonResponse
+    {
+        return $this->success(
+            $this->vatRegisters->liabilitySummary(
+                $request->user()->organization_id,
+                $this->registerFilters($request)
+            )
+        );
+    }
+
+    public function vatZeroRated(Request $request): JsonResponse
+    {
+        return $this->success(
+            $this->vatRegisters->zeroRated(
+                $request->user()->organization_id,
+                $this->registerFilters($request)
+            )
+        );
+    }
+
+    public function vatExempt(Request $request): JsonResponse
+    {
+        return $this->success(
+            $this->vatRegisters->exempt(
+                $request->user()->organization_id,
+                $this->registerFilters($request)
+            )
+        );
+    }
+
+    public function vatOutOfScope(Request $request): JsonResponse
+    {
+        return $this->success(
+            $this->vatRegisters->outOfScope(
+                $request->user()->organization_id,
+                $this->registerFilters($request)
+            )
+        );
+    }
+
+    public function exportTrialBalanceCsv(Request $request): Response
+    {
+        $orgId = $request->user()->organization_id;
+        $asOf = $request->query('as_of', now()->toDateString());
+        $rows = $this->ledger->trialBalance($orgId, $asOf);
+
+        return $this->exports->csvResponse(
+            "trial-balance-{$asOf}.csv",
+            ['Account Code', 'Account Name', 'Debit BDT', 'Credit BDT'],
+            $rows->map(fn ($r) => [$r['code'], $r['name'], $r['debit'], $r['credit']])->all()
+        );
+    }
+
+    public function exportInventoryControlCsv(Request $request): Response
+    {
+        $orgId = $request->user()->organization_id;
+        $asOf = $request->query('as_of', now()->toDateString());
+        $report = $this->inventoryControl->build($orgId, $asOf);
+
+        return $this->exports->csvResponse(
+            "inventory-control-{$asOf}.csv",
+            ['Product SKU', 'Product', 'Warehouse', 'Qty', 'Avg Cost BDT', 'Valuation BDT'],
+            $this->exports->mapRows(
+                $report['valuation_by_item_and_warehouse'],
+                ['product_sku', 'product_name', 'warehouse_code', 'quantity_on_hand', 'average_cost', 'valuation']
+            )
+        );
+    }
+
+    public function exportVatSalesCsv(Request $request): Response
+    {
+        $report = $this->vatRegisters->salesRegister(
+            $request->user()->organization_id,
+            $this->registerFilters($request)
+        );
+
+        return $this->exports->csvResponse(
+            'vat-sales-register.csv',
+            ['Document', 'Date', 'Party', 'Treatment', 'Subtotal BDT', 'VAT BDT', 'Total BDT', 'Posted'],
+            $this->exports->mapRows(
+                $report['rows'],
+                ['document_number', 'document_date', 'party_name', 'tax_treatment', 'subtotal', 'vat_amount', 'total_amount', 'posted']
+            )
+        );
+    }
+
+    public function exportVatPurchaseCsv(Request $request): Response
+    {
+        $report = $this->vatRegisters->purchaseRegister(
+            $request->user()->organization_id,
+            $this->registerFilters($request)
+        );
+
+        return $this->exports->csvResponse(
+            'vat-purchase-register.csv',
+            ['Document', 'Date', 'Party', 'Subtotal BDT', 'VAT BDT', 'Total BDT', 'Posted'],
+            $this->exports->mapRows(
+                $report['rows'],
+                ['document_number', 'document_date', 'party_name', 'subtotal', 'vat_amount', 'total_amount', 'posted']
+            )
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function registerFilters(Request $request): array
+    {
+        return $request->only([
+            'from', 'to', 'customer_id', 'supplier_id', 'project_id',
+            'document_number', 'posted', 'tax_treatment', 'tax_code',
         ]);
     }
 
