@@ -18,6 +18,7 @@ class FixedAsset extends Model
         'name',
         'category',
         'acquisition_date',
+        'in_service_date',
         'acquisition_cost',
         'salvage_value',
         'useful_life_months',
@@ -26,9 +27,16 @@ class FixedAsset extends Model
         'asset_account_id',
         'accum_dep_account_id',
         'dep_expense_account_id',
+        'supplier_id',
+        'vendor_bill_id',
+        'project_id',
+        'location',
         'currency',
         'exchange_rate',
         'status',
+        'disposal_date',
+        'disposal_proceeds',
+        'disposal_gain_loss',
         'notes',
     ];
 
@@ -36,9 +44,13 @@ class FixedAsset extends Model
     {
         return [
             'acquisition_date' => 'date',
+            'in_service_date' => 'date',
+            'disposal_date' => 'date',
             'acquisition_cost' => 'decimal:4',
             'salvage_value' => 'decimal:4',
             'accumulated_depreciation' => 'decimal:4',
+            'disposal_proceeds' => 'decimal:4',
+            'disposal_gain_loss' => 'decimal:4',
             'exchange_rate' => 'decimal:8',
         ];
     }
