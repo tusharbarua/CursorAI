@@ -9,6 +9,7 @@ import {
   BarChart3,
   Wallet,
   Clock,
+  Receipt,
   type LucideIcon,
 } from "lucide-react";
 
@@ -70,9 +71,15 @@ export const accountingSubModules: AccountingSubModule[] = [
   },
   {
     title: "Ageing",
-    description: "AR ageing buckets by customer",
+    description: "AR and AP ageing buckets",
     href: "/accounting/ageing",
     icon: Clock,
+  },
+  {
+    title: "Tax Registers",
+    description: "VAT sales, purchases, and liability",
+    href: "/accounting/tax-registers",
+    icon: Receipt,
   },
   {
     title: "Settings",

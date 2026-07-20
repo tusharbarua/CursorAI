@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { downloadAccountingCsv } from "@/lib/accounting-export";
 import { formatBdtLabel } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
 
@@ -59,6 +62,25 @@ export default function TrialBalancePage() {
         </div>
         <Button type="button" onClick={() => refetch()}>
           Refresh
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={async () => {
+            try {
+              await downloadAccountingCsv(
+                "/accounting/reports/export/trial-balance",
+                { as_of: asOf },
+                `trial-balance-${asOf}.csv`
+              );
+              toast.success("CSV downloaded");
+            } catch {
+              toast.error("Failed to export trial balance");
+            }
+          }}
+        >
+          <Download className="mr-2 h-4 w-4" />
+          Export CSV
         </Button>
       </div>
 
