@@ -116,4 +116,46 @@ class AccountingFxGuardTest extends TestCase
         $this->assertEquals(100.0, (float) $withNull->total_debit);
         $this->assertEquals(200.0, (float) $withBdt->total_debit);
     }
+
+    public function test_invoice_create_rejects_non_bdt_currency_at_api(): void
+    {
+        $org = $this->seedAccountingOrg();
+        $admin = $this->actingAsRole('accounts', $org, true);
+        $customer = $this->makeCustomer($org->id);
+
+        $response = $this->postJson('/api/v1/sales/invoices', [
+            'customer_id' => $customer->id,
+            'invoice_date' => '2026-06-01',
+            'currency' => 'USD',
+            'lines' => [[
+                'description' => 'USD invoice attempt',
+                'quantity' => 1,
+                'unit_price' => 100,
+            ]],
+        ]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['currency']);
+    }
+
+    public function test_vendor_bill_create_rejects_non_bdt_currency_at_api(): void
+    {
+        $org = $this->seedAccountingOrg();
+        $admin = $this->actingAsRole('accounts', $org, true);
+        $supplier = $this->makeSupplier($org->id);
+
+        $response = $this->postJson('/api/v1/procurement/vendor-bills', [
+            'supplier_id' => $supplier->id,
+            'bill_date' => '2026-06-01',
+            'currency' => 'USD',
+            'lines' => [[
+                'description' => 'USD bill attempt',
+                'quantity' => 1,
+                'unit_price' => 100,
+            ]],
+        ]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['currency']);
+    }
 }

@@ -10,6 +10,7 @@ use App\Modules\Procurement\Models\VendorBill;
 use App\Modules\Procurement\Requests\RecordVendorPaymentRequest;
 use App\Modules\Procurement\Services\VendorBillPaymentService;
 use App\Modules\Procurement\Services\VendorBillService;
+use App\Rules\BdtCurrencyOnly;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -46,7 +47,7 @@ class VendorBillController extends ApiController
             'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'vat_inclusive' => ['nullable', 'boolean'],
             'ait_amount' => ['nullable', 'numeric', 'min:0'],
-            'currency' => ['nullable', 'string', 'size:3'],
+            'currency' => ['nullable', 'string', 'size:3', new BdtCurrencyOnly],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.description' => ['required', 'string', 'max:500'],
             'lines.*.product_id' => ['nullable', 'exists:products,id'],

@@ -3,6 +3,7 @@
 namespace App\Modules\Sales\Requests;
 
 use App\Http\Requests\BaseFormRequest;
+use App\Rules\BdtCurrencyOnly;
 
 class UpdateInvoiceRequest extends BaseFormRequest
 {
@@ -22,7 +23,7 @@ class UpdateInvoiceRequest extends BaseFormRequest
             'vat_type' => ['nullable', 'in:standard,reduced,zero,exempt'],
             'vat_inclusive' => ['nullable', 'boolean'],
             'ait_amount' => ['nullable', 'numeric', 'min:0'],
-            'currency' => ['nullable', 'string', 'size:3'],
+            'currency' => ['nullable', 'string', 'size:3', new BdtCurrencyOnly],
             'notes' => ['nullable', 'string'],
             'lines' => ['sometimes', 'array', 'min:1'],
             'lines.*.description' => ['required_with:lines', 'string', 'max:500'],
