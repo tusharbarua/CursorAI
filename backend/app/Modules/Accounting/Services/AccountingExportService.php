@@ -35,4 +35,21 @@ class AccountingExportService
             return array_map(fn (string $key) => $line[$key] ?? null, $keys);
         }, $lines);
     }
+
+    /**
+     * @param  iterable<list<scalar|null>>  $rows
+     */
+    public function streamCsvResponse(string $filename, array $headers, iterable $rows): StreamedResponse
+    {
+        return response()->streamDownload(function () use ($headers, $rows) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, $headers);
+            foreach ($rows as $row) {
+                fputcsv($out, $row);
+            }
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
 }

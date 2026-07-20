@@ -23,6 +23,9 @@ class BankReconciliation extends Model
         'status',
         'reconciled_by',
         'reconciled_at',
+        'reopened_at',
+        'reopened_by',
+        'reopen_reason',
         'notes',
     ];
 
@@ -34,6 +37,7 @@ class BankReconciliation extends Model
             'book_balance' => 'decimal:4',
             'difference' => 'decimal:4',
             'reconciled_at' => 'datetime',
+            'reopened_at' => 'datetime',
         ];
     }
 
@@ -45,5 +49,10 @@ class BankReconciliation extends Model
     public function reconciledByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reconciled_by');
+    }
+
+    public function reopenedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reopened_by');
     }
 }

@@ -5,9 +5,11 @@ namespace App\Modules\Accounting\Controllers\Api\V1;
 use App\Http\Controllers\Api\V1\ApiController;
 use App\Modules\Accounting\Models\BankAccount;
 use App\Modules\Accounting\Models\BankReconciliation;
+use App\Modules\Accounting\Models\BankReconciliationReopenAudit;
 use App\Modules\Accounting\Models\BankTransaction;
 use App\Modules\Accounting\Models\ChartOfAccount;
 use App\Modules\Accounting\Services\AccountingPostingService;
+use App\Services\AuditService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -283,9 +285,75 @@ class BankAccountController extends ApiController
             ->where('bank_account_id', $bankAccount->id)
             ->where('status', 'cleared')
             ->whereDate('transaction_date', '<=', $data['statement_date'])
-            ->update(['status' => 'reconciled']);
+            ->update([
+                'status' => 'reconciled',
+                'bank_reconciliation_id' => $row->id,
+            ]);
 
         return $this->success($row, 'Bank reconciliation completed');
+    }
+
+    public function reopenReconciliation(Request $request, BankAccount $bankAccount, BankReconciliation $bankReconciliation): JsonResponse
+    {
+        $this->authorizeBankAccount($bankAccount);
+
+        if ((int) $bankReconciliation->bank_account_id !== (int) $bankAccount->id) {
+            abort(404);
+        }
+
+        if ($bankReconciliation->status !== 'completed') {
+            return $this->error('Only completed reconciliations can be reopened.', 422);
+        }
+
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:2000'],
+        ]);
+
+        $userId = $request->user()->id;
+        $snapshot = $bankReconciliation->only([
+            'statement_date', 'statement_balance', 'book_balance', 'difference',
+            'status', 'reconciled_by', 'reconciled_at', 'notes',
+        ]);
+
+        $result = DB::transaction(function () use ($bankReconciliation, $bankAccount, $userId, $data, $snapshot) {
+            BankTransaction::query()
+                ->where('bank_reconciliation_id', $bankReconciliation->id)
+                ->update([
+                    'status' => 'cleared',
+                    'bank_reconciliation_id' => null,
+                ]);
+
+            $bankReconciliation->update([
+                'status' => 'reopened',
+                'reopened_at' => now(),
+                'reopened_by' => $userId,
+                'reopen_reason' => $data['reason'],
+            ]);
+
+            $audit = BankReconciliationReopenAudit::query()->create([
+                'organization_id' => $bankAccount->organization_id,
+                'bank_reconciliation_id' => $bankReconciliation->id,
+                'bank_account_id' => $bankAccount->id,
+                'reopened_by' => $userId,
+                'reason' => $data['reason'],
+                'reopened_at' => now(),
+                'snapshot' => $snapshot,
+            ]);
+
+            AuditService::logSensitiveAction(
+                event: 'accounting.bank_reconciliation.reopened',
+                module: 'accounting',
+                model: $bankReconciliation,
+                newValues: [
+                    'reason' => $data['reason'],
+                    'audit_id' => $audit->id,
+                ],
+            );
+
+            return $bankReconciliation->fresh(['reopenedByUser', 'reconciledByUser']);
+        });
+
+        return $this->success($result, 'Bank reconciliation reopened');
     }
 
     protected function authorizeBankAccount(BankAccount $bankAccount): void

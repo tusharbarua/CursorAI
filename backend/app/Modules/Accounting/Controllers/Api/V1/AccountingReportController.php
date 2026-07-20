@@ -286,6 +286,168 @@ class AccountingReportController extends ApiController
         );
     }
 
+    public function exportCustomerLedgerCsv(Request $request): Response
+    {
+        $orgId = $request->user()->organization_id;
+        $from = $request->query('from', now()->startOfYear()->toDateString());
+        $to = $request->query('to', now()->toDateString());
+        $customerId = $request->integer('customer_id');
+
+        $customer = Customer::query()->where('organization_id', $orgId)->findOrFail($customerId);
+        $ledger = $this->customerLedgers->build($customer, $from, $to);
+
+        return $this->exports->csvResponse(
+            "customer-ledger-{$customer->code}-{$from}-{$to}.csv",
+            ['Date', 'Document', 'Description', 'Debit BDT', 'Credit BDT', 'Balance BDT', 'Currency'],
+            array_map(fn ($row) => [
+                $row['date'] ?? '',
+                $row['document_number'] ?? '',
+                $row['description'] ?? '',
+                $row['debit'] ?? 0,
+                $row['credit'] ?? 0,
+                $row['running_balance'] ?? 0,
+                'BDT',
+            ], $ledger['movements'])
+        );
+    }
+
+    public function exportSupplierLedgerCsv(Request $request): Response
+    {
+        $orgId = $request->user()->organization_id;
+        $from = $request->query('from', now()->startOfYear()->toDateString());
+        $to = $request->query('to', now()->toDateString());
+        $supplierId = $request->integer('supplier_id');
+
+        $supplier = Supplier::query()->where('organization_id', $orgId)->findOrFail($supplierId);
+        $ledger = $this->supplierLedgers->build($supplier, $from, $to);
+
+        return $this->exports->csvResponse(
+            "supplier-ledger-{$supplier->code}-{$from}-{$to}.csv",
+            ['Date', 'Document', 'Description', 'Debit BDT', 'Credit BDT', 'Balance BDT', 'Currency'],
+            array_map(fn ($row) => [
+                $row['date'] ?? '',
+                $row['document_number'] ?? '',
+                $row['description'] ?? '',
+                $row['debit'] ?? 0,
+                $row['credit'] ?? 0,
+                $row['running_balance'] ?? 0,
+                'BDT',
+            ], $ledger['movements'])
+        );
+    }
+
+    public function exportArAgeingCsv(Request $request): Response
+    {
+        $orgId = $request->user()->organization_id;
+        $asOf = $request->query('as_of', now()->toDateString());
+        $customers = Customer::query()->where('organization_id', $orgId)->orderBy('name')->limit(500)->get();
+
+        $rows = [];
+        foreach ($customers as $customer) {
+            $ageing = $this->customerLedgers->ageing($customer);
+            $total = array_sum($ageing);
+            if ($total <= 0) {
+                continue;
+            }
+            $rows[] = [
+                $customer->code,
+                $customer->name,
+                $ageing['current'] ?? 0,
+                $ageing['1_30'] ?? 0,
+                $ageing['31_60'] ?? 0,
+                $ageing['61_90'] ?? 0,
+                $ageing['90_plus'] ?? 0,
+                $total,
+                'BDT',
+            ];
+        }
+
+        return $this->exports->csvResponse(
+            "ar-ageing-{$asOf}.csv",
+            ['Customer Code', 'Customer', 'Current BDT', '1-30 BDT', '31-60 BDT', '61-90 BDT', '90+ BDT', 'Total BDT', 'Currency'],
+            $rows
+        );
+    }
+
+    public function exportApAgeingCsv(Request $request): Response
+    {
+        $orgId = $request->user()->organization_id;
+        $asOf = $request->query('as_of', now()->toDateString());
+        $suppliers = Supplier::query()->where('organization_id', $orgId)->orderBy('name')->limit(500)->get();
+
+        $rows = [];
+        foreach ($suppliers as $supplier) {
+            $ageing = $this->supplierLedgers->ageing($supplier);
+            $total = array_sum($ageing);
+            if ($total <= 0) {
+                continue;
+            }
+            $rows[] = [
+                $supplier->code,
+                $supplier->name,
+                $ageing['current'] ?? 0,
+                $ageing['1_30'] ?? 0,
+                $ageing['31_60'] ?? 0,
+                $ageing['61_90'] ?? 0,
+                $ageing['90_plus'] ?? 0,
+                $total,
+                'BDT',
+            ];
+        }
+
+        return $this->exports->csvResponse(
+            "ap-ageing-{$asOf}.csv",
+            ['Supplier Code', 'Supplier', 'Current BDT', '1-30 BDT', '31-60 BDT', '61-90 BDT', '90+ BDT', 'Total BDT', 'Currency'],
+            $rows
+        );
+    }
+
+    public function exportProfitAndLossCsv(Request $request): Response
+    {
+        $data = $request->validate([
+            'from' => ['required', 'date'],
+            'to' => ['required', 'date', 'after_or_equal:from'],
+        ]);
+
+        $report = $this->reports->profitAndLoss($request->user()->organization_id, $data['from'], $data['to']);
+        $rows = [];
+        foreach (['income' => 'Income', 'expense' => 'Expense'] as $key => $label) {
+            foreach ($report[$key] ?? [] as $line) {
+                $rows[] = [$label, $line['code'] ?? '', $line['name'] ?? '', $line['amount'] ?? 0, 'BDT'];
+            }
+        }
+        $rows[] = ['Summary', '', 'Total Income', $report['total_income'] ?? 0, 'BDT'];
+        $rows[] = ['Summary', '', 'Total Expense', $report['total_expense'] ?? 0, 'BDT'];
+        $rows[] = ['Summary', '', 'Net Profit', $report['net_profit'] ?? 0, 'BDT'];
+
+        return $this->exports->csvResponse(
+            "profit-and-loss-{$data['from']}-{$data['to']}.csv",
+            ['Section', 'Account Code', 'Account Name', 'Amount BDT', 'Currency'],
+            $rows
+        );
+    }
+
+    public function exportBalanceSheetCsv(Request $request): Response
+    {
+        $data = $request->validate([
+            'as_of' => ['required', 'date'],
+        ]);
+
+        $report = $this->reports->balanceSheet($request->user()->organization_id, $data['as_of']);
+        $rows = [];
+        foreach (['assets' => 'Assets', 'liabilities' => 'Liabilities', 'equity' => 'Equity'] as $key => $label) {
+            foreach ($report[$key] ?? [] as $line) {
+                $rows[] = [$label, $line['code'] ?? '', $line['name'] ?? '', $line['amount'] ?? 0, 'BDT'];
+            }
+        }
+
+        return $this->exports->csvResponse(
+            "balance-sheet-{$data['as_of']}.csv",
+            ['Section', 'Account Code', 'Account Name', 'Amount BDT', 'Currency'],
+            $rows
+        );
+    }
+
     /**
      * @return array<string, mixed>
      */
