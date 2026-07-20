@@ -2,6 +2,7 @@
 
 namespace App\Modules\Procurement\Services;
 
+use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Inventory\Services\StockService;
 use App\Modules\Procurement\Models\GoodsReceivedNote;
 use App\Modules\Core\Models\User;
@@ -18,7 +19,8 @@ class GrnService
     public function __construct(
         protected StockService $stock,
         protected PurchaseOrderService $purchaseOrders,
-        protected DocumentSequenceService $sequences
+        protected DocumentSequenceService $sequences,
+        protected AccountingPostingService $posting
     ) {}
 
     public function generateNumber(int $organizationId, ?User $generatedBy = null): string
@@ -137,6 +139,8 @@ class GrnService
                 throw new InvalidArgumentException('GRN must be linked to a purchase order.');
             }
 
+            $inventoryAmount = 0.0;
+
             foreach ($grn->items as $item) {
                 $goodQty = (float) $item->quantity_received;
                 $damagedQty = (float) $item->quantity_damaged;
@@ -146,6 +150,8 @@ class GrnService
                 }
 
                 if ($goodQty > 0 && $item->product_id) {
+                    $inventoryAmount = round($inventoryAmount + ($goodQty * (float) $item->unit_cost), 4);
+
                     $this->stock->stockIn($grn->organization_id, $userId, [
                         'warehouse_id' => $item->warehouse_id ?? $grn->warehouse_id,
                         'product_id' => $item->product_id,
@@ -197,7 +203,22 @@ class GrnService
                 }
             }
 
-            $grn->update(['status' => 'posted']);
+            $updates = ['status' => 'posted'];
+            if ($inventoryAmount > 0) {
+                $journal = $this->posting->postGoodsReceipt(
+                    $grn->organization_id,
+                    $userId,
+                    $grn->id,
+                    $grn->grn_number,
+                    $grn->received_date->format('Y-m-d'),
+                    $inventoryAmount,
+                    $grn->supplier_id,
+                    $grn->project_id
+                );
+                $updates['journal_entry_id'] = $journal->id;
+            }
+
+            $grn->update($updates);
             $this->purchaseOrders->refreshReceiveStatus($po->fresh());
 
             return $this->loadFull($grn->fresh());
@@ -209,7 +230,7 @@ class GrnService
         return $grn->load([
             'purchaseOrder.supplier', 'supplier', 'project', 'warehouse',
             'items.product', 'items.purchaseOrderLine', 'items.warehouse',
-            'vendorBill', 'receiver',
+            'vendorBill', 'receiver', 'journalEntry',
         ]);
     }
 

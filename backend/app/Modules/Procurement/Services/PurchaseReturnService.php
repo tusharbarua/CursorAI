@@ -21,6 +21,113 @@ class PurchaseReturnService
         protected StockService $stock
     ) {}
 
+    public function processPreInvoiceReturn(GoodsReceivedNote $grn, int $userId, array $data): PurchaseReturn
+    {
+        if ($grn->status !== 'posted') {
+            throw new InvalidArgumentException('GRN must be posted before processing a pre-invoice return.');
+        }
+
+        return DB::transaction(function () use ($grn, $userId, $data) {
+            $grn = $grn->load(['items', 'supplier']);
+            $lines = $data['lines'] ?? [];
+            if ($lines === []) {
+                throw new InvalidArgumentException('Return lines are required.');
+            }
+
+            $returnDate = $data['return_date'] ?? now()->toDateString();
+            $totals = ['subtotal' => 0.0, 'vat_amount' => 0.0];
+            $preparedLines = [];
+
+            foreach ($lines as $index => $line) {
+                $grnItem = $grn->items->firstWhere('id', $line['grn_item_id'] ?? null);
+                if (! $grnItem) {
+                    throw new InvalidArgumentException('GRN item not found for return.');
+                }
+
+                $quantity = round((float) ($line['quantity'] ?? 0), 4);
+                if ($quantity <= 0) {
+                    throw new InvalidArgumentException('Return quantity must be greater than zero.');
+                }
+
+                $available = (float) $grnItem->quantity_received - (float) $grnItem->quantity_returned - (float) $grnItem->quantity_billed;
+                if ($quantity > $available + 0.0001) {
+                    throw new InvalidArgumentException('Return quantity exceeds unbilled received quantity.');
+                }
+
+                $subtotal = round($quantity * (float) $grnItem->unit_cost, 4);
+                $totals['subtotal'] = round($totals['subtotal'] + $subtotal, 4);
+                $preparedLines[] = [
+                    'grn_item' => $grnItem,
+                    'quantity' => $quantity,
+                    'subtotal' => $subtotal,
+                    'warehouse_id' => (int) ($line['warehouse_id'] ?? $grnItem->warehouse_id ?? $grn->warehouse_id),
+                ];
+            }
+
+            $purchaseReturn = PurchaseReturn::create([
+                'organization_id' => $grn->organization_id,
+                'return_number' => $this->generateReturnNumber($grn->organization_id),
+                'vendor_bill_id' => null,
+                'goods_received_note_id' => $grn->id,
+                'supplier_id' => $grn->supplier_id,
+                'return_date' => $returnDate,
+                'subtotal' => $totals['subtotal'],
+                'vat_amount' => 0,
+                'total_amount' => $totals['subtotal'],
+                'settlement' => PurchaseReturn::SETTLEMENT_SUPPLIER_CREDIT,
+                'reason' => $data['reason'] ?? 'Pre-invoice return',
+                'status' => 'posted',
+                'created_by' => $userId,
+            ]);
+
+            $journal = $this->posting->postGrniReturn(
+                $grn->organization_id,
+                $userId,
+                $purchaseReturn->id,
+                $purchaseReturn->return_number,
+                $returnDate,
+                $totals['subtotal'],
+                $grn->supplier_id
+            );
+
+            foreach ($preparedLines as $index => $prepared) {
+                $grnItem = $prepared['grn_item'];
+                $movement = $this->stock->stockOut($grn->organization_id, $userId, [
+                    'warehouse_id' => $prepared['warehouse_id'],
+                    'product_id' => $grnItem->product_id,
+                    'quantity' => $prepared['quantity'],
+                    'reference_type' => PurchaseReturn::class,
+                    'reference_id' => $purchaseReturn->id,
+                    'notes' => "Pre-invoice return {$purchaseReturn->return_number}",
+                    'for_sale' => false,
+                ]);
+
+                $grnItem->update([
+                    'quantity_returned' => round((float) $grnItem->quantity_returned + $prepared['quantity'], 4),
+                ]);
+
+                PurchaseReturnLine::create([
+                    'organization_id' => $grn->organization_id,
+                    'purchase_return_id' => $purchaseReturn->id,
+                    'grn_item_id' => $grnItem->id,
+                    'product_id' => $grnItem->product_id,
+                    'warehouse_id' => $prepared['warehouse_id'],
+                    'line_number' => $index + 1,
+                    'quantity' => $prepared['quantity'],
+                    'unit_cost' => (float) $grnItem->unit_cost,
+                    'subtotal' => $prepared['subtotal'],
+                    'vat_amount' => 0,
+                    'line_total' => $prepared['subtotal'],
+                    'stock_movement_id' => $movement->id,
+                ]);
+            }
+
+            $purchaseReturn->update(['journal_entry_id' => $journal->id]);
+
+            return $purchaseReturn->load(['lines', 'journalEntry', 'goodsReceivedNote']);
+        });
+    }
+
     public function processReturn(VendorBill $bill, int $userId, array $data): PurchaseReturn
     {
         if (! $bill->journal_entry_id) {
@@ -48,13 +155,14 @@ class PurchaseReturnService
             $returnDate = $data['return_date'] ?? now()->toDateString();
             $this->assertSettlementValid($bill, $settlement);
 
-            $totals = ['subtotal' => 0.0, 'vat_amount' => 0.0];
+            $totals = ['subtotal' => 0.0, 'vat_amount' => 0.0, 'inventory_at_cost' => 0.0];
             $preparedLines = [];
 
             foreach ($lines as $index => $line) {
                 $prepared = $this->prepareLine($bill, $grn, $line, $index + 1);
                 $totals['subtotal'] = round($totals['subtotal'] + $prepared['subtotal'], 4);
                 $totals['vat_amount'] = round($totals['vat_amount'] + $prepared['vat_amount'], 4);
+                $totals['inventory_at_cost'] = round($totals['inventory_at_cost'] + $prepared['inventory_at_cost'], 4);
                 $preparedLines[] = $prepared;
             }
 
@@ -84,7 +192,8 @@ class PurchaseReturnService
                 $totals['vat_amount'],
                 $settlement,
                 $bill->supplier_id,
-                $bill->project_id
+                $bill->project_id,
+                $totals['inventory_at_cost']
             );
 
             foreach ($preparedLines as $prepared) {
@@ -165,9 +274,10 @@ class PurchaseReturnService
         $ratio = min(1, $quantity / max((float) $billLine->quantity, 0.0001));
         $lineSubtotal = round(((float) $billLine->line_total - (float) $billLine->vat_amount) * $ratio, 4);
         if ($lineSubtotal <= 0) {
-            $lineSubtotal = round($quantity * $unitCost, 4);
+            $lineSubtotal = round($quantity * (float) $billLine->unit_price, 4);
         }
         $lineVat = round((float) $billLine->vat_amount * $ratio, 4);
+        $inventoryAtCost = round($quantity * $unitCost, 4);
 
         $existingReturnQty = (float) PurchaseReturnLine::query()
             ->where('organization_id', $bill->organization_id)
@@ -185,6 +295,7 @@ class PurchaseReturnService
             'quantity' => $quantity,
             'subtotal' => $lineSubtotal,
             'vat_amount' => $lineVat,
+            'inventory_at_cost' => $inventoryAtCost,
             'grn_item_id' => $grnItem?->id,
             'line_data' => [
                 'organization_id' => $bill->organization_id,

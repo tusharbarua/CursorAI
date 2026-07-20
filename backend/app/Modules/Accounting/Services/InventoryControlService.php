@@ -8,16 +8,24 @@ use App\Modules\Accounting\Models\JournalEntry;
 use App\Modules\Inventory\Models\StockLevel;
 use App\Modules\Inventory\Models\StockMovement;
 use App\Modules\Inventory\Services\StockService;
+use App\Modules\Procurement\Models\GoodsReceivedNote;
+use App\Modules\Procurement\Models\VendorBill;
 
 class InventoryControlService
 {
     public function __construct(
         protected AccountMappingService $mappings,
         protected GeneralLedgerService $ledger,
-        protected StockService $stock
+        protected StockService $stock,
+        protected GrniSubledgerService $grni
     ) {}
 
     /**
+     * Perpetual inventory policy:
+     * - GRN posts Dr Inventory / Cr GRNI
+     * - GRN-linked supplier bill clears GRNI (no second inventory debit)
+     * - Direct supplier bills (no GRN) debit Inventory
+     *
      * @return array<string, mixed>
      */
     public function build(int $organizationId, ?string $asOf = null): array
@@ -25,6 +33,7 @@ class InventoryControlService
         $asOf = $asOf ?: now()->toDateString();
 
         $inventoryAccount = $this->mappings->find($organizationId, AccountMapping::KEY_INVENTORY);
+        $ppvAccount = $this->mappings->find($organizationId, AccountMapping::KEY_PURCHASE_PRICE_VARIANCE);
         $tb = $this->ledger->trialBalance($organizationId, $asOf)->keyBy('account_id');
 
         $glBalance = $inventoryAccount
@@ -34,15 +43,30 @@ class InventoryControlService
         $valuation = $this->valuationByItemAndWarehouse($organizationId);
         $subledgerBalance = round((float) $valuation['grand_total_value'], 4);
 
+        $grniReport = $this->grni->build($organizationId, $asOf);
+        $ppvBalance = $ppvAccount
+            ? $this->signedFromTb($tb->get($ppvAccount->id), $ppvAccount)
+            : (float) ($grniReport['ppv_balance'] ?? 0);
+
         $unpostedMovements = $this->unpostedMovements($organizationId, $asOf);
         $movementsWithoutJournals = $this->movementsWithoutJournals($organizationId, $asOf);
         $journalsWithoutMovements = $this->journalsWithoutMovements($organizationId, $asOf);
         $negativeInventory = $this->negativeInventory($organizationId);
+        $duplicateInventoryPostings = $this->duplicateInventoryPostings($organizationId, $asOf, $inventoryAccount?->id);
 
         $difference = round($glBalance - $subledgerBalance, 4);
 
         return [
             'as_of' => $asOf,
+            'policy' => [
+                'grn_posts' => 'debit_inventory_credit_grni',
+                'grn_linked_bill_posts' => 'debit_grni_clear_ppv_vat_credit_ap',
+                'direct_bill_posts' => 'debit_inventory_credit_ap',
+                'inventory_recognized_on_grn' => true,
+                'received_not_invoiced' => 'grni_subledger_and_gl_accrual',
+                'invoiced_not_received' => 'not_supported_direct_bills_require_receipt_or_expense',
+            ],
+            'stock_valuation' => $subledgerBalance,
             'inventory_account' => $inventoryAccount ? [
                 'id' => $inventoryAccount->id,
                 'code' => $inventoryAccount->code,
@@ -51,16 +75,26 @@ class InventoryControlService
             'gl_balance' => $glBalance,
             'subledger_balance' => $subledgerBalance,
             'difference' => $difference,
+            'grni' => $grniReport,
+            'grni_source_balance' => $grniReport['source_balance'],
+            'grni_gl_balance' => $grniReport['gl_balance'],
+            'grni_difference' => $grniReport['difference'],
+            'ppv_balance' => $ppvBalance,
+            'received_not_invoiced' => $grniReport['received_not_invoiced'],
+            'invoiced_not_received' => [],
             'valuation_by_item_and_warehouse' => $valuation['rows'],
             'warehouse_totals' => $valuation['warehouses'],
             'unposted_inventory_movements' => $unpostedMovements,
             'inventory_movements_without_journals' => $movementsWithoutJournals,
             'journals_without_inventory_movements' => $journalsWithoutMovements,
+            'supplier_bills_linked_to_grns' => $this->grni->billsLinkedToGrn($organizationId),
+            'supplier_bills_not_linked_to_grns' => $this->grni->billsNotLinkedToGrn($organizationId),
+            'duplicate_inventory_postings' => $duplicateInventoryPostings,
             'negative_inventory' => $negativeInventory,
             'valuation_date_differences' => $this->valuationDateDifferences($organizationId, $asOf),
             'is_reconciled' => abs($difference) < 0.0001
-                && count($unpostedMovements) === 0
-                && count($movementsWithoutJournals) === 0
+                && abs($grniReport['difference']) < 0.0001
+                && count($duplicateInventoryPostings) === 0
                 && count($negativeInventory) === 0,
         ];
     }
@@ -90,6 +124,10 @@ class InventoryControlService
                 'quantity_on_hand' => $qty,
                 'average_cost' => $avg,
                 'valuation' => $value,
+                'drill_down' => [
+                    'product_id' => $level->product_id,
+                    'warehouse_id' => $level->warehouse_id,
+                ],
             ];
         })->values()->all();
 
@@ -100,6 +138,58 @@ class InventoryControlService
             'warehouses' => $summary['warehouses'],
             'grand_total_value' => (float) $summary['grand_total_value'],
         ];
+    }
+
+    /**
+     * GRN-linked bills must not debit inventory again after GRN already posted inventory.
+     *
+     * @return list<array<string, mixed>>
+     */
+    protected function duplicateInventoryPostings(int $organizationId, string $asOf, ?int $inventoryAccountId): array
+    {
+        if (! $inventoryAccountId) {
+            return [];
+        }
+
+        $issues = [];
+
+        VendorBill::query()
+            ->where('organization_id', $organizationId)
+            ->where('status', 'posted')
+            ->whereNotNull('goods_received_note_id')
+            ->whereNotNull('journal_entry_id')
+            ->whereDate('bill_date', '<=', $asOf)
+            ->with(['goodsReceivedNote:id,grn_number,journal_entry_id', 'journalEntry.lines'])
+            ->get()
+            ->each(function (VendorBill $bill) use ($inventoryAccountId, &$issues) {
+                $grn = $bill->goodsReceivedNote;
+                if (! $grn?->journal_entry_id) {
+                    return;
+                }
+
+                $inventoryDebits = $bill->journalEntry?->lines
+                    ->where('account_id', $inventoryAccountId)
+                    ->sum('debit') ?? 0;
+
+                if ((float) $inventoryDebits > 0.0001) {
+                    $issues[] = [
+                        'vendor_bill_id' => $bill->id,
+                        'bill_number' => $bill->bill_number,
+                        'goods_received_note_id' => $grn->id,
+                        'grn_number' => $grn->grn_number,
+                        'inventory_debit_on_bill' => (float) $inventoryDebits,
+                        'reason' => 'duplicate_inventory_debit_on_grn_linked_bill',
+                        'drill_down' => [
+                            'vendor_bill_id' => $bill->id,
+                            'goods_received_note_id' => $grn->id,
+                            'journal_entry_id' => $bill->journal_entry_id,
+                            'grn_journal_entry_id' => $grn->journal_entry_id,
+                        ],
+                    ];
+                }
+            });
+
+        return $issues;
     }
 
     /**
@@ -115,7 +205,7 @@ class InventoryControlService
             ->whereDate('movement_at', '<=', $asOf)
             ->whereIn('movement_type', ['receipt', 'issue', 'adjustment'])
             ->where(function ($q) {
-                $q->where('reference_type', '!=', \App\Modules\Procurement\Models\GoodsReceivedNote::class)
+                $q->where('reference_type', '!=', GoodsReceivedNote::class)
                     ->orWhereNull('reference_type');
             })
             ->with(['product:id,sku,name', 'warehouse:id,code,name'])
@@ -165,18 +255,21 @@ class InventoryControlService
             ->where('organization_id', $organizationId)
             ->where('status', 'posted')
             ->whereDate('entry_date', '<=', $asOf)
-            ->where('source_type', StockMovement::class)
-            ->whereNotIn('source_id', function ($q) use ($organizationId) {
-                $q->select('id')
-                    ->from('stock_movements')
-                    ->where('organization_id', $organizationId);
-            })
-            ->orWhere(function ($q) use ($organizationId, $asOf, $accountIds) {
-                $q->where('organization_id', $organizationId)
-                    ->where('status', 'posted')
-                    ->whereDate('entry_date', '<=', $asOf)
-                    ->whereHas('lines', fn ($l) => $l->whereIn('account_id', $accountIds))
-                    ->whereNull('source_type');
+            ->where(function ($q) use ($organizationId, $asOf, $accountIds) {
+                $q->where(function ($inner) use ($organizationId, $asOf) {
+                    $inner->where('source_type', StockMovement::class)
+                        ->whereNotIn('source_id', function ($sub) use ($organizationId) {
+                            $sub->select('id')
+                                ->from('stock_movements')
+                                ->where('organization_id', $organizationId);
+                        });
+                })->orWhere(function ($inner) use ($organizationId, $asOf, $accountIds) {
+                    $inner->where('organization_id', $organizationId)
+                        ->where('status', 'posted')
+                        ->whereDate('entry_date', '<=', $asOf)
+                        ->whereHas('lines', fn ($l) => $l->whereIn('account_id', $accountIds))
+                        ->whereNull('source_type');
+                });
             })
             ->limit(50)
             ->get()
@@ -188,6 +281,9 @@ class InventoryControlService
                 'source_type' => $je->source_type,
                 'source_id' => $je->source_id,
                 'reason' => 'journal_without_matching_stock_movement',
+                'drill_down' => [
+                    'journal_entry_id' => $je->id,
+                ],
             ])
             ->all();
     }
@@ -209,6 +305,10 @@ class InventoryControlService
                 'warehouse_id' => $level->warehouse_id,
                 'warehouse_code' => $level->warehouse?->code,
                 'quantity_on_hand' => (float) $level->quantity_on_hand,
+                'drill_down' => [
+                    'product_id' => $level->product_id,
+                    'warehouse_id' => $level->warehouse_id,
+                ],
             ])
             ->all();
     }
@@ -233,6 +333,7 @@ class InventoryControlService
             ->map(fn (StockMovement $m) => [
                 ...$this->movementPayload($m, 'valuation_date_mismatch'),
                 'journal_entry_date' => $m->journalEntry?->entry_date?->format('Y-m-d'),
+                'timing_note' => 'valid_cutoff_timing_difference',
             ])
             ->values()
             ->all();
@@ -261,6 +362,10 @@ class InventoryControlService
             'drill_down' => [
                 'stock_movement_id' => $movement->id,
                 'journal_entry_id' => $movement->journal_entry_id,
+                'product_id' => $movement->product_id,
+                'warehouse_id' => $movement->warehouse_id,
+                'reference_type' => $movement->reference_type,
+                'reference_id' => $movement->reference_id,
             ],
         ];
     }

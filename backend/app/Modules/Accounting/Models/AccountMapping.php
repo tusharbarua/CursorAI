@@ -52,6 +52,8 @@ class AccountMapping extends Model
 
     public const KEY_PURCHASE_PRICE_VARIANCE = 'purchase_price_variance';
 
+    public const KEY_GOODS_RECEIVED_NOT_INVOICED = 'goods_received_not_invoiced';
+
     /** @return list<string> */
     public static function requiredKeys(): array
     {
@@ -61,6 +63,7 @@ class AccountMapping extends Model
             self::KEY_SALES_REVENUE,
             self::KEY_INVENTORY,
             self::KEY_COGS,
+            self::KEY_GOODS_RECEIVED_NOT_INVOICED,
             self::KEY_OUTPUT_VAT,
             self::KEY_INPUT_VAT,
             self::KEY_CUSTOMER_ADVANCES,

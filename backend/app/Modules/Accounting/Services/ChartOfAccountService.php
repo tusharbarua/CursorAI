@@ -89,6 +89,7 @@ class ChartOfAccountService
             ['code' => '1300', 'name' => 'Inventory — Solar Materials', 'root_type' => 'asset', 'account_type' => 'inventory', 'parent_code' => '1000'],
             ['code' => '1400', 'name' => 'VAT Input (Recoverable)', 'root_type' => 'asset', 'account_type' => 'vat_input', 'parent_code' => '1000'],
             ['code' => '2100', 'name' => 'Accounts Payable', 'root_type' => 'liability', 'account_type' => 'payable', 'parent_code' => '2000'],
+            ['code' => '2125', 'name' => 'Goods Received Not Invoiced', 'root_type' => 'liability', 'account_type' => 'other', 'parent_code' => '2000'],
             ['code' => '2150', 'name' => 'Customer Advance Liability', 'root_type' => 'liability', 'account_type' => 'other', 'parent_code' => '2000'],
             ['code' => '2200', 'name' => 'VAT Payable (Output)', 'root_type' => 'liability', 'account_type' => 'vat_output', 'parent_code' => '2000'],
             ['code' => '3100', 'name' => 'Retained Earnings', 'root_type' => 'equity', 'account_type' => 'other', 'parent_code' => '3000'],

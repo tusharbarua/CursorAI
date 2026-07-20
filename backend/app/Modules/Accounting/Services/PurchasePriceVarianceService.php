@@ -16,30 +16,39 @@ class PurchasePriceVarianceService
     ) {}
 
     /**
-     * @return array{requires_ppv: bool, inventory_at_grn_cost: float|null, bill_subtotal: float, variance: float}
+     * @return array{requires_ppv: bool, grni_clear_amount: float|null, bill_subtotal: float, variance: float}
      */
     public function resolveForBill(VendorBill $bill): array
     {
-        $bill = $bill->load(['lines.grnItem', 'goodsReceivedNote.items']);
+        $bill = $bill->load(['lines.grnItem.goodsReceivedNote', 'goodsReceivedNote.items']);
         $productLines = $bill->lines->filter(fn (VendorBillLine $line) => ! empty($line->product_id));
 
         if ($productLines->isEmpty()) {
             return [
                 'requires_ppv' => false,
-                'inventory_at_grn_cost' => null,
+                'grni_clear_amount' => null,
                 'bill_subtotal' => (float) $bill->subtotal,
                 'variance' => 0.0,
             ];
         }
 
-        $grn = $bill->goodsReceivedNote;
-        if (! $grn || $grn->status !== 'posted') {
+        $linkedGrnLines = $productLines->filter(fn (VendorBillLine $line) => $line->grn_item_id);
+        if ($linkedGrnLines->isEmpty()) {
             return [
                 'requires_ppv' => false,
-                'inventory_at_grn_cost' => null,
+                'grni_clear_amount' => null,
                 'bill_subtotal' => (float) $bill->subtotal,
                 'variance' => 0.0,
             ];
+        }
+
+        foreach ($linkedGrnLines as $line) {
+            $grn = $line->grnItem?->goodsReceivedNote;
+            if (! $grn || $grn->status !== 'posted') {
+                throw new InvalidArgumentException(
+                    'Product bill lines linked to a GRN must reference posted goods receipts.'
+                );
+            }
         }
 
         $billInventorySubtotal = round($productLines->sum(fn (VendorBillLine $l) => (float) $l->line_total - (float) $l->vat_amount), 4);
@@ -51,9 +60,7 @@ class PurchasePriceVarianceService
         foreach ($productLines as $line) {
             $grnItem = $line->grnItem;
             if (! $grnItem) {
-                throw new InvalidArgumentException(
-                    'Product bill lines linked to a GRN must reference GRN items for purchase price variance.'
-                );
+                continue;
             }
 
             $qty = (float) $line->quantity;
@@ -68,6 +75,17 @@ class PurchasePriceVarianceService
             $grnValue = round($grnValue + ($qty * (float) $grnItem->unit_cost), 4);
         }
 
+        if ($grnValue <= 0) {
+            return [
+                'requires_ppv' => false,
+                'grni_clear_amount' => null,
+                'bill_subtotal' => $billInventorySubtotal,
+                'variance' => 0.0,
+            ];
+        }
+
+        $this->mappings->require($bill->organization_id, AccountMapping::KEY_GOODS_RECEIVED_NOT_INVOICED);
+
         $variance = round($billInventorySubtotal - $grnValue, 4);
         $requiresPpv = abs($variance) >= 0.0001;
 
@@ -77,7 +95,7 @@ class PurchasePriceVarianceService
 
         return [
             'requires_ppv' => $requiresPpv,
-            'inventory_at_grn_cost' => $grnValue,
+            'grni_clear_amount' => $grnValue,
             'bill_subtotal' => $billInventorySubtotal,
             'variance' => $variance,
         ];

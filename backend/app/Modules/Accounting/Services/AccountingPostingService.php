@@ -4,6 +4,7 @@ namespace App\Modules\Accounting\Services;
 
 use App\Modules\Accounting\Models\AccountMapping;
 use App\Modules\Accounting\Models\JournalEntry;
+use App\Modules\Procurement\Models\GoodsReceivedNote;
 use App\Modules\Procurement\Models\PurchaseReturn;
 use App\Modules\Sales\Models\CreditNote;
 use App\Services\AuditService;
@@ -247,7 +248,8 @@ class AccountingPostingService
         ?int $supplierId = null,
         ?int $projectId = null,
         ?string $currency = 'BDT',
-        ?float $inventoryAtGrnCost = null
+        ?float $grniClearAmount = null,
+        ?float $ppvVariance = null
     ): JournalEntry {
         $this->assertSupportedCurrency($currency);
 
@@ -256,35 +258,22 @@ class AccountingPostingService
             return $existing;
         }
 
-        $debitKey = $toInventory ? AccountMapping::KEY_INVENTORY : AccountMapping::KEY_OPERATING_EXPENSES;
-        $debitAccount = $this->mappings->require($organizationId, $debitKey);
         $ap = $this->mappings->require($organizationId, AccountMapping::KEY_ACCOUNTS_PAYABLE);
         $total = round($taxableAmount + $vatAmount, 4);
+        $lines = [];
 
-        $inventoryDebit = $toInventory && $inventoryAtGrnCost !== null
-            ? round($inventoryAtGrnCost, 4)
-            : round($taxableAmount, 4);
-
-        $lines = [
-            [
-                'account_id' => $debitAccount->id,
-                'debit' => $inventoryDebit,
+        if ($grniClearAmount !== null) {
+            $grni = $this->mappings->require($organizationId, AccountMapping::KEY_GOODS_RECEIVED_NOT_INVOICED);
+            $clearAmount = round($grniClearAmount, 4);
+            $lines[] = [
+                'account_id' => $grni->id,
+                'debit' => $clearAmount,
                 'credit' => 0,
-                'description' => $toInventory ? 'Inventory at GRN valuation' : 'Expense / Purchase',
+                'description' => 'Clear GRNI accrual',
                 'supplier_id' => $supplierId,
-                'project_id' => $projectId,
-            ],
-            [
-                'account_id' => $ap->id,
-                'debit' => 0,
-                'credit' => $total,
-                'description' => 'Accounts Payable',
-                'supplier_id' => $supplierId,
-            ],
-        ];
+            ];
 
-        if ($toInventory && $inventoryAtGrnCost !== null) {
-            $variance = round($taxableAmount - $inventoryAtGrnCost, 4);
+            $variance = $ppvVariance !== null ? round($ppvVariance, 4) : round($taxableAmount - $clearAmount, 4);
             if (abs($variance) >= 0.0001) {
                 $ppv = $this->mappings->require($organizationId, AccountMapping::KEY_PURCHASE_PRICE_VARIANCE);
                 if ($variance > 0) {
@@ -305,9 +294,26 @@ class AccountingPostingService
                     ];
                 }
             }
-        } elseif (! $toInventory) {
-            $lines[0]['debit'] = round($taxableAmount, 4);
+        } else {
+            $debitKey = $toInventory ? AccountMapping::KEY_INVENTORY : AccountMapping::KEY_OPERATING_EXPENSES;
+            $debitAccount = $this->mappings->require($organizationId, $debitKey);
+            $lines[] = [
+                'account_id' => $debitAccount->id,
+                'debit' => round($taxableAmount, 4),
+                'credit' => 0,
+                'description' => $toInventory ? 'Inventory / direct purchase' : 'Expense / Purchase',
+                'supplier_id' => $supplierId,
+                'project_id' => $projectId,
+            ];
         }
+
+        $lines[] = [
+            'account_id' => $ap->id,
+            'debit' => 0,
+            'credit' => $total,
+            'description' => 'Accounts Payable',
+            'supplier_id' => $supplierId,
+        ];
 
         if ($vatAmount > 0) {
             $inputVat = $this->mappings->require($organizationId, AccountMapping::KEY_INPUT_VAT);
@@ -332,6 +338,114 @@ class AccountingPostingService
             $billNumber,
             'auto',
             $currency
+        );
+    }
+
+    /**
+     * Perpetual inventory: Debit Inventory, Credit GRNI when goods are received.
+     */
+    public function postGoodsReceipt(
+        int $organizationId,
+        int $userId,
+        int $grnId,
+        string $grnNumber,
+        string $entryDate,
+        float $inventoryAmount,
+        ?int $supplierId = null,
+        ?int $projectId = null
+    ): JournalEntry {
+        if ($inventoryAmount <= 0) {
+            throw new InvalidArgumentException('GRN inventory amount must be greater than zero.');
+        }
+
+        $key = "grn:{$organizationId}:{$grnId}:post";
+        if ($existing = $this->findByIdempotency($organizationId, $key)) {
+            return $existing;
+        }
+
+        $inventory = $this->mappings->require($organizationId, AccountMapping::KEY_INVENTORY);
+        $grni = $this->mappings->require($organizationId, AccountMapping::KEY_GOODS_RECEIVED_NOT_INVOICED);
+        $amount = round($inventoryAmount, 4);
+
+        return $this->postBalancedJournal(
+            $organizationId,
+            $userId,
+            $key,
+            $entryDate,
+            [
+                [
+                    'account_id' => $inventory->id,
+                    'debit' => $amount,
+                    'credit' => 0,
+                    'description' => 'Inventory receipt (GRN)',
+                    'supplier_id' => $supplierId,
+                    'project_id' => $projectId,
+                ],
+                [
+                    'account_id' => $grni->id,
+                    'debit' => 0,
+                    'credit' => $amount,
+                    'description' => 'Goods received not invoiced',
+                    'supplier_id' => $supplierId,
+                ],
+            ],
+            "Goods receipt {$grnNumber}",
+            GoodsReceivedNote::class,
+            $grnId,
+            $grnNumber
+        );
+    }
+
+    /**
+     * Reverse GRNI accrual when stock is returned before supplier invoicing.
+     */
+    public function postGrniReturn(
+        int $organizationId,
+        int $userId,
+        int $purchaseReturnId,
+        string $returnNumber,
+        string $entryDate,
+        float $amount,
+        ?int $supplierId = null
+    ): JournalEntry {
+        if ($amount <= 0) {
+            throw new InvalidArgumentException('GRNI return amount must be greater than zero.');
+        }
+
+        $key = "grni_return:{$organizationId}:{$purchaseReturnId}:post";
+        if ($existing = $this->findByIdempotency($organizationId, $key)) {
+            return $existing;
+        }
+
+        $inventory = $this->mappings->require($organizationId, AccountMapping::KEY_INVENTORY);
+        $grni = $this->mappings->require($organizationId, AccountMapping::KEY_GOODS_RECEIVED_NOT_INVOICED);
+        $amount = round($amount, 4);
+
+        return $this->postBalancedJournal(
+            $organizationId,
+            $userId,
+            $key,
+            $entryDate,
+            [
+                [
+                    'account_id' => $grni->id,
+                    'debit' => $amount,
+                    'credit' => 0,
+                    'description' => 'GRNI reduction (pre-invoice return)',
+                    'supplier_id' => $supplierId,
+                ],
+                [
+                    'account_id' => $inventory->id,
+                    'debit' => 0,
+                    'credit' => $amount,
+                    'description' => 'Inventory reduction (pre-invoice return)',
+                    'supplier_id' => $supplierId,
+                ],
+            ],
+            "GRNI return {$returnNumber}",
+            PurchaseReturn::class,
+            $purchaseReturnId,
+            $returnNumber
         );
     }
 
@@ -710,7 +824,8 @@ class AccountingPostingService
         float $vatAmount,
         string $settlement,
         ?int $supplierId = null,
-        ?int $projectId = null
+        ?int $projectId = null,
+        ?float $inventoryAtHistoricalCost = null
     ): JournalEntry {
         $key = "purchase_return:{$organizationId}:{$purchaseReturnId}:financial";
         if ($existing = $this->findByIdempotency($organizationId, $key)) {
@@ -723,6 +838,7 @@ class AccountingPostingService
             default => $this->mappings->require($organizationId, AccountMapping::KEY_ACCOUNTS_PAYABLE),
         };
 
+        $inventoryCredit = round($inventoryAtHistoricalCost ?? $subtotal, 4);
         $total = round($subtotal + $vatAmount, 4);
         $lines = [
             [
@@ -735,12 +851,35 @@ class AccountingPostingService
             [
                 'account_id' => $inventory->id,
                 'debit' => 0,
-                'credit' => $subtotal,
-                'description' => 'Inventory reduction',
+                'credit' => $inventoryCredit,
+                'description' => 'Inventory reduction at historical receipt cost',
                 'supplier_id' => $supplierId,
                 'project_id' => $projectId,
             ],
         ];
+
+        $variance = round($subtotal - $inventoryCredit, 4);
+        if (abs($variance) >= 0.0001) {
+            $ppv = $this->mappings->require($organizationId, AccountMapping::KEY_PURCHASE_PRICE_VARIANCE);
+            if ($variance > 0) {
+                // Bill price higher than inventory cost — reverse unfavorable PPV
+                $lines[] = [
+                    'account_id' => $ppv->id,
+                    'debit' => 0,
+                    'credit' => $variance,
+                    'description' => 'PPV reversal on purchase return',
+                    'supplier_id' => $supplierId,
+                ];
+            } else {
+                $lines[] = [
+                    'account_id' => $ppv->id,
+                    'debit' => abs($variance),
+                    'credit' => 0,
+                    'description' => 'PPV reversal on purchase return',
+                    'supplier_id' => $supplierId,
+                ];
+            }
+        }
 
         if ($vatAmount > 0) {
             $inputVat = $this->mappings->require($organizationId, AccountMapping::KEY_INPUT_VAT);
