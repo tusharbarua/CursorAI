@@ -155,6 +155,7 @@ class VendorBillService
                 );
             }
             $netSubtotal = (float) $bill->subtotal;
+            $toInventory = $bill->lines->contains(fn ($line) => ! empty($line->product_id));
 
             $journal = $this->posting->postVendorBill(
                 $bill->organization_id,
@@ -164,7 +165,7 @@ class VendorBillService
                 $bill->bill_date->format('Y-m-d'),
                 $netSubtotal,
                 (float) $bill->vat_amount,
-                true,
+                $toInventory,
                 $bill->supplier_id,
                 null,
                 $currency

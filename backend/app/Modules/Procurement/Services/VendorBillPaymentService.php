@@ -2,6 +2,7 @@
 
 namespace App\Modules\Procurement\Services;
 
+use App\Modules\Accounting\Models\BankAccount;
 use App\Modules\Accounting\Models\ChartOfAccount;
 use App\Modules\Accounting\Models\PaymentAllocation;
 use App\Modules\Accounting\Services\AccountingPostingService;
@@ -43,7 +44,8 @@ class VendorBillPaymentService
             $isAdvance = (bool) ($data['is_advance'] ?? false);
             $allocatedFromAdvance = (bool) ($data['allocated_from_advance'] ?? false);
             $paymentDate = $data['payment_date'] ?? now()->toDateString();
-            $bankAccountId = $this->resolveBankAccountId($bill->organization_id, $method, $data['bank_account_id'] ?? null);
+            $bankAccountId = $data['bank_account_id'] ?? null;
+            $coaAccountId = $this->resolvePaymentCoaAccountId($bill->organization_id, $method, $bankAccountId);
 
             $payment = VendorBillPayment::create([
                 'organization_id' => $bill->organization_id,
@@ -79,7 +81,7 @@ class VendorBillPaymentService
                     $payment->payment_number,
                     $paymentDate,
                     $amount,
-                    $bankAccountId,
+                    $coaAccountId,
                     $isAdvance,
                     $bill->supplier_id
                 );
@@ -112,10 +114,18 @@ class VendorBillPaymentService
         });
     }
 
-    protected function resolveBankAccountId(int $organizationId, string $method, ?int $bankAccountId): int
+    protected function resolvePaymentCoaAccountId(int $organizationId, string $method, ?int $bankAccountId): int
     {
         if ($bankAccountId) {
-            return $bankAccountId;
+            $bank = BankAccount::query()
+                ->where('organization_id', $organizationId)
+                ->findOrFail($bankAccountId);
+            $coaId = $bank->resolvedChartOfAccountId();
+            if (! $coaId) {
+                throw new InvalidArgumentException('Selected bank account is not linked to the chart of accounts.');
+            }
+
+            return $coaId;
         }
 
         $accountType = $method === 'cash' ? 'cash' : 'bank';
@@ -134,6 +144,12 @@ class VendorBillPaymentService
         }
 
         return $account->id;
+    }
+
+    /** @deprecated Use resolvePaymentCoaAccountId for GL posting. */
+    protected function resolveBankAccountId(int $organizationId, string $method, ?int $bankAccountId): int
+    {
+        return $this->resolvePaymentCoaAccountId($organizationId, $method, $bankAccountId);
     }
 
     public function generatePaymentNumber(int $organizationId): string
