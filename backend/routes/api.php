@@ -167,6 +167,12 @@ Route::prefix('v1')->group(function () {
             Route::get('reports/export/inventory-control', [AccountingReportController::class, 'exportInventoryControlCsv'])->name('reports.export.inventory-control');
             Route::get('reports/export/vat-sales', [AccountingReportController::class, 'exportVatSalesCsv'])->name('reports.export.vat-sales');
             Route::get('reports/export/vat-purchases', [AccountingReportController::class, 'exportVatPurchaseCsv'])->name('reports.export.vat-purchases');
+            Route::get('reports/export/customer-ledger', [AccountingReportController::class, 'exportCustomerLedgerCsv'])->name('reports.export.customer-ledger');
+            Route::get('reports/export/supplier-ledger', [AccountingReportController::class, 'exportSupplierLedgerCsv'])->name('reports.export.supplier-ledger');
+            Route::get('reports/export/ar-ageing', [AccountingReportController::class, 'exportArAgeingCsv'])->name('reports.export.ar-ageing');
+            Route::get('reports/export/ap-ageing', [AccountingReportController::class, 'exportApAgeingCsv'])->name('reports.export.ap-ageing');
+            Route::get('reports/export/profit-and-loss', [AccountingReportController::class, 'exportProfitAndLossCsv'])->name('reports.export.profit-and-loss');
+            Route::get('reports/export/balance-sheet', [AccountingReportController::class, 'exportBalanceSheetCsv'])->name('reports.export.balance-sheet');
 
             Route::get('dashboard', [AccountingReceivableController::class, 'dashboard'])->name('dashboard');
             Route::get('customers', [AccountingReceivableController::class, 'customers'])->name('customers.index');
@@ -190,6 +196,7 @@ Route::prefix('v1')->group(function () {
             Route::get('bank-accounts/{bankAccount}/transactions', [BankAccountController::class, 'transactions'])->name('bank-accounts.transactions');
             Route::post('bank-accounts/transfer', [BankAccountController::class, 'transfer'])->name('bank-accounts.transfer');
             Route::post('bank-accounts/{bankAccount}/reconcile', [BankAccountController::class, 'reconcile'])->name('bank-accounts.reconcile');
+            Route::post('bank-accounts/{bankAccount}/reconciliations/{bankReconciliation}/reopen', [BankAccountController::class, 'reopenReconciliation'])->name('bank-accounts.reconciliations.reopen');
 
             Route::get('fixed-assets', [FixedAssetController::class, 'index'])->name('fixed-assets.index');
             Route::post('fixed-assets', [FixedAssetController::class, 'store'])->name('fixed-assets.store');
@@ -316,6 +323,7 @@ Route::prefix('v1')->group(function () {
 
             Route::post('vendor-bills/from-grn/{goods_received_note}', [VendorBillController::class, 'createFromGrn'])->name('vendor-bills.from-grn');
             Route::post('vendor-bills/{vendor_bill}/post', [VendorBillController::class, 'post'])->name('vendor-bills.post');
+            Route::post('vendor-bills/{vendor_bill}/purchase-return', [VendorBillController::class, 'purchaseReturn'])->name('vendor-bills.purchase-return');
             Route::post('vendor-bills/{vendor_bill}/payments', [VendorBillController::class, 'recordPayment'])->name('vendor-bills.payments');
             Route::apiResource('vendor-bills', VendorBillController::class)->only(['index', 'store', 'show']);
         });

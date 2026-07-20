@@ -66,6 +66,46 @@ class StockService
         });
     }
 
+    /**
+     * Restore returned goods at explicit historical unit cost (not current product cost).
+     */
+    public function stockReturn(int $organizationId, int $userId, array $data): StockMovement
+    {
+        return DB::transaction(function () use ($organizationId, $userId, $data) {
+            $quantity = (float) $data['quantity'];
+            $unitCost = (float) ($data['unit_cost'] ?? 0);
+            if ($quantity <= 0) {
+                throw new InvalidArgumentException('Return quantity must be greater than zero.');
+            }
+            if ($unitCost < 0) {
+                throw new InvalidArgumentException('Historical unit cost cannot be negative.');
+            }
+
+            $totalCost = round($quantity * $unitCost, 4);
+            $batchNumber = $data['batch_number'] ?? ('RET-'.now()->format('YmdHis'));
+
+            $movement = $this->createMovement($organizationId, $userId, [
+                'warehouse_id' => $data['warehouse_id'],
+                'product_id' => $data['product_id'],
+                'movement_type' => 'return',
+                'quantity' => $quantity,
+                'unit_cost' => $unitCost,
+                'total_cost' => $totalCost,
+                'reference_type' => $data['reference_type'] ?? 'sales_return',
+                'reference_id' => $data['reference_id'] ?? null,
+                'project_id' => $data['project_id'] ?? null,
+                'notes' => $data['notes'] ?? 'Sales return receipt',
+                'batch_number' => $batchNumber,
+                'serial_number' => $data['serial_number'] ?? null,
+            ]);
+
+            $this->upsertBatch($organizationId, $data['warehouse_id'], $data['product_id'], $batchNumber, $quantity, $unitCost, null);
+            $this->adjustStockLevel($organizationId, $data['warehouse_id'], $data['product_id'], $quantity, $unitCost);
+
+            return $movement->fresh(['warehouse', 'product']);
+        });
+    }
+
     public function stockOut(int $organizationId, int $userId, array $data): StockMovement
     {
         return DB::transaction(function () use ($organizationId, $userId, $data) {

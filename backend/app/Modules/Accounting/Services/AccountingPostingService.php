@@ -4,6 +4,8 @@ namespace App\Modules\Accounting\Services;
 
 use App\Modules\Accounting\Models\AccountMapping;
 use App\Modules\Accounting\Models\JournalEntry;
+use App\Modules\Procurement\Models\PurchaseReturn;
+use App\Modules\Sales\Models\CreditNote;
 use App\Services\AuditService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -244,7 +246,8 @@ class AccountingPostingService
         bool $toInventory = true,
         ?int $supplierId = null,
         ?int $projectId = null,
-        ?string $currency = 'BDT'
+        ?string $currency = 'BDT',
+        ?float $inventoryAtGrnCost = null
     ): JournalEntry {
         $this->assertSupportedCurrency($currency);
 
@@ -253,17 +256,21 @@ class AccountingPostingService
             return $existing;
         }
 
-        $debitKey = $toInventory ? AccountMapping::KEY_INVENTORY : AccountMapping::KEY_COGS;
+        $debitKey = $toInventory ? AccountMapping::KEY_INVENTORY : AccountMapping::KEY_OPERATING_EXPENSES;
         $debitAccount = $this->mappings->require($organizationId, $debitKey);
         $ap = $this->mappings->require($organizationId, AccountMapping::KEY_ACCOUNTS_PAYABLE);
         $total = round($taxableAmount + $vatAmount, 4);
 
+        $inventoryDebit = $toInventory && $inventoryAtGrnCost !== null
+            ? round($inventoryAtGrnCost, 4)
+            : round($taxableAmount, 4);
+
         $lines = [
             [
                 'account_id' => $debitAccount->id,
-                'debit' => $taxableAmount,
+                'debit' => $inventoryDebit,
                 'credit' => 0,
-                'description' => $toInventory ? 'Inventory / Purchase' : 'Expense / COGS',
+                'description' => $toInventory ? 'Inventory at GRN valuation' : 'Expense / Purchase',
                 'supplier_id' => $supplierId,
                 'project_id' => $projectId,
             ],
@@ -275,6 +282,32 @@ class AccountingPostingService
                 'supplier_id' => $supplierId,
             ],
         ];
+
+        if ($toInventory && $inventoryAtGrnCost !== null) {
+            $variance = round($taxableAmount - $inventoryAtGrnCost, 4);
+            if (abs($variance) >= 0.0001) {
+                $ppv = $this->mappings->require($organizationId, AccountMapping::KEY_PURCHASE_PRICE_VARIANCE);
+                if ($variance > 0) {
+                    $lines[] = [
+                        'account_id' => $ppv->id,
+                        'debit' => $variance,
+                        'credit' => 0,
+                        'description' => 'Purchase price variance (unfavorable)',
+                        'supplier_id' => $supplierId,
+                    ];
+                } else {
+                    $lines[] = [
+                        'account_id' => $ppv->id,
+                        'debit' => 0,
+                        'credit' => abs($variance),
+                        'description' => 'Purchase price variance (favorable)',
+                        'supplier_id' => $supplierId,
+                    ];
+                }
+            }
+        } elseif (! $toInventory) {
+            $lines[0]['debit'] = round($taxableAmount, 4);
+        }
 
         if ($vatAmount > 0) {
             $inputVat = $this->mappings->require($organizationId, AccountMapping::KEY_INPUT_VAT);
@@ -549,6 +582,187 @@ class AccountingPostingService
             $sourceType,
             $sourceId,
             $documentNumber
+        );
+    }
+
+    public function postSalesReturn(
+        int $organizationId,
+        int $userId,
+        int $creditNoteId,
+        string $creditNoteNumber,
+        string $entryDate,
+        float $subtotal,
+        float $vatAmount,
+        string $settlement,
+        ?int $customerId = null,
+        ?int $projectId = null
+    ): JournalEntry {
+        $key = "sales_return:{$organizationId}:{$creditNoteId}:financial";
+        if ($existing = $this->findByIdempotency($organizationId, $key)) {
+            return $existing;
+        }
+
+        $salesReturns = $this->mappings->require($organizationId, AccountMapping::KEY_SALES_RETURNS);
+        $creditAccount = match ($settlement) {
+            'customer_credit' => $this->mappings->require($organizationId, AccountMapping::KEY_CUSTOMER_ADVANCES),
+            default => $this->mappings->require($organizationId, AccountMapping::KEY_ACCOUNTS_RECEIVABLE),
+        };
+
+        $total = round($subtotal + $vatAmount, 4);
+        $lines = [
+            [
+                'account_id' => $salesReturns->id,
+                'debit' => $subtotal,
+                'credit' => 0,
+                'description' => 'Sales return / revenue adjustment',
+                'customer_id' => $customerId,
+                'project_id' => $projectId,
+            ],
+            [
+                'account_id' => $creditAccount->id,
+                'debit' => 0,
+                'credit' => $total,
+                'description' => $settlement === 'customer_credit' ? 'Customer credit' : 'Accounts Receivable reduction',
+                'customer_id' => $customerId,
+            ],
+        ];
+
+        if ($vatAmount > 0) {
+            $outputVat = $this->mappings->require($organizationId, AccountMapping::KEY_OUTPUT_VAT);
+            $lines[] = [
+                'account_id' => $outputVat->id,
+                'debit' => $vatAmount,
+                'credit' => 0,
+                'description' => 'Output VAT reversal',
+                'customer_id' => $customerId,
+            ];
+        }
+
+        return $this->postBalancedJournal(
+            $organizationId,
+            $userId,
+            $key,
+            $entryDate,
+            $lines,
+            "Sales return {$creditNoteNumber}",
+            CreditNote::class,
+            $creditNoteId,
+            $creditNoteNumber
+        );
+    }
+
+    public function postCogsReversal(
+        int $organizationId,
+        int $userId,
+        int $creditNoteId,
+        string $creditNoteNumber,
+        string $entryDate,
+        float $cogsAmount,
+        ?int $projectId = null
+    ): JournalEntry {
+        if ($cogsAmount <= 0) {
+            throw new InvalidArgumentException('COGS reversal amount must be greater than zero.');
+        }
+
+        $key = "sales_return:{$organizationId}:{$creditNoteId}:cogs";
+        if ($existing = $this->findByIdempotency($organizationId, $key)) {
+            return $existing;
+        }
+
+        $inventory = $this->mappings->require($organizationId, AccountMapping::KEY_INVENTORY);
+        $cogs = $this->mappings->require($organizationId, AccountMapping::KEY_COGS);
+
+        return $this->postBalancedJournal(
+            $organizationId,
+            $userId,
+            $key,
+            $entryDate,
+            [
+                [
+                    'account_id' => $inventory->id,
+                    'debit' => $cogsAmount,
+                    'credit' => 0,
+                    'description' => 'Inventory restoration',
+                    'project_id' => $projectId,
+                ],
+                [
+                    'account_id' => $cogs->id,
+                    'debit' => 0,
+                    'credit' => $cogsAmount,
+                    'description' => 'COGS reversal',
+                    'project_id' => $projectId,
+                ],
+            ],
+            "COGS reversal for return {$creditNoteNumber}",
+            CreditNote::class,
+            $creditNoteId,
+            $creditNoteNumber
+        );
+    }
+
+    public function postPurchaseReturn(
+        int $organizationId,
+        int $userId,
+        int $purchaseReturnId,
+        string $returnNumber,
+        string $entryDate,
+        float $subtotal,
+        float $vatAmount,
+        string $settlement,
+        ?int $supplierId = null,
+        ?int $projectId = null
+    ): JournalEntry {
+        $key = "purchase_return:{$organizationId}:{$purchaseReturnId}:financial";
+        if ($existing = $this->findByIdempotency($organizationId, $key)) {
+            return $existing;
+        }
+
+        $inventory = $this->mappings->require($organizationId, AccountMapping::KEY_INVENTORY);
+        $debitAccount = match ($settlement) {
+            'supplier_credit' => $this->mappings->require($organizationId, AccountMapping::KEY_SUPPLIER_ADVANCES),
+            default => $this->mappings->require($organizationId, AccountMapping::KEY_ACCOUNTS_PAYABLE),
+        };
+
+        $total = round($subtotal + $vatAmount, 4);
+        $lines = [
+            [
+                'account_id' => $debitAccount->id,
+                'debit' => $total,
+                'credit' => 0,
+                'description' => $settlement === 'supplier_credit' ? 'Supplier credit' : 'Accounts Payable reduction',
+                'supplier_id' => $supplierId,
+            ],
+            [
+                'account_id' => $inventory->id,
+                'debit' => 0,
+                'credit' => $subtotal,
+                'description' => 'Inventory reduction',
+                'supplier_id' => $supplierId,
+                'project_id' => $projectId,
+            ],
+        ];
+
+        if ($vatAmount > 0) {
+            $inputVat = $this->mappings->require($organizationId, AccountMapping::KEY_INPUT_VAT);
+            $lines[] = [
+                'account_id' => $inputVat->id,
+                'debit' => 0,
+                'credit' => $vatAmount,
+                'description' => 'Input VAT reversal',
+                'supplier_id' => $supplierId,
+            ];
+        }
+
+        return $this->postBalancedJournal(
+            $organizationId,
+            $userId,
+            $key,
+            $entryDate,
+            $lines,
+            "Purchase return {$returnNumber}",
+            PurchaseReturn::class,
+            $purchaseReturnId,
+            $returnNumber
         );
     }
 }

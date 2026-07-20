@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Modules\Procurement\Models;
+
+use App\Modules\Inventory\Models\Product;
+use App\Modules\Inventory\Models\StockMovement;
+use App\Modules\Inventory\Models\Warehouse;
+use App\Traits\BelongsToOrganization;
+use App\Traits\HasMoneyAttributes;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class PurchaseReturnLine extends Model
+{
+    use BelongsToOrganization;
+    use HasMoneyAttributes;
+
+    protected $fillable = [
+        'organization_id', 'purchase_return_id', 'grn_item_id', 'product_id', 'warehouse_id',
+        'line_number', 'quantity', 'unit_cost', 'subtotal', 'vat_amount', 'line_total',
+        'stock_movement_id',
+    ];
+
+    protected function casts(): array
+    {
+        return array_merge($this->moneyCasts(), [
+            'quantity' => 'decimal:4',
+        ]);
+    }
+
+    public function purchaseReturn(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseReturn::class);
+    }
+
+    public function grnItem(): BelongsTo
+    {
+        return $this->belongsTo(GrnItem::class);
+    }
+
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class);
+    }
+
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class);
+    }
+
+    public function stockMovement(): BelongsTo
+    {
+        return $this->belongsTo(StockMovement::class);
+    }
+}
