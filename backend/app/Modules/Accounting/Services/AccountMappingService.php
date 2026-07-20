@@ -32,6 +32,7 @@ class AccountMappingService
         AccountMapping::KEY_ROUNDING => '5200',
         AccountMapping::KEY_RETAINED_EARNINGS => '3100',
         AccountMapping::KEY_OPENING_BALANCE_EQUITY => '3100',
+        AccountMapping::KEY_PURCHASE_PRICE_VARIANCE => '5195',
         // Intentionally omitted from defaults — never create a silent suspense mapping.
     ];
 

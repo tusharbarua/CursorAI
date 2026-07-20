@@ -95,6 +95,7 @@ class ChartOfAccountService
             ['code' => '4100', 'name' => 'Solar Installation Revenue', 'root_type' => 'income', 'account_type' => 'other', 'parent_code' => '4000'],
             ['code' => '4200', 'name' => 'AMC / Service Revenue', 'root_type' => 'income', 'account_type' => 'other', 'parent_code' => '4000'],
             ['code' => '5100', 'name' => 'Cost of Goods Sold', 'root_type' => 'expense', 'account_type' => 'cogs', 'parent_code' => '5000'],
+            ['code' => '5195', 'name' => 'Purchase Price Variance', 'root_type' => 'expense', 'account_type' => 'other', 'parent_code' => '5000'],
             ['code' => '5200', 'name' => 'Operating Expenses', 'root_type' => 'expense', 'account_type' => 'other', 'parent_code' => '5000'],
             ['code' => '5300', 'name' => 'Project Labor Cost', 'root_type' => 'expense', 'account_type' => 'other', 'parent_code' => '5000'],
         ];

@@ -3,6 +3,7 @@
 namespace App\Modules\Procurement\Services;
 
 use App\Modules\Accounting\Services\AccountingPostingService;
+use App\Modules\Accounting\Services\PurchasePriceVarianceService;
 use App\Modules\Procurement\Models\GoodsReceivedNote;
 use App\Modules\Procurement\Models\VendorBill;
 use App\Modules\Procurement\Models\VendorBillLine;
@@ -15,7 +16,8 @@ class VendorBillService
 {
     public function __construct(
         protected QuotationCalculationService $calculator,
-        protected AccountingPostingService $posting
+        protected AccountingPostingService $posting,
+        protected PurchasePriceVarianceService $ppv
     ) {}
 
     public function generateNumber(int $organizationId): string
@@ -156,6 +158,9 @@ class VendorBillService
             }
             $netSubtotal = (float) $bill->subtotal;
             $toInventory = $bill->lines->contains(fn ($line) => ! empty($line->product_id));
+            $ppvResolution = $toInventory ? $this->ppv->resolveForBill($bill) : [
+                'inventory_at_grn_cost' => null,
+            ];
 
             $journal = $this->posting->postVendorBill(
                 $bill->organization_id,
@@ -168,8 +173,13 @@ class VendorBillService
                 $toInventory,
                 $bill->supplier_id,
                 null,
-                $currency
+                $currency,
+                $ppvResolution['inventory_at_grn_cost']
             );
+
+            if ($toInventory && $ppvResolution['inventory_at_grn_cost'] !== null) {
+                $this->ppv->markLinesBilled($bill);
+            }
 
             $bill->update([
                 'journal_entry_id' => $journal->id,

@@ -16,8 +16,8 @@ class GrnItem extends Model
 
     protected $fillable = [
         'organization_id', 'goods_received_note_id', 'purchase_order_line_id',
-        'product_id', 'line_number', 'description', 'quantity_received',
-        'quantity_damaged', 'unit', 'unit_cost', 'vat_amount', 'batch_number',
+        'product_id', 'line_number', 'description',         'quantity_received',
+        'quantity_damaged', 'quantity_returned', 'quantity_billed', 'unit', 'unit_cost', 'vat_amount', 'batch_number',
         'serial_number', 'warehouse_id', 'inspection_notes',
     ];
 

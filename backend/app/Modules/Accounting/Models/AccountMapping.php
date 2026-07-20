@@ -50,6 +50,8 @@ class AccountMapping extends Model
 
     public const KEY_OPERATING_EXPENSES = 'operating_expenses';
 
+    public const KEY_PURCHASE_PRICE_VARIANCE = 'purchase_price_variance';
+
     /** @return list<string> */
     public static function requiredKeys(): array
     {
