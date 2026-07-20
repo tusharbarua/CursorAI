@@ -11,6 +11,7 @@ use App\Modules\Accounting\Services\FinancialReportService;
 use App\Modules\Accounting\Services\GeneralLedgerService;
 use App\Modules\Accounting\Services\InventoryControlService;
 use App\Modules\Accounting\Services\SalesReturnService;
+use App\Modules\Accounting\Services\SupplierLedgerService;
 use App\Modules\Accounting\Services\VatRegisterService;
 use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductCategory;
@@ -230,15 +231,49 @@ class AccountingEndToEndValidationTest extends TestCase
         $this->assertGreaterThan(0, $bs['total_liabilities'] + $bs['total_equity']);
 
         $inventoryControl = app(InventoryControlService::class)->build($org->id, $asOf);
+        $tbByAccount = $tb->keyBy('account_id');
+        $arAccount = app(AccountMappingService::class)->require($org->id, AccountMapping::KEY_ACCOUNTS_RECEIVABLE);
+        $apAccount = app(AccountMappingService::class)->require($org->id, AccountMapping::KEY_ACCOUNTS_PAYABLE);
+        $cogsAccount = app(AccountMappingService::class)->require($org->id, AccountMapping::KEY_COGS);
+
+        $signed = static function ($row, ChartOfAccount $account): float {
+            if (! $row) {
+                return (float) $account->current_balance;
+            }
+            $debit = (float) (is_array($row) ? ($row['debit'] ?? 0) : ($row->debit ?? 0));
+            $credit = (float) (is_array($row) ? ($row['credit'] ?? 0) : ($row->credit ?? 0));
+
+            return $account->isDebitNormal()
+                ? round($debit - $credit, 4)
+                : round($credit - $debit, 4);
+        };
+
+        $arControl = $signed($tbByAccount->get($arAccount->id), $arAccount);
+        $apControl = $signed($tbByAccount->get($apAccount->id), $apAccount);
+        $cogsBalance = $signed($tbByAccount->get($cogsAccount->id), $cogsAccount);
+
+        $supplierLedger = app(SupplierLedgerService::class)->build(
+            $supplier,
+            '2026-01-01',
+            $asOf
+        );
+        $supplierSubledger = ($supplierLedger['closing_nature'] ?? '') === 'Cr'
+            ? round((float) $supplierLedger['closing_balance'], 4)
+            : round(-1 * (float) ($supplierLedger['closing_balance'] ?? 0), 4);
+
         $this->assertEqualsWithDelta(0.0, $inventoryControl['difference'], 0.01, json_encode([
             'gl' => $inventoryControl['gl_balance'],
             'stock' => $inventoryControl['stock_valuation'],
             'diff' => $inventoryControl['difference'],
         ]));
         $this->assertEqualsWithDelta(0.0, $inventoryControl['grni_difference'], 0.01);
+        $this->assertEqualsWithDelta(0.0, round($apControl - $supplierSubledger, 4), 0.01);
         $this->assertEmpty($inventoryControl['duplicate_inventory_postings']);
         $this->assertNotEquals(0.0, (float) $inventoryControl['gl_balance']);
         $this->assertNotEquals(0.0, abs((float) $inventoryControl['ppv_balance']));
+        $this->assertGreaterThan(0, $apControl);
+        $this->assertGreaterThan(0, $arControl);
+        $this->assertGreaterThan(0, $cogsBalance);
     }
 
     protected function makeInvoice(int $orgId, int $userId, int $customerId, string $suffix, float $subtotal, float $vat, string $treatment): Invoice

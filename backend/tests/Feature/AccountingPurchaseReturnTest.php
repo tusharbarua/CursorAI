@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Modules\Accounting\Models\AccountMapping;
 use App\Modules\Accounting\Models\JournalEntry;
 use App\Modules\Accounting\Services\AccountMappingService;
+use App\Modules\Accounting\Services\GeneralLedgerService;
 use App\Modules\Accounting\Services\PurchasePriceVarianceService;
+use App\Modules\Accounting\Services\SupplierLedgerService;
 use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductCategory;
 use App\Modules\Inventory\Models\StockLevel;
@@ -59,6 +61,19 @@ class AccountingPurchaseReturnTest extends TestCase
             ->where('product_id', $product->id)
             ->value('quantity_on_hand');
         $this->assertEquals($qtyBefore - 2, $qtyAfter);
+
+        $asOf = now()->toDateString();
+        $apAccount = app(AccountMappingService::class)->require($org->id, AccountMapping::KEY_ACCOUNTS_PAYABLE);
+        $tb = app(GeneralLedgerService::class)->trialBalance($org->id, $asOf)->keyBy('account_id');
+        $apRow = $tb->get($apAccount->id);
+        $apGl = $apAccount->isDebitNormal()
+            ? round((float) ($apRow['debit'] ?? 0) - (float) ($apRow['credit'] ?? 0), 4)
+            : round((float) ($apRow['credit'] ?? 0) - (float) ($apRow['debit'] ?? 0), 4);
+        $ledger = app(SupplierLedgerService::class)->build($supplier, '2020-01-01', $asOf);
+        $apSub = ($ledger['closing_nature'] ?? '') === 'Cr'
+            ? round((float) $ledger['closing_balance'], 4)
+            : round(-1 * (float) ($ledger['closing_balance'] ?? 0), 4);
+        $this->assertEqualsWithDelta($apGl, $apSub, 0.01);
     }
 
     public function test_cannot_return_more_than_received_quantity(): void

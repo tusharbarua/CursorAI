@@ -3,6 +3,7 @@
 namespace App\Modules\Accounting\Services;
 
 use App\Modules\Core\Models\Organization;
+use App\Modules\Procurement\Models\PurchaseReturn;
 use App\Modules\Procurement\Models\Supplier;
 use App\Modules\Procurement\Models\VendorBill;
 use App\Modules\Procurement\Models\VendorBillPayment;
@@ -165,6 +166,33 @@ class SupplierLedgerService
                 'particulars' => $isBank ? 'Bank Account' : 'Cash Account',
                 'reference_id' => $payment->id,
                 'debit' => (float) $payment->amount,
+                'credit' => 0.0,
+                'due_date' => null,
+                'payment_status' => null,
+            ]);
+        }
+
+        // Posted purchase returns reduce AP (debit) so GL control matches the supplier subledger.
+        $returnQuery = PurchaseReturn::query()
+            ->where('supplier_id', $supplier->id)
+            ->where('status', 'posted')
+            ->whereNotNull('vendor_bill_id');
+        if ($from) {
+            $returnQuery->whereDate('return_date', '>=', $from);
+        }
+        if ($to) {
+            $returnQuery->whereDate('return_date', '<=', $to);
+        }
+
+        foreach ($returnQuery->orderBy('return_date')->orderBy('id')->get() as $purchaseReturn) {
+            $entries->push([
+                'date' => $purchaseReturn->return_date->format('Y-m-d'),
+                'type' => 'purchase_return',
+                'voucher_type' => 'Purchase Return',
+                'voucher_number' => (string) $purchaseReturn->return_number,
+                'particulars' => 'Purchase Return',
+                'reference_id' => $purchaseReturn->id,
+                'debit' => (float) $purchaseReturn->total_amount,
                 'credit' => 0.0,
                 'due_date' => null,
                 'payment_status' => null,
