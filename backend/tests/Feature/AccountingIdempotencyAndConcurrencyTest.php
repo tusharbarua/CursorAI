@@ -54,8 +54,8 @@ class AccountingIdempotencyAndConcurrencyTest extends TestCase
         $supplier = $this->makeSupplier($org->id);
         $posting = app(AccountingPostingService::class);
 
-        $first = $posting->postVendorBill($org->id, $admin->id, 503, 'VB-IDEM-1', '2026-06-03', 8000, 0, true, $supplier->id);
-        $second = $posting->postVendorBill($org->id, $admin->id, 503, 'VB-IDEM-1', '2026-06-03', 8000, 0, true, $supplier->id);
+        $first = $posting->postVendorBill($org->id, $admin->id, 503, 'VB-IDEM-1', '2026-06-03', 8000, 0, false, $supplier->id);
+        $second = $posting->postVendorBill($org->id, $admin->id, 503, 'VB-IDEM-1', '2026-06-03', 8000, 0, false, $supplier->id);
 
         $this->assertSame($first->id, $second->id);
         $this->assertSame(1, JournalEntry::query()->where('idempotency_key', "vendor_bill:{$org->id}:503:post")->count());

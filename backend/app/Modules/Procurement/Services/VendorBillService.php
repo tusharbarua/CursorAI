@@ -4,6 +4,7 @@ namespace App\Modules\Procurement\Services;
 
 use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Accounting\Services\PurchasePriceVarianceService;
+use App\Modules\Accounting\Services\VendorBillLineAllocationService;
 use App\Modules\Procurement\Models\GoodsReceivedNote;
 use App\Modules\Procurement\Models\VendorBill;
 use App\Modules\Procurement\Models\VendorBillLine;
@@ -190,18 +191,11 @@ class VendorBillService
                 'vat_inclusive' => $bill->vat_inclusive,
                 'vat_rate' => $bill->vat_rate,
             ]);
-            $netSubtotal = (float) $totals['subtotal'];
             $vatAmount = (float) $totals['vat_amount'];
 
-            $toInventory = $bill->lines->contains(fn ($line) => ! empty($line->product_id));
-            $ppvResolution = $toInventory ? $this->ppv->resolveForBill($bill) : [
-                'grni_clear_amount' => null,
-                'variance' => 0.0,
-            ];
-
-            $taxableForPosting = $ppvResolution['grni_clear_amount'] !== null
-                ? (float) $ppvResolution['bill_subtotal']
-                : $netSubtotal;
+            $allocation = app(VendorBillLineAllocationService::class)->resolveForBill($bill);
+            $taxableForPosting = (float) $allocation['taxable_amount'];
+            $hasGrnLinked = (bool) $allocation['has_grn_linked'];
 
             $journal = $this->posting->postVendorBill(
                 $bill->organization_id,
@@ -211,16 +205,17 @@ class VendorBillService
                 $bill->bill_date->format('Y-m-d'),
                 $taxableForPosting,
                 $vatAmount,
-                $toInventory,
+                false,
                 $bill->supplier_id,
                 null,
                 $currency,
-                $ppvResolution['grni_clear_amount'],
-                $ppvResolution['variance']
+                $allocation['grni_clear_amount'],
+                $allocation['variance'],
+                (float) $allocation['expense_amount']
             );
 
-            if ($toInventory && $ppvResolution['grni_clear_amount'] !== null) {
-                $this->ppv->markLinesBilled($bill);
+            if ($hasGrnLinked) {
+                app(VendorBillLineAllocationService::class)->markLinesBilled($bill);
             }
 
             $bill->update([
@@ -261,6 +256,7 @@ class VendorBillService
                 'vendor_bill_id' => $bill->id,
                 'grn_item_id' => $line['grn_item_id'] ?? null,
                 'product_id' => $line['product_id'] ?? null,
+                'line_type' => $line['line_type'] ?? null,
                 'line_number' => $line['line_number'] ?? ($index + 1),
                 'description' => $line['description'],
                 'quantity' => $line['quantity'] ?? 1,

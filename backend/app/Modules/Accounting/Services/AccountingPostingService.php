@@ -249,7 +249,8 @@ class AccountingPostingService
         ?int $projectId = null,
         ?string $currency = 'BDT',
         ?float $grniClearAmount = null,
-        ?float $ppvVariance = null
+        ?float $ppvVariance = null,
+        float $expenseAmount = 0.0
     ): JournalEntry {
         $this->assertSupportedCurrency($currency);
 
@@ -258,9 +259,16 @@ class AccountingPostingService
             return $existing;
         }
 
+        if ($toInventory && $grniClearAmount === null) {
+            throw new InvalidArgumentException(
+                'Direct Inventory debit from supplier bills is not permitted. Link inventory lines to GRN items (clears GRNI) or receive goods via GRN first.'
+            );
+        }
+
         $ap = $this->mappings->require($organizationId, AccountMapping::KEY_ACCOUNTS_PAYABLE);
         $total = round($taxableAmount + $vatAmount, 4);
         $lines = [];
+        $expenseAmount = round(max(0, $expenseAmount), 4);
 
         if ($grniClearAmount !== null) {
             $grni = $this->mappings->require($organizationId, AccountMapping::KEY_GOODS_RECEIVED_NOT_INVOICED);
@@ -273,7 +281,8 @@ class AccountingPostingService
                 'supplier_id' => $supplierId,
             ];
 
-            $variance = $ppvVariance !== null ? round($ppvVariance, 4) : round($taxableAmount - $clearAmount, 4);
+            $grnLinkedNet = round($taxableAmount - $expenseAmount, 4);
+            $variance = $ppvVariance !== null ? round($ppvVariance, 4) : round($grnLinkedNet - $clearAmount, 4);
             if (abs($variance) >= 0.0001) {
                 $ppv = $this->mappings->require($organizationId, AccountMapping::KEY_PURCHASE_PRICE_VARIANCE);
                 if ($variance > 0) {
@@ -294,17 +303,25 @@ class AccountingPostingService
                     ];
                 }
             }
-        } else {
-            $debitKey = $toInventory ? AccountMapping::KEY_INVENTORY : AccountMapping::KEY_OPERATING_EXPENSES;
-            $debitAccount = $this->mappings->require($organizationId, $debitKey);
+        }
+
+        if ($expenseAmount > 0.00005 || ($grniClearAmount === null && ! $toInventory)) {
+            $expenseDebit = $expenseAmount > 0.00005
+                ? $expenseAmount
+                : round($taxableAmount, 4);
+            $expenseAccount = $this->mappings->require($organizationId, AccountMapping::KEY_OPERATING_EXPENSES);
             $lines[] = [
-                'account_id' => $debitAccount->id,
-                'debit' => round($taxableAmount, 4),
+                'account_id' => $expenseAccount->id,
+                'debit' => $expenseDebit,
                 'credit' => 0,
-                'description' => $toInventory ? 'Inventory / direct purchase' : 'Expense / Purchase',
+                'description' => 'Expense / Purchase',
                 'supplier_id' => $supplierId,
                 'project_id' => $projectId,
             ];
+        }
+
+        if ($lines === []) {
+            throw new InvalidArgumentException('Vendor bill posting produced no debit lines.');
         }
 
         $lines[] = [
@@ -333,7 +350,7 @@ class AccountingPostingService
             $entryDate,
             $lines,
             "Vendor bill {$billNumber}",
-            'vendor_bill',
+            \App\Modules\Accounting\Support\JournalSourceType::VENDOR_BILL,
             $billId,
             $billNumber,
             'auto',

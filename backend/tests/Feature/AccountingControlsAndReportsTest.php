@@ -178,7 +178,7 @@ class AccountingControlsAndReportsTest extends TestCase
             '2026-06-05',
             55000,
             0,
-            true,
+            false,
             $supplier->id
         );
 
@@ -344,7 +344,7 @@ class AccountingControlsAndReportsTest extends TestCase
             '2026-06-04',
             18000,
             0,
-            true,
+            false,
             $supplier->id
         );
 

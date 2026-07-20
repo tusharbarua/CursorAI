@@ -102,7 +102,6 @@ export interface StockMovementPayload {
   quantity: number;
   unit_cost?: number;
   notes?: string;
-  post_accounting?: boolean;
   for_sale?: boolean;
   batch_number?: string;
   serial_number?: string;

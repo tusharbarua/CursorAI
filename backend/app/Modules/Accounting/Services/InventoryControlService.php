@@ -23,8 +23,9 @@ class InventoryControlService
     /**
      * Perpetual inventory policy:
      * - GRN posts Dr Inventory / Cr GRNI
-     * - GRN-linked supplier bill clears GRNI (no second inventory debit)
-     * - Direct supplier bills (no GRN) debit Inventory
+     * - GRN-linked supplier bill clears GRNI (± PPV); never debits Inventory again
+     * - Expense / service / fixed-asset bill lines debit operating expenses
+     * - Inventory product lines without grn_item_id are rejected (require GRN first)
      *
      * @return array<string, mixed>
      */

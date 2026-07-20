@@ -46,20 +46,11 @@ class StockService
             $this->upsertBatch($organizationId, $data['warehouse_id'], $data['product_id'], $batchNumber, $quantity, $unitCost, $data['supplier_id'] ?? null);
             $this->adjustStockLevel($organizationId, $data['warehouse_id'], $data['product_id'], $quantity, $unitCost);
 
-            if (! empty($data['post_accounting'])) {
-                $vatAmount = (float) ($data['vat_amount'] ?? 0);
-                $subtotal = $totalCost;
-                $entry = $this->posting->postVendorBill(
-                    $organizationId,
-                    $userId,
-                    $movement->id,
-                    $movement->movement_number,
-                    now()->toDateString(),
-                    $subtotal,
-                    $vatAmount,
-                    true
+            if (array_key_exists('post_accounting', $data) && $data['post_accounting']) {
+                throw new InvalidArgumentException(
+                    'Direct stock-in accounting (Debit Inventory / Credit AP) is removed. '.
+                    'Post inventory via Goods Receipt (Dr Inventory / Cr GRNI), then clear GRNI on the supplier bill.'
                 );
-                $movement->update(['journal_entry_id' => $entry->id]);
             }
 
             return $movement->fresh(['warehouse', 'product', 'journalEntry']);

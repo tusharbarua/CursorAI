@@ -159,10 +159,10 @@ class AccountingPurchaseLifecycleTest extends TestCase
             'due_date' => '2026-06-30',
             'vat_rate' => 0,
             'lines' => [[
-                'product_id' => $product->id,
-                'description' => 'Direct bill',
+                'description' => 'Direct expense bill',
                 'quantity' => 2,
                 'unit_price' => 5000,
+                'line_type' => 'direct_expense',
             ]],
         ]);
         $bill = app(VendorBillService::class)->postBill($bill, $admin->id);
