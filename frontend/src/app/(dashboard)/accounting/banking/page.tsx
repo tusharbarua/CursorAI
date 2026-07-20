@@ -4,10 +4,19 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { BdtCurrencyField } from "@/components/accounting/bdt-currency-field";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -27,10 +36,15 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import {
   calculateReconciliationDifference,
+  formatReopenAuditSummary,
   isReconciliationBalanced,
   validateBankTransfer,
+  validateReopenConfirmation,
+  validateReopenReason,
+  type BankReconciliationRow,
 } from "@/lib/accounting-banking";
 import { formatBdtLabel } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
@@ -83,6 +97,9 @@ export default function AccountingBankingPage() {
     statement_balance: "",
     notes: "",
   });
+  const [reopenTarget, setReopenTarget] = useState<BankReconciliationRow | null>(null);
+  const [reopenReason, setReopenReason] = useState("");
+  const [reopenConfirmed, setReopenConfirmed] = useState(false);
 
   const { data: accounts = [], isLoading } = useQuery({
     queryKey: ["accounting-bank-accounts"],
@@ -102,6 +119,17 @@ export default function AccountingBankingPage() {
     queryFn: async () => {
       const { data } = await api.get<ApiSuccessResponse<BankTransactionRow[]>>(
         `/accounting/bank-accounts/${selectedAccountId}/transactions`
+      );
+      return data.data;
+    },
+    enabled: Boolean(selectedAccountId),
+  });
+
+  const { data: reconciliations = [], isLoading: reconciliationsLoading } = useQuery({
+    queryKey: ["accounting-bank-reconciliations", selectedAccountId],
+    queryFn: async () => {
+      const { data } = await api.get<ApiSuccessResponse<BankReconciliationRow[]>>(
+        `/accounting/bank-accounts/${selectedAccountId}/reconciliations`
       );
       return data.data;
     },
@@ -173,9 +201,41 @@ export default function AccountingBankingPage() {
     onSuccess: () => {
       toast.success("Reconciliation completed");
       queryClient.invalidateQueries({ queryKey: ["accounting-bank-transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["accounting-bank-reconciliations"] });
     },
     onError: () => toast.error("Reconciliation failed — difference must be zero"),
   });
+
+  const reopenReasonError = reopenTarget ? validateReopenReason(reopenReason) : null;
+  const reopenConfirmError = reopenTarget ? validateReopenConfirmation(reopenConfirmed) : null;
+
+  const reopen = useMutation({
+    mutationFn: async () => {
+      if (!reopenTarget || !selectedAccountId) {
+        throw new Error("Missing reconciliation context");
+      }
+      const { data } = await api.post(
+        `/accounting/bank-accounts/${selectedAccountId}/reconciliations/${reopenTarget.id}/reopen`,
+        { reason: reopenReason.trim() }
+      );
+      return data;
+    },
+    onSuccess: () => {
+      toast.success("Reconciliation reopened");
+      setReopenTarget(null);
+      setReopenReason("");
+      setReopenConfirmed(false);
+      queryClient.invalidateQueries({ queryKey: ["accounting-bank-transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["accounting-bank-reconciliations"] });
+    },
+    onError: () => toast.error("Failed to reopen reconciliation"),
+  });
+
+  const closeReopenDialog = () => {
+    setReopenTarget(null);
+    setReopenReason("");
+    setReopenConfirmed(false);
+  };
 
   const transferError = validateBankTransfer({
     fromBankAccountId: transferForm.from_bank_account_id,
@@ -460,6 +520,81 @@ export default function AccountingBankingPage() {
           </Button>
 
           <div className="space-y-2">
+            <h3 className="text-sm font-medium">Reconciliation history</h3>
+            {reconciliationsLoading ? (
+              <p className="text-sm text-muted-foreground">Loading reconciliations…</p>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Statement date</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Statement</TableHead>
+                      <TableHead className="text-right">Book</TableHead>
+                      <TableHead>Completed</TableHead>
+                      <TableHead>Reopened</TableHead>
+                      <TableHead />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {reconciliations.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={7} className="text-muted-foreground">
+                          No reconciliations recorded yet.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      reconciliations.map((row) => (
+                        <TableRow key={row.id}>
+                          <TableCell>{row.statement_date}</TableCell>
+                          <TableCell>
+                            <Badge variant={row.status === "completed" ? "default" : "secondary"}>
+                              {row.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatBdtLabel(Number(row.statement_balance || 0))}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatBdtLabel(Number(row.book_balance || 0))}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {row.reconciled_at
+                              ? `${row.reconciled_at.slice(0, 10)}${row.reconciled_by_user ? ` · ${row.reconciled_by_user.name}` : ""}`
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {formatReopenAuditSummary(row) ?? "—"}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {row.status === "completed" ? (
+                              <PermissionGate action={ACTION_PERMISSIONS.accounting.bankReopenReconciliation}>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setReopenTarget(row);
+                                    setReopenReason("");
+                                    setReopenConfirmed(false);
+                                  }}
+                                >
+                                  Reopen reconciliation
+                                </Button>
+                              </PermissionGate>
+                            ) : null}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
             <h3 className="text-sm font-medium">Recent transactions</h3>
             {transactionsLoading ? (
               <p className="text-sm text-muted-foreground">Loading transactions…</p>
@@ -508,6 +643,76 @@ export default function AccountingBankingPage() {
           Select a bank account to review transactions and reconcile.
         </p>
       )}
+
+      <Dialog open={Boolean(reopenTarget)} onOpenChange={(open) => !open && closeReopenDialog()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reopen reconciliation</DialogTitle>
+            <DialogDescription>
+              Reopening restores cleared transactions to an uncleared state so they can be matched
+              again. This affects the audit trail and should only be used to correct a completed
+              reconciliation in error.
+            </DialogDescription>
+          </DialogHeader>
+
+          {reopenTarget ? (
+            <div className="space-y-3 text-sm">
+              <p>
+                Original completion:{" "}
+                <strong>{reopenTarget.reconciled_at?.slice(0, 10) ?? "—"}</strong>
+              </p>
+              <div className="space-y-1">
+                <Label htmlFor="reopen-reason">Reason (required)</Label>
+                <Textarea
+                  id="reopen-reason"
+                  value={reopenReason}
+                  onChange={(e) => setReopenReason(e.target.value)}
+                  rows={3}
+                  placeholder="Explain why this reconciliation must be reopened"
+                />
+                {reopenReasonError ? (
+                  <p className="text-destructive">{reopenReasonError}</p>
+                ) : null}
+                {reopenConfirmError ? (
+                  <p className="text-destructive">{reopenConfirmError}</p>
+                ) : null}
+              </div>
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={reopenConfirmed}
+                  onChange={(e) => setReopenConfirmed(e.target.checked)}
+                  className="mt-1"
+                />
+                <span>
+                  I understand that reopening will mark transactions as uncleared again and record
+                  this action in the audit history.
+                </span>
+              </label>
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={closeReopenDialog}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={
+                !reopenConfirmed ||
+                Boolean(reopenReasonError) ||
+                Boolean(reopenConfirmError) ||
+                !reopenReason.trim() ||
+                reopen.isPending
+              }
+              onClick={() => reopen.mutate()}
+            >
+              Reopen reconciliation
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

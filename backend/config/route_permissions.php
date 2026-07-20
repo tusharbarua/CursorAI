@@ -320,6 +320,7 @@ return [
         'accounting.bank-accounts.transactions' => 'accounting.bank-accounts.view',
         'accounting.bank-accounts.transfer' => 'accounting.bank-accounts.update',
         'accounting.bank-accounts.reconcile' => 'accounting.bank-accounts.update',
+        'accounting.bank-accounts.reconciliations.index' => 'accounting.bank-accounts.view',
         'accounting.bank-accounts.reconciliations.reopen' => 'accounting.bank-reconciliations.reopen',
         'accounting.reports.export.customer-ledger' => 'accounting.reports.export',
         'accounting.reports.export.supplier-ledger' => 'accounting.reports.export',

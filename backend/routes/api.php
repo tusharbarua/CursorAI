@@ -196,6 +196,7 @@ Route::prefix('v1')->group(function () {
             Route::get('bank-accounts/{bankAccount}/transactions', [BankAccountController::class, 'transactions'])->name('bank-accounts.transactions');
             Route::post('bank-accounts/transfer', [BankAccountController::class, 'transfer'])->name('bank-accounts.transfer');
             Route::post('bank-accounts/{bankAccount}/reconcile', [BankAccountController::class, 'reconcile'])->name('bank-accounts.reconcile');
+            Route::get('bank-accounts/{bankAccount}/reconciliations', [BankAccountController::class, 'reconciliations'])->name('bank-accounts.reconciliations.index');
             Route::post('bank-accounts/{bankAccount}/reconciliations/{bankReconciliation}/reopen', [BankAccountController::class, 'reopenReconciliation'])->name('bank-accounts.reconciliations.reopen');
 
             Route::get('fixed-assets', [FixedAssetController::class, 'index'])->name('fixed-assets.index');

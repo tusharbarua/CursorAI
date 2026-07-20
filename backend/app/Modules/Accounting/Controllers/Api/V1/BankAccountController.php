@@ -293,6 +293,24 @@ class BankAccountController extends ApiController
         return $this->success($row, 'Bank reconciliation completed');
     }
 
+    public function reconciliations(Request $request, BankAccount $bankAccount): JsonResponse
+    {
+        $this->authorizeBankAccount($bankAccount);
+
+        $rows = BankReconciliation::query()
+            ->where('bank_account_id', $bankAccount->id)
+            ->with([
+                'reconciledByUser:id,name',
+                'reopenedByUser:id,name',
+                'reopenAudits' => fn ($q) => $q->orderByDesc('reopened_at')->limit(5),
+            ])
+            ->orderByDesc('reconciled_at')
+            ->limit(50)
+            ->get();
+
+        return $this->success($rows);
+    }
+
     public function reopenReconciliation(Request $request, BankAccount $bankAccount, BankReconciliation $bankReconciliation): JsonResponse
     {
         $this->authorizeBankAccount($bankAccount);

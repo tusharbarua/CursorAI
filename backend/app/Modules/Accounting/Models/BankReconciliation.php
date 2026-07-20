@@ -6,6 +6,7 @@ use App\Modules\Core\Models\User;
 use App\Traits\BelongsToOrganization;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class BankReconciliation extends Model
@@ -54,5 +55,10 @@ class BankReconciliation extends Model
     public function reopenedByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reopened_by');
+    }
+
+    public function reopenAudits(): HasMany
+    {
+        return $this->hasMany(BankReconciliationReopenAudit::class);
     }
 }

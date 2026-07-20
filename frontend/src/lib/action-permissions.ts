@@ -52,6 +52,7 @@ export const ACTION_PERMISSIONS = {
     taxCreate: { permission: "accounting.tax-codes.create", requireFinancial: true },
     bankCreate: { permission: "accounting.bank-accounts.create", requireFinancial: true },
     bankUpdate: { permission: "accounting.bank-accounts.update", requireFinancial: true },
+    bankReopenReconciliation: { permission: "accounting.bank-reconciliations.reopen", requireFinancial: true },
   },
   customer: {
     create: { permission: "sales.customers.create" },
