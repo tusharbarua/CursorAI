@@ -95,8 +95,8 @@ class MultiPageLedgerPdfExportTest extends TestCase
             $admin->id
         )->getContent();
 
-        $customerPath = $dir.DIRECTORY_SEPARATOR.'classic-ledger-customer-100-rows.pdf';
-        $supplierPath = $dir.DIRECTORY_SEPARATOR.'classic-ledger-supplier-100-rows.pdf';
+        $customerPath = $dir.DIRECTORY_SEPARATOR.'classic-ledger-customer-100-rows-compact-header.pdf';
+        $supplierPath = $dir.DIRECTORY_SEPARATOR.'classic-ledger-supplier-100-rows-compact-header.pdf';
 
         file_put_contents($customerPath, $customerPdf);
         file_put_contents($supplierPath, $supplierPdf);
@@ -109,5 +109,32 @@ class MultiPageLedgerPdfExportTest extends TestCase
         $this->assertGreaterThan(50000, filesize($supplierPath));
 
         fwrite(STDERR, "\nCUSTOMER_LEDGER_PDF={$customerPath}\nSUPPLIER_LEDGER_PDF={$supplierPath}\n");
+
+        $customerStmt = app(CustomerLedgerService::class)->downloadModernPdf(
+            $customer,
+            '2026-01-01',
+            '2026-06-30',
+            $admin->id
+        )->getContent();
+
+        $supplierStmt = app(SupplierLedgerService::class)->downloadModernPdf(
+            $supplier,
+            '2026-01-01',
+            '2026-06-30',
+            $admin->id
+        )->getContent();
+
+        $customerStmtPath = $dir.DIRECTORY_SEPARATOR.'modern-customer-statement-compact-header.pdf';
+        $supplierStmtPath = $dir.DIRECTORY_SEPARATOR.'modern-supplier-statement-compact-header.pdf';
+
+        file_put_contents($customerStmtPath, $customerStmt);
+        file_put_contents($supplierStmtPath, $supplierStmt);
+
+        $this->assertFileExists($customerStmtPath);
+        $this->assertFileExists($supplierStmtPath);
+        $this->assertStringStartsWith('%PDF-', $customerStmt);
+        $this->assertStringStartsWith('%PDF-', $supplierStmt);
+
+        fwrite(STDERR, "CUSTOMER_STATEMENT_PDF={$customerStmtPath}\nSUPPLIER_STATEMENT_PDF={$supplierStmtPath}\n");
     }
 }

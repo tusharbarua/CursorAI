@@ -82,7 +82,7 @@ class ClassicLedgerSamplePdfExportTest extends TestCase
         if (! is_dir($dir)) {
             mkdir($dir, 0777, true);
         }
-        $path = $dir.DIRECTORY_SEPARATOR.'classic-ledger-sample-8120-54540.pdf';
+        $path = $dir.DIRECTORY_SEPARATOR.'classic-ledger-sample-8120-54540-compact-header.pdf';
         file_put_contents($path, $binary);
 
         $this->assertFileExists($path);

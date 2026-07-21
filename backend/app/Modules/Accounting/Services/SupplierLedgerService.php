@@ -358,10 +358,11 @@ class SupplierLedgerService
             'ledger' => $ledger,
             'companyName' => $org?->name ?? 'Alektra Renewable',
             'companyAddress' => $org?->address ?? '',
+            'companyBin' => $org?->bin_number ?? '',
             'companyPhone' => $org?->phone ?? '',
             'companyEmail' => $org?->email ?? '',
             'logoPath' => $logoPath,
-            'generatedAt' => now()->timezone(config('app.timezone'))->format('d M Y h:i A'),
+            'generatedAt' => now()->timezone(config('app.timezone'))->format('d-M-Y h:i A'),
             'generatedBy' => $generatedBy,
         ]));
 
@@ -393,10 +394,11 @@ class SupplierLedgerService
             'ledger' => $ledger,
             'companyName' => $org?->name ?? 'Alektra Renewable',
             'companyAddress' => $org?->address ?? '',
+            'companyBin' => $org?->bin_number ?? '',
             'companyPhone' => $org?->phone ?? '',
             'companyEmail' => $org?->email ?? '',
             'logoPath' => $logoPath,
-            'generatedAt' => now()->timezone(config('app.timezone'))->format('d M Y h:i A'),
+            'generatedAt' => now()->timezone(config('app.timezone'))->format('d-M-Y h:i A'),
             'generatedBy' => $generatedBy,
         ]));
 

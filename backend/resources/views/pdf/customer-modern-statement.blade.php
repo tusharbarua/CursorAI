@@ -4,41 +4,32 @@
     <meta charset="utf-8">
     <title>Customer Statement — {{ $ledger['customer']['name'] }}</title>
     <style>
-        @include('pdf.partials.page-margins-compact')
-        body { font-family: DejaVu Sans, sans-serif; font-size: 9px; color: #111; }
-        .company { font-size: 13px; font-weight: bold; }
-        .muted { color: #555; font-size: 8px; }
-        h1 { font-size: 12px; margin: 8px 0 4px; }
-        table.stmt { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        table.stmt thead { display: table-header-group; }
+        @include('pdf.partials.accounting-pdf-styles')
         table.stmt th, table.stmt td {
             border: 1px solid #ccc; padding: 3px 4px; font-size: 7.5px; vertical-align: top;
         }
-        table.stmt th { background: #ecfdf5; color: #14532d; }
-        table.stmt tbody tr { page-break-inside: avoid; }
-        .right { text-align: right; }
-        .summary { margin-top: 10px; width: 100%; }
-        .summary td { border: none; padding: 2px 0; }
-        .footer {
-            position: fixed; bottom: 12px; left: 0; right: 0;
-            text-align: center; font-size: 7px; color: #555;
-        }
+        table.stmt th { background: #ecfdf5; color: #14532d; font-weight: bold; }
     </style>
 </head>
 <body>
-    @if(!empty($logoPath))
-        <img src="{{ $logoPath }}" alt="Logo" style="height:28px;">
-    @endif
-    <div class="company">{{ $companyName }}</div>
-    <div class="muted">{{ $companyAddress }} @if($companyPhone)· {{ $companyPhone }}@endif</div>
+    @include('pdf.partials.accounting-pdf-header', [
+        'documentTitle' => 'CUSTOMER STATEMENT',
+        'logoPath' => $logoPath ?? null,
+        'companyName' => $companyName,
+        'companyAddress' => $companyAddress,
+        'companyBin' => $companyBin ?? null,
+        'companyPhone' => $companyPhone ?? null,
+        'companyEmail' => $companyEmail ?? null,
+        'partyName' => $ledger['customer']['name'],
+        'partyAddress' => $ledger['customer']['address'] ?? null,
+        'partyBin' => $ledger['customer']['bin_number'] ?? null,
+        'partyPhone' => $ledger['customer']['phone'] ?? null,
+        'partyEmail' => $ledger['customer']['email'] ?? null,
+        'periodFrom' => $ledger['period']['from'],
+        'periodTo' => $ledger['period']['to'],
+    ])
 
-    <h1>Customer Statement</h1>
-    <div><strong>{{ $ledger['customer']['name'] }}</strong> ({{ $ledger['customer']['code'] }})</div>
-    <div class="muted">
-        Period: {{ $ledger['period']['from'] }} to {{ $ledger['period']['to'] }}
-    </div>
-
-    <table class="stmt" style="margin-top:8px;">
+    <table class="stmt data">
         <thead>
             <tr>
                 <th style="width:10%">Date</th>
@@ -52,15 +43,20 @@
             </tr>
         </thead>
         <tbody>
-            <tr>
+            <tr class="row-opening">
                 <td colspan="4">Opening balance</td>
                 <td class="right"></td>
                 <td class="right"></td>
                 <td class="right">{{ number_format($ledger['opening_balance'], 2) }}</td>
                 <td>{{ $ledger['opening_nature'] }}</td>
             </tr>
+            @php $dataRowIndex = 0; @endphp
             @foreach($ledger['movements'] as $row)
-                <tr>
+                @php
+                    $rowClass = ($dataRowIndex % 2 === 1) ? 'row-alt' : '';
+                    $dataRowIndex++;
+                @endphp
+                <tr class="{{ $rowClass }}">
                     <td>{{ $row['date'] }}</td>
                     <td>{{ $row['voucher_number'] }}</td>
                     <td>{{ $row['particulars'] }}</td>
@@ -92,13 +88,6 @@
         </tr>
     </table>
 
-    <div class="footer">
-        Generated {{ $generatedAt }} · {{ $companyName }} ·
-        <script type="text/php">
-            if (isset($pdf)) {
-                $pdf->page_text(270, 820, "Page {PAGE_NUM} of {PAGE_COUNT}", "DejaVu Sans", 7, array(0.4,0.4,0.4));
-            }
-        </script>
-    </div>
+    @include('pdf.partials.accounting-pdf-footer', ['generatedAt' => $generatedAt])
 </body>
 </html>
