@@ -48,6 +48,11 @@ export const ACTION_PERMISSIONS = {
     journalReverse: { permission: "accounting.journal-entries.approve", requireFinancial: true },
     coaCreate: { permission: "accounting.chart-of-accounts.create", requireFinancial: true },
     reportExport: { permission: "accounting.reports.export", requireFinancial: true },
+    mappingUpdate: { permission: "accounting.account-mappings.update", requireFinancial: true },
+    taxCreate: { permission: "accounting.tax-codes.create", requireFinancial: true },
+    bankCreate: { permission: "accounting.bank-accounts.create", requireFinancial: true },
+    bankUpdate: { permission: "accounting.bank-accounts.update", requireFinancial: true },
+    bankReopenReconciliation: { permission: "accounting.bank-reconciliations.reopen", requireFinancial: true },
   },
   customer: {
     create: { permission: "sales.customers.create" },

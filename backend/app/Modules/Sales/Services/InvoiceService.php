@@ -2,7 +2,9 @@
 
 namespace App\Modules\Sales\Services;
 
+use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Accounting\Services\SalesReturnService;
 use App\Modules\Core\Models\User;
 use App\Modules\Sales\Models\CreditNote;
 use App\Modules\Sales\Models\DebitNote;
@@ -22,6 +24,8 @@ class InvoiceService
         protected QuotationCalculationService $calculator,
         protected QuotationTemplateService $templates,
         protected JournalEntryService $journalEntries,
+        protected AccountingPostingService $accountingPosting,
+        protected SalesReturnService $salesReturns,
         protected DocumentSequenceService $sequences
     ) {}
 
@@ -167,23 +171,34 @@ class InvoiceService
 
         return DB::transaction(function () use ($invoice, $userId) {
             $invoice = $this->loadFull($invoice);
+            $currency = strtoupper((string) ($invoice->currency ?: 'BDT'));
+            if ($currency !== 'BDT') {
+                throw new InvalidArgumentException(
+                    "Only BDT invoices can be posted to the ledger until FX posting is enabled. Invoice currency: {$currency}"
+                );
+            }
             $netSubtotal = (float) $invoice->subtotal - (float) $invoice->discount_amount;
 
-            $journal = $this->journalEntries->postInvoice(
+            $journal = $this->accountingPosting->postSalesInvoice(
                 $invoice->organization_id,
                 $userId,
+                $invoice->id,
+                $invoice->invoice_number,
+                $invoice->invoice_date->format('Y-m-d'),
                 $netSubtotal,
                 (float) $invoice->vat_amount,
-                Invoice::class,
-                $invoice->id,
-                $invoice->invoice_date->format('Y-m-d'),
-                "Invoice {$invoice->invoice_number}"
+                $invoice->tax_treatment ?? 'standard',
+                $invoice->customer_id,
+                $invoice->project_id,
+                $currency
             );
 
             $invoice->update([
                 'journal_entry_id' => $journal->id,
                 'posted_at' => now(),
                 'status' => 'unpaid',
+                'document_status' => 'posted',
+                'payment_status' => 'unpaid',
                 'balance_amount' => $invoice->total_amount,
             ]);
 
@@ -310,50 +325,12 @@ class InvoiceService
 
     public function createCreditNote(Invoice $invoice, int $userId, array $data): CreditNote
     {
-        if (! $invoice->journal_entry_id) {
-            throw new InvalidArgumentException('Invoice must be posted before issuing a credit note.');
-        }
-
-        return DB::transaction(function () use ($invoice, $userId, $data) {
-            $subtotal = (float) ($data['subtotal'] ?? $invoice->subtotal);
-            $vatAmount = (float) ($data['vat_amount'] ?? $invoice->vat_amount);
-            $totalAmount = round($subtotal + $vatAmount, 4);
-
-            $creditNote = CreditNote::create([
-                'organization_id' => $invoice->organization_id,
-                'credit_note_number' => $this->generateCreditNoteNumber($invoice->organization_id),
-                'invoice_id' => $invoice->id,
-                'customer_id' => $invoice->customer_id,
-                'credit_date' => $data['credit_date'] ?? now()->toDateString(),
-                'subtotal' => $subtotal,
-                'vat_amount' => $vatAmount,
-                'total_amount' => $totalAmount,
-                'reason' => $data['reason'] ?? null,
-                'status' => 'posted',
-                'created_by' => $userId,
-            ]);
-
-            $journal = $this->journalEntries->postCreditNoteReversal(
-                $invoice->organization_id,
-                $userId,
-                $subtotal,
-                $vatAmount,
-                CreditNote::class,
-                $creditNote->id,
-                $creditNote->credit_date->format('Y-m-d')
-            );
-
-            $creditNote->update(['journal_entry_id' => $journal->id]);
-
-            $newBalance = max(0, round((float) $invoice->balance_amount - $totalAmount, 4));
-            $invoice->update([
-                'credit_note_id' => $creditNote->id,
-                'balance_amount' => $newBalance,
-                'status' => $newBalance <= 0 ? 'refunded' : $invoice->status,
-            ]);
-
-            return $creditNote->load(['invoice', 'customer', 'journalEntry']);
-        });
+        return $this->salesReturns->processReturnIdempotent(
+            $invoice,
+            $userId,
+            $data,
+            $data['idempotency_key'] ?? null
+        );
     }
 
     public function createDebitNote(Invoice $invoice, int $userId, array $data): DebitNote

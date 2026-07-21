@@ -180,6 +180,13 @@ class InvoiceController extends ApiController
             'vat_amount' => ['nullable', 'numeric', 'min:0'],
             'credit_date' => ['nullable', 'date'],
             'reason' => ['nullable', 'string'],
+            'settlement' => ['nullable', 'in:reduce_ar,customer_credit'],
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
+            'lines' => ['nullable', 'array'],
+            'lines.*.invoice_line_id' => ['nullable', 'integer'],
+            'lines.*.product_id' => ['nullable', 'integer'],
+            'lines.*.quantity' => ['required_with:lines', 'numeric', 'gt:0'],
+            'lines.*.warehouse_id' => ['nullable', 'integer'],
         ]);
 
         try {

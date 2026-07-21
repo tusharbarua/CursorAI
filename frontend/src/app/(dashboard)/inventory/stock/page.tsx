@@ -59,7 +59,6 @@ export default function StockMovementsPage() {
     quantity: 0,
     unit_cost: 0,
     notes: "",
-    post_accounting: false,
     for_sale: false,
     batch_number: "",
   });
@@ -252,21 +251,18 @@ export default function StockMovementsPage() {
 
             <div className="flex items-center gap-2">
               <Checkbox
-                id="post_accounting"
-                checked={form.post_accounting ?? false}
-                onCheckedChange={(c) => setForm({ ...form, post_accounting: c === true })}
-              />
-              <Label htmlFor="post_accounting">Post to accounting</Label>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Checkbox
                 id="for_sale"
                 checked={form.for_sale ?? false}
                 onCheckedChange={(c) => setForm({ ...form, for_sale: c === true })}
               />
               <Label htmlFor="for_sale">For sale inventory</Label>
             </div>
+
+            {form.action === "stock_in" && (
+              <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
+                Inventory accounting posts on Goods Receipt (Dr Inventory / Cr GRNI). Manual stock-in does not post AP.
+              </p>
+            )}
 
             <div className="md:col-span-2 lg:col-span-3">
               <PermissionGate action={ACTION_PERMISSIONS.inventory.stockMovement}>

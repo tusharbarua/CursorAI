@@ -128,7 +128,7 @@ class ProductCategoryMasterSeederTest extends TestCase
             ->where('code', 'CBL')
             ->firstOrFail();
 
-        $response = $this->deleteJson("/api/v1/product-categories/{$category->id}");
+        $response = $this->deleteJson("/api/v1/inventory/product-categories/{$category->id}");
 
         $response->assertOk();
         $this->assertDatabaseHas('product_categories', [

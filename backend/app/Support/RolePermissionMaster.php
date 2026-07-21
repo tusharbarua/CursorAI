@@ -16,7 +16,26 @@ class RolePermissionMaster
     /** @var array<string, array<string>> */
     private static array $modules = [
         'core' => ['users', 'roles', 'settings', 'financial-years', 'audit-logs'],
-        'accounting' => ['chart-of-accounts', 'journal-entries', 'bank-accounts', 'reports', 'fiscal-periods'],
+        'accounting' => [
+            'chart-of-accounts',
+            'journal-entries',
+            'bank-accounts',
+            'bank-reconciliations',
+            'reports',
+            'fiscal-periods',
+            'customers',
+            'suppliers',
+            'invoices',
+            'receipts',
+            'bills',
+            'payments',
+            'tax-codes',
+            'account-mappings',
+            'dashboard',
+            'periods',
+            'opening-balances',
+            'audit',
+        ],
         'sales' => ['customers', 'leads', 'quotations', 'proposals', 'sales-orders', 'invoices', 'delivery-challans', 'suppliers'],
         'inventory' => ['warehouses', 'products', 'stock-levels', 'stock-movements', 'stock-transfers'],
         'procurement' => ['purchase-requests', 'rfqs', 'purchase-orders', 'vendor-bills'],
@@ -117,6 +136,7 @@ class RolePermissionMaster
             // Additive grants for production roles that already have customized permission sets.
             self::ensureExpenseTrackingAdditiveGrants($stats);
             self::ensureDailyConveyanceAdditiveGrants($stats);
+            self::ensureAccountingAdditiveGrants($stats);
         });
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
@@ -216,6 +236,67 @@ class RolePermissionMaster
         ];
 
         self::givePermissionsAdditively($grants, 'reporting', $stats);
+    }
+
+    /**
+     * Grant expanded Accounting module permissions without wiping custom matrices.
+     *
+     * @param  array{permissions_created: int, roles_created: int, roles_synced: int}  $stats
+     */
+    private static function ensureAccountingAdditiveGrants(array &$stats): void
+    {
+        $core = [
+            'accounting.dashboard.view',
+            'accounting.customers.view',
+            'accounting.customers.create',
+            'accounting.customers.update',
+            'accounting.suppliers.view',
+            'accounting.suppliers.create',
+            'accounting.suppliers.update',
+            'accounting.invoices.view',
+            'accounting.invoices.create',
+            'accounting.invoices.approve',
+            'accounting.receipts.view',
+            'accounting.receipts.create',
+            'accounting.receipts.approve',
+            'accounting.bills.view',
+            'accounting.bills.create',
+            'accounting.bills.approve',
+            'accounting.payments.view',
+            'accounting.payments.create',
+            'accounting.payments.approve',
+            'accounting.tax-codes.view',
+            'accounting.tax-codes.create',
+            'accounting.tax-codes.update',
+            'accounting.account-mappings.view',
+            'accounting.account-mappings.update',
+            'accounting.reports.view',
+            'accounting.reports.export',
+            'accounting.journal-entries.view',
+            'accounting.journal-entries.create',
+            'accounting.journal-entries.approve',
+            'accounting.chart-of-accounts.view',
+            'accounting.bank-accounts.view',
+            'accounting.bank-accounts.create',
+            'accounting.bank-accounts.update',
+            'accounting.bank-reconciliations.reopen',
+            'accounting.periods.view',
+            'accounting.periods.update',
+            'accounting.audit.view',
+        ];
+
+        $grants = [
+            'accounts' => $core,
+            'director' => $core,
+            'super-admin' => $core,
+            'hr' => [
+                'accounting.dashboard.view',
+                'accounting.customers.view',
+                'accounting.reports.view',
+            ],
+        ];
+
+        self::givePermissionsAdditively($grants, 'accounting', $stats);
     }
 
     /**

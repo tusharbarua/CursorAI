@@ -15,13 +15,23 @@ describe("reports hub visibility", () => {
     expect(titles).not.toContain("Sales Analytics");
   });
 
+  it("shows Financial Reports when accounting.reports.view is granted", () => {
+    const titles = visibleReportTitles([
+      "reporting.daily-conveyance.view",
+      "accounting.reports.view",
+    ]);
+    expect(titles).toContain("Daily Conveyance Report");
+    expect(titles).toContain("Financial Reports");
+    expect(titles).not.toContain("Sales Analytics");
+  });
+
   it("shows other report modules when reporting.reports.view is granted", () => {
     const titles = visibleReportTitles([
       "reporting.daily-conveyance.view",
       "reporting.reports.view",
     ]);
     expect(titles).toContain("Daily Conveyance Report");
-    expect(titles).toContain("Financial Reports");
+    expect(titles).not.toContain("Financial Reports");
     expect(titles).toContain("Sales Analytics");
   });
 

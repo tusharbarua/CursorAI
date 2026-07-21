@@ -8,8 +8,10 @@ use App\Http\Resources\VendorBillResource;
 use App\Modules\Procurement\Models\GoodsReceivedNote;
 use App\Modules\Procurement\Models\VendorBill;
 use App\Modules\Procurement\Requests\RecordVendorPaymentRequest;
+use App\Modules\Procurement\Services\PurchaseReturnService;
 use App\Modules\Procurement\Services\VendorBillPaymentService;
 use App\Modules\Procurement\Services\VendorBillService;
+use App\Rules\BdtCurrencyOnly;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -18,7 +20,8 @@ class VendorBillController extends ApiController
 {
     public function __construct(
         protected VendorBillService $bills,
-        protected VendorBillPaymentService $payments
+        protected VendorBillPaymentService $payments,
+        protected PurchaseReturnService $purchaseReturns
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -46,7 +49,7 @@ class VendorBillController extends ApiController
             'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'vat_inclusive' => ['nullable', 'boolean'],
             'ait_amount' => ['nullable', 'numeric', 'min:0'],
-            'currency' => ['nullable', 'string', 'size:3'],
+            'currency' => ['nullable', 'string', 'size:3', new BdtCurrencyOnly],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.description' => ['required', 'string', 'max:500'],
             'lines.*.product_id' => ['nullable', 'exists:products,id'],
@@ -113,6 +116,35 @@ class VendorBillController extends ApiController
             );
 
             return $this->created(new VendorBillPaymentResource($payment));
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function purchaseReturn(Request $request, VendorBill $vendorBill): JsonResponse
+    {
+        $validated = $request->validate([
+            'return_date' => ['nullable', 'date'],
+            'reason' => ['nullable', 'string'],
+            'settlement' => ['nullable', 'in:reduce_ap,supplier_credit'],
+            'lines' => ['required', 'array', 'min:1'],
+            'lines.*.vendor_bill_line_id' => ['nullable', 'integer'],
+            'lines.*.product_id' => ['nullable', 'integer'],
+            'lines.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'lines.*.warehouse_id' => ['nullable', 'integer'],
+        ]);
+
+        try {
+            $purchaseReturn = $this->purchaseReturns->processReturn(
+                $vendorBill,
+                $request->user()->id,
+                $validated
+            );
+
+            return $this->created([
+                'purchase_return' => $purchaseReturn,
+                'vendor_bill' => new VendorBillResource($this->bills->loadFull($vendorBill->fresh())),
+            ], 'Purchase return posted');
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         }

@@ -6,7 +6,13 @@ use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\PublicCertificateVerifyController;
 use App\Http\Controllers\Api\V1\PublicQuotationVerifyController;
 use App\Http\Controllers\Api\V1\SystemController;
+use App\Modules\Accounting\Controllers\Api\V1\AccountingPayableController;
+use App\Modules\Accounting\Controllers\Api\V1\AccountingReceivableController;
+use App\Modules\Accounting\Controllers\Api\V1\AccountingReportController;
+use App\Modules\Accounting\Controllers\Api\V1\AccountingSettingsController;
+use App\Modules\Accounting\Controllers\Api\V1\BankAccountController;
 use App\Modules\Accounting\Controllers\Api\V1\ChartOfAccountController;
+use App\Modules\Accounting\Controllers\Api\V1\FixedAssetController;
 use App\Modules\Accounting\Controllers\Api\V1\JournalEntryController;
 use App\Modules\Core\Controllers\Api\V1\ActivityLogController;
 use App\Modules\Core\Controllers\Api\V1\CompanySettingsController;
@@ -144,6 +150,66 @@ Route::prefix('v1')->group(function () {
             Route::post('journal-entries/{journal_entry}/reverse', [JournalEntryController::class, 'reverse'])->name('journal-entries.reverse');
             Route::get('reports/trial-balance', [JournalEntryController::class, 'trialBalance'])->name('reports.trial-balance');
             Route::get('reports/ledger/{accountId}', [JournalEntryController::class, 'ledger'])->name('reports.ledger');
+            Route::get('reports/profit-and-loss', [AccountingReportController::class, 'profitAndLoss'])->name('reports.profit-and-loss');
+            Route::get('reports/balance-sheet', [AccountingReportController::class, 'balanceSheet'])->name('reports.balance-sheet');
+            Route::get('reports/cash-flow', [AccountingReportController::class, 'cashFlow'])->name('reports.cash-flow');
+            Route::get('reports/control-ar-ap', [AccountingReportController::class, 'controlArAp'])->name('reports.control-ar-ap');
+            Route::get('reports/control-inventory', [AccountingReportController::class, 'controlInventory'])->name('reports.control-inventory');
+            Route::get('reports/vat-sales', [AccountingReportController::class, 'vatSalesRegister'])->name('reports.vat-sales');
+            Route::get('reports/vat-purchases', [AccountingReportController::class, 'vatPurchaseRegister'])->name('reports.vat-purchases');
+            Route::get('reports/vat-output-summary', [AccountingReportController::class, 'vatOutputSummary'])->name('reports.vat-output-summary');
+            Route::get('reports/vat-input-summary', [AccountingReportController::class, 'vatInputSummary'])->name('reports.vat-input-summary');
+            Route::get('reports/vat-liability-summary', [AccountingReportController::class, 'vatLiabilitySummary'])->name('reports.vat-liability-summary');
+            Route::get('reports/vat-zero-rated', [AccountingReportController::class, 'vatZeroRated'])->name('reports.vat-zero-rated');
+            Route::get('reports/vat-exempt', [AccountingReportController::class, 'vatExempt'])->name('reports.vat-exempt');
+            Route::get('reports/vat-out-of-scope', [AccountingReportController::class, 'vatOutOfScope'])->name('reports.vat-out-of-scope');
+            Route::get('reports/export/trial-balance', [AccountingReportController::class, 'exportTrialBalanceCsv'])->name('reports.export.trial-balance');
+            Route::get('reports/export/inventory-control', [AccountingReportController::class, 'exportInventoryControlCsv'])->name('reports.export.inventory-control');
+            Route::get('reports/export/vat-sales', [AccountingReportController::class, 'exportVatSalesCsv'])->name('reports.export.vat-sales');
+            Route::get('reports/export/vat-purchases', [AccountingReportController::class, 'exportVatPurchaseCsv'])->name('reports.export.vat-purchases');
+            Route::get('reports/export/customer-ledger', [AccountingReportController::class, 'exportCustomerLedgerCsv'])->name('reports.export.customer-ledger');
+            Route::get('reports/export/supplier-ledger', [AccountingReportController::class, 'exportSupplierLedgerCsv'])->name('reports.export.supplier-ledger');
+            Route::get('reports/export/ar-ageing', [AccountingReportController::class, 'exportArAgeingCsv'])->name('reports.export.ar-ageing');
+            Route::get('reports/export/ap-ageing', [AccountingReportController::class, 'exportApAgeingCsv'])->name('reports.export.ap-ageing');
+            Route::get('reports/export/profit-and-loss', [AccountingReportController::class, 'exportProfitAndLossCsv'])->name('reports.export.profit-and-loss');
+            Route::get('reports/export/balance-sheet', [AccountingReportController::class, 'exportBalanceSheetCsv'])->name('reports.export.balance-sheet');
+
+            Route::get('dashboard', [AccountingReceivableController::class, 'dashboard'])->name('dashboard');
+            Route::get('customers', [AccountingReceivableController::class, 'customers'])->name('customers.index');
+            Route::get('customers/{customer}', [AccountingReceivableController::class, 'customerProfile'])->name('customers.show');
+            Route::get('customers/{customer}/ledger', [AccountingReceivableController::class, 'customerLedger'])->name('customers.ledger');
+            Route::get('customers/{customer}/ledger/classic-pdf', [AccountingReceivableController::class, 'classicLedgerPdf'])->name('customers.ledger.classic-pdf');
+            Route::get('customers/{customer}/ledger/statement-pdf', [AccountingReceivableController::class, 'modernStatementPdf'])->name('customers.ledger.statement-pdf');
+
+            Route::get('suppliers', [AccountingPayableController::class, 'suppliers'])->name('suppliers.index');
+            Route::get('suppliers/{supplier}', [AccountingPayableController::class, 'supplierProfile'])->name('suppliers.show');
+            Route::get('suppliers/{supplier}/ledger', [AccountingPayableController::class, 'supplierLedger'])->name('suppliers.ledger');
+            Route::get('suppliers/{supplier}/ledger/classic-pdf', [AccountingPayableController::class, 'classicLedgerPdf'])->name('suppliers.ledger.classic-pdf');
+            Route::get('suppliers/{supplier}/ledger/statement-pdf', [AccountingPayableController::class, 'modernStatementPdf'])->name('suppliers.ledger.statement-pdf');
+            Route::get('payable/summary', [AccountingPayableController::class, 'summary'])->name('payable.summary');
+            Route::get('ageing/receivable', [AccountingReceivableController::class, 'ageingReceivable'])->name('ageing.receivable');
+            Route::get('ageing/payable', [AccountingPayableController::class, 'ageingPayable'])->name('ageing.payable');
+
+            Route::get('bank-accounts', [BankAccountController::class, 'index'])->name('bank-accounts.index');
+            Route::post('bank-accounts', [BankAccountController::class, 'store'])->name('bank-accounts.store');
+            Route::put('bank-accounts/{bankAccount}', [BankAccountController::class, 'update'])->name('bank-accounts.update');
+            Route::get('bank-accounts/{bankAccount}/transactions', [BankAccountController::class, 'transactions'])->name('bank-accounts.transactions');
+            Route::post('bank-accounts/transfer', [BankAccountController::class, 'transfer'])->name('bank-accounts.transfer');
+            Route::post('bank-accounts/{bankAccount}/reconcile', [BankAccountController::class, 'reconcile'])->name('bank-accounts.reconcile');
+            Route::get('bank-accounts/{bankAccount}/reconciliations', [BankAccountController::class, 'reconciliations'])->name('bank-accounts.reconciliations.index');
+            Route::post('bank-accounts/{bankAccount}/reconciliations/{bankReconciliation}/reopen', [BankAccountController::class, 'reopenReconciliation'])->name('bank-accounts.reconciliations.reopen');
+
+            Route::get('fixed-assets', [FixedAssetController::class, 'index'])->name('fixed-assets.index');
+            Route::post('fixed-assets', [FixedAssetController::class, 'store'])->name('fixed-assets.store');
+            Route::get('fixed-assets/{fixedAsset}', [FixedAssetController::class, 'show'])->name('fixed-assets.show');
+            Route::put('fixed-assets/{fixedAsset}', [FixedAssetController::class, 'update'])->name('fixed-assets.update');
+            Route::post('fixed-assets/{fixedAsset}/activate', [FixedAssetController::class, 'activate'])->name('fixed-assets.activate');
+            Route::post('fixed-assets/{fixedAsset}/dispose', [FixedAssetController::class, 'dispose'])->name('fixed-assets.dispose');
+
+            Route::get('settings/mappings', [AccountingSettingsController::class, 'mappings'])->name('settings.mappings');
+            Route::put('settings/mappings', [AccountingSettingsController::class, 'updateMapping'])->name('settings.mappings.update');
+            Route::get('settings/tax-codes', [AccountingSettingsController::class, 'taxCodes'])->name('settings.tax-codes');
+            Route::post('settings/tax-codes', [AccountingSettingsController::class, 'storeTaxCode'])->name('settings.tax-codes.store');
         });
 
         Route::prefix('sales')->name('sales.')->group(function () {
@@ -258,6 +324,7 @@ Route::prefix('v1')->group(function () {
 
             Route::post('vendor-bills/from-grn/{goods_received_note}', [VendorBillController::class, 'createFromGrn'])->name('vendor-bills.from-grn');
             Route::post('vendor-bills/{vendor_bill}/post', [VendorBillController::class, 'post'])->name('vendor-bills.post');
+            Route::post('vendor-bills/{vendor_bill}/purchase-return', [VendorBillController::class, 'purchaseReturn'])->name('vendor-bills.purchase-return');
             Route::post('vendor-bills/{vendor_bill}/payments', [VendorBillController::class, 'recordPayment'])->name('vendor-bills.payments');
             Route::apiResource('vendor-bills', VendorBillController::class)->only(['index', 'store', 'show']);
         });

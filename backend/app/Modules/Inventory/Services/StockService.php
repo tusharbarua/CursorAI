@@ -2,8 +2,7 @@
 
 namespace App\Modules\Inventory\Services;
 
-use App\Modules\Accounting\Services\GeneralLedgerService;
-use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductBatch;
 use App\Modules\Inventory\Models\StockLevel;
@@ -18,8 +17,7 @@ use InvalidArgumentException;
 class StockService
 {
     public function __construct(
-        protected JournalEntryService $journalEntry,
-        protected GeneralLedgerService $ledger
+        protected AccountingPostingService $posting
     ) {}
 
     public function stockIn(int $organizationId, int $userId, array $data): StockMovement
@@ -48,23 +46,54 @@ class StockService
             $this->upsertBatch($organizationId, $data['warehouse_id'], $data['product_id'], $batchNumber, $quantity, $unitCost, $data['supplier_id'] ?? null);
             $this->adjustStockLevel($organizationId, $data['warehouse_id'], $data['product_id'], $quantity, $unitCost);
 
-            if (! empty($data['post_accounting'])) {
-                $vatAmount = (float) ($data['vat_amount'] ?? 0);
-                $subtotal = $totalCost;
-                $entry = $this->journalEntry->postVendorBill(
-                    $organizationId,
-                    $userId,
-                    $subtotal,
-                    $vatAmount,
-                    StockMovement::class,
-                    $movement->id,
-                    now()->toDateString(),
-                    true
+            if (array_key_exists('post_accounting', $data) && $data['post_accounting']) {
+                throw new InvalidArgumentException(
+                    'Direct stock-in accounting (Debit Inventory / Credit AP) is removed. '.
+                    'Post inventory via Goods Receipt (Dr Inventory / Cr GRNI), then clear GRNI on the supplier bill.'
                 );
-                $movement->update(['journal_entry_id' => $entry->id]);
             }
 
             return $movement->fresh(['warehouse', 'product', 'journalEntry']);
+        });
+    }
+
+    /**
+     * Restore returned goods at explicit historical unit cost (not current product cost).
+     */
+    public function stockReturn(int $organizationId, int $userId, array $data): StockMovement
+    {
+        return DB::transaction(function () use ($organizationId, $userId, $data) {
+            $quantity = (float) $data['quantity'];
+            $unitCost = (float) ($data['unit_cost'] ?? 0);
+            if ($quantity <= 0) {
+                throw new InvalidArgumentException('Return quantity must be greater than zero.');
+            }
+            if ($unitCost < 0) {
+                throw new InvalidArgumentException('Historical unit cost cannot be negative.');
+            }
+
+            $totalCost = round($quantity * $unitCost, 4);
+            $batchNumber = $data['batch_number'] ?? ('RET-'.now()->format('YmdHis'));
+
+            $movement = $this->createMovement($organizationId, $userId, [
+                'warehouse_id' => $data['warehouse_id'],
+                'product_id' => $data['product_id'],
+                'movement_type' => 'return',
+                'quantity' => $quantity,
+                'unit_cost' => $unitCost,
+                'total_cost' => $totalCost,
+                'reference_type' => $data['reference_type'] ?? 'sales_return',
+                'reference_id' => $data['reference_id'] ?? null,
+                'project_id' => $data['project_id'] ?? null,
+                'notes' => $data['notes'] ?? 'Sales return receipt',
+                'batch_number' => $batchNumber,
+                'serial_number' => $data['serial_number'] ?? null,
+            ]);
+
+            $this->upsertBatch($organizationId, $data['warehouse_id'], $data['product_id'], $batchNumber, $quantity, $unitCost, null);
+            $this->adjustStockLevel($organizationId, $data['warehouse_id'], $data['product_id'], $quantity, $unitCost);
+
+            return $movement->fresh(['warehouse', 'product']);
         });
     }
 
@@ -438,22 +467,15 @@ class StockService
         string $referenceType,
         int $referenceId
     ) {
-        $cogs = $this->ledger->findSystemAccount($organizationId, 'cogs');
-        $inventory = $this->ledger->findSystemAccount($organizationId, 'inventory');
-
-        $entry = $this->journalEntry->create($organizationId, $userId, [
-            'entry_date' => now()->toDateString(),
-            'entry_type' => 'auto',
-            'reference_type' => $referenceType,
-            'reference_id' => $referenceId,
-            'narration' => 'COGS on stock issue',
-            'lines' => [
-                ['account_id' => $cogs->id, 'debit' => $amount, 'credit' => 0, 'description' => 'Cost of goods sold'],
-                ['account_id' => $inventory->id, 'debit' => 0, 'credit' => $amount, 'description' => 'Inventory reduction'],
-            ],
-        ]);
-
-        return $this->journalEntry->post($entry, $userId);
+        return $this->posting->postCogs(
+            $organizationId,
+            $userId,
+            $referenceType,
+            $referenceId,
+            'COGS-'.$referenceId,
+            now()->toDateString(),
+            $amount
+        );
     }
 
     protected function createMovement(int $organizationId, int $userId, array $data): StockMovement

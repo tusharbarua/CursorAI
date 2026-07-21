@@ -22,6 +22,14 @@ class JournalEntryLine extends Model
         'description',
         'cost_center',
         'project_code',
+        'customer_id',
+        'supplier_id',
+        'project_id',
+        'tax_code_id',
+        'tax_treatment',
+        'tax_rate',
+        'taxable_amount',
+        'tax_amount',
     ];
 
     protected function casts(): array
@@ -30,6 +38,9 @@ class JournalEntryLine extends Model
             'debit' => 'decimal:4',
             'credit' => 'decimal:4',
             'line_number' => 'integer',
+            'tax_rate' => 'decimal:4',
+            'taxable_amount' => 'decimal:4',
+            'tax_amount' => 'decimal:4',
         ];
     }
 

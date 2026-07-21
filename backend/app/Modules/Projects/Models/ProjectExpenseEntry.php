@@ -26,7 +26,7 @@ class ProjectExpenseEntry extends Model
     protected $fillable = [
         'organization_id', 'project_id', 'entry_date', 'expense_type',
         'total_amount', 'remarks', 'status', 'created_by', 'updated_by',
-        'verified_by', 'verified_at', 'rejection_reason', 'client_request_id',
+        'verified_by', 'verified_at', 'rejection_reason', 'client_request_id', 'journal_entry_id',
     ];
 
     protected function casts(): array
@@ -65,5 +65,10 @@ class ProjectExpenseEntry extends Model
     public function verifier(): BelongsTo
     {
         return $this->belongsTo(User::class, 'verified_by');
+    }
+
+    public function journalEntry(): BelongsTo
+    {
+        return $this->belongsTo(\App\Modules\Accounting\Models\JournalEntry::class, 'journal_entry_id');
     }
 }

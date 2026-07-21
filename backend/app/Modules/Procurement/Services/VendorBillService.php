@@ -2,7 +2,9 @@
 
 namespace App\Modules\Procurement\Services;
 
-use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Accounting\Services\AccountingPostingService;
+use App\Modules\Accounting\Services\PurchasePriceVarianceService;
+use App\Modules\Accounting\Services\VendorBillLineAllocationService;
 use App\Modules\Procurement\Models\GoodsReceivedNote;
 use App\Modules\Procurement\Models\VendorBill;
 use App\Modules\Procurement\Models\VendorBillLine;
@@ -15,7 +17,8 @@ class VendorBillService
 {
     public function __construct(
         protected QuotationCalculationService $calculator,
-        protected JournalEntryService $journalEntries
+        protected AccountingPostingService $posting,
+        protected PurchasePriceVarianceService $ppv
     ) {}
 
     public function generateNumber(int $organizationId): string
@@ -96,41 +99,65 @@ class VendorBillService
             throw new InvalidArgumentException('GRN must be posted before creating a vendor bill.');
         }
 
-        if ($grn->vendor_bill_id) {
-            throw new InvalidArgumentException('A vendor bill already exists for this GRN.');
-        }
-
         return DB::transaction(function () use ($grn, $userId, $overrides) {
             $grn->load(['items', 'purchaseOrder', 'supplier']);
 
-            $lines = $grn->items->map(fn ($item) => [
-                'grn_item_id' => $item->id,
-                'product_id' => $item->product_id,
-                'description' => $item->description,
-                'quantity' => (float) $item->quantity_received + (float) $item->quantity_damaged,
-                'unit' => $item->unit,
-                'unit_price' => $item->unit_cost,
-                'vat_rate' => $grn->purchaseOrder?->vat_rate ?? 15,
-            ])->filter(fn ($line) => $line['quantity'] > 0)->values()->all();
-
-            if (empty($lines)) {
-                throw new InvalidArgumentException('GRN has no receivable items for billing.');
+            $overrideLines = $overrides['lines'] ?? null;
+            if ($overrideLines !== null) {
+                $lines = $overrideLines;
+            } else {
+                $lines = $grn->items->map(fn ($item) => [
+                    'grn_item_id' => $item->id,
+                    'product_id' => $item->product_id,
+                    'description' => $item->description,
+                    'quantity' => max(0, (float) $item->quantity_received
+                        - (float) $item->quantity_returned - (float) $item->quantity_billed),
+                    'unit' => $item->unit,
+                    'unit_price' => $item->unit_cost,
+                    'vat_rate' => $grn->purchaseOrder?->vat_rate ?? 15,
+                ])->filter(fn ($line) => $line['quantity'] > 0)->values()->all();
             }
 
+            if (empty($lines)) {
+                throw new InvalidArgumentException('GRN has no unbilled items for billing.');
+            }
+
+            foreach ($lines as $line) {
+                if (empty($line['grn_item_id'])) {
+                    continue;
+                }
+                $grnItem = $grn->items->firstWhere('id', $line['grn_item_id']);
+                if (! $grnItem) {
+                    throw new InvalidArgumentException('GRN item not found for billing line.');
+                }
+                $available = (float) $grnItem->quantity_received
+                    - (float) $grnItem->quantity_returned - (float) $grnItem->quantity_billed;
+                if ((float) $line['quantity'] > $available + 0.0001) {
+                    throw new InvalidArgumentException(
+                        "Bill quantity exceeds unbilled GRN quantity for item {$grnItem->id}."
+                    );
+                }
+            }
+
+            unset($overrides['lines']);
+
             $paymentTerms = $grn->supplier?->payment_terms_days ?? 30;
+            $billDate = $overrides['bill_date'] ?? $grn->received_date->format('Y-m-d');
 
             $bill = $this->create($grn->organization_id, $userId, array_merge([
                 'supplier_id' => $grn->supplier_id ?? $grn->purchaseOrder?->supplier_id,
                 'purchase_order_id' => $grn->purchase_order_id,
                 'goods_received_note_id' => $grn->id,
-                'bill_date' => now()->toDateString(),
-                'due_date' => now()->addDays($paymentTerms)->toDateString(),
-                'vat_rate' => $grn->purchaseOrder?->vat_rate ?? 15,
+                'bill_date' => $billDate,
+                'due_date' => $overrides['due_date'] ?? now()->parse($billDate)->addDays($paymentTerms)->toDateString(),
+                'vat_rate' => $grn->purchaseOrder?->vat_rate ?? 0,
                 'vat_inclusive' => $grn->purchaseOrder?->vat_inclusive ?? false,
                 'lines' => $lines,
             ], $overrides));
 
-            $grn->update(['vendor_bill_id' => $bill->id]);
+            if (! $grn->vendor_bill_id) {
+                $grn->update(['vendor_bill_id' => $bill->id]);
+            }
 
             return $bill;
         });
@@ -148,18 +175,48 @@ class VendorBillService
 
         return DB::transaction(function () use ($bill, $userId) {
             $bill = $this->loadFull($bill);
-            $netSubtotal = (float) $bill->subtotal;
+            $currency = strtoupper((string) ($bill->currency ?: 'BDT'));
+            if ($currency !== 'BDT') {
+                throw new InvalidArgumentException(
+                    "Only BDT vendor bills can be posted to the ledger until FX posting is enabled. Bill currency: {$currency}"
+                );
+            }
 
-            $journal = $this->journalEntries->postVendorBill(
+            $linePayload = $bill->lines->map(fn ($line) => [
+                'quantity' => (float) $line->quantity,
+                'unit_price' => (float) $line->unit_price,
+                'vat_rate' => (float) ($line->vat_rate ?? $bill->vat_rate),
+            ])->all();
+            $totals = $this->recalculateFromLines($linePayload, [
+                'vat_inclusive' => $bill->vat_inclusive,
+                'vat_rate' => $bill->vat_rate,
+            ]);
+            $vatAmount = (float) $totals['vat_amount'];
+
+            $allocation = app(VendorBillLineAllocationService::class)->resolveForBill($bill);
+            $taxableForPosting = (float) $allocation['taxable_amount'];
+            $hasGrnLinked = (bool) $allocation['has_grn_linked'];
+
+            $journal = $this->posting->postVendorBill(
                 $bill->organization_id,
                 $userId,
-                $netSubtotal,
-                (float) $bill->vat_amount,
-                VendorBill::class,
                 $bill->id,
+                $bill->bill_number,
                 $bill->bill_date->format('Y-m-d'),
-                true
+                $taxableForPosting,
+                $vatAmount,
+                false,
+                $bill->supplier_id,
+                null,
+                $currency,
+                $allocation['grni_clear_amount'],
+                $allocation['variance'],
+                (float) $allocation['expense_amount']
             );
+
+            if ($hasGrnLinked) {
+                app(VendorBillLineAllocationService::class)->markLinesBilled($bill);
+            }
 
             $bill->update([
                 'journal_entry_id' => $journal->id,
@@ -199,6 +256,7 @@ class VendorBillService
                 'vendor_bill_id' => $bill->id,
                 'grn_item_id' => $line['grn_item_id'] ?? null,
                 'product_id' => $line['product_id'] ?? null,
+                'line_type' => $line['line_type'] ?? null,
                 'line_number' => $line['line_number'] ?? ($index + 1),
                 'description' => $line['description'],
                 'quantity' => $line['quantity'] ?? 1,

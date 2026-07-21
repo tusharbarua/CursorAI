@@ -14,7 +14,7 @@ class VendorBillLine extends Model
     use HasMoneyAttributes;
 
     protected $fillable = [
-        'organization_id', 'vendor_bill_id', 'grn_item_id', 'product_id',
+        'organization_id', 'vendor_bill_id', 'grn_item_id', 'line_type', 'product_id',
         'line_number', 'description', 'quantity', 'unit', 'unit_price',
         'vat_rate', 'vat_amount', 'line_total',
     ];

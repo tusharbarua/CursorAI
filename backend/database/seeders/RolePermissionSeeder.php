@@ -11,7 +11,25 @@ class RolePermissionSeeder extends Seeder
     /** @var array<string, array<string>> */
     protected array $modules = [
         'core' => ['users', 'roles', 'settings', 'financial-years', 'audit-logs'],
-        'accounting' => ['chart-of-accounts', 'journal-entries', 'bank-accounts', 'reports', 'fiscal-periods'],
+        'accounting' => [
+            'chart-of-accounts',
+            'journal-entries',
+            'bank-accounts',
+            'reports',
+            'fiscal-periods',
+            'customers',
+            'suppliers',
+            'invoices',
+            'receipts',
+            'bills',
+            'payments',
+            'tax-codes',
+            'account-mappings',
+            'dashboard',
+            'periods',
+            'opening-balances',
+            'audit',
+        ],
         'sales' => ['customers', 'leads', 'quotations', 'proposals', 'sales-orders', 'invoices', 'delivery-challans', 'suppliers'],
         'inventory' => ['warehouses', 'products', 'stock-levels', 'stock-movements', 'stock-transfers'],
         'procurement' => ['purchase-requests', 'rfqs', 'purchase-orders', 'vendor-bills'],
@@ -23,8 +41,8 @@ class RolePermissionSeeder extends Seeder
             'payslips', 'salary-structures', 'appraisal-cycles', 'employee-kpis', 'employee-documents', 'expense-claims',
         ],
         'documents' => ['document-folders', 'documents'],
-        'reporting' => ['reports', 'dashboard', 'daily-conveyance'],
         'notifications' => ['notifications'],
+        'reporting' => ['reports', 'dashboard', 'daily-conveyance'],
     ];
 
     /** @var array<string, array{financial: bool, description: string}> */

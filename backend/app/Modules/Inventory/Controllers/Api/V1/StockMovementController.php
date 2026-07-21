@@ -43,10 +43,17 @@ class StockMovementController extends ApiController
             'reference_type' => ['nullable', 'string'],
             'reference_id' => ['nullable', 'integer'],
             'notes' => ['nullable', 'string'],
-            'post_accounting' => ['nullable', 'boolean'],
+            'post_accounting' => ['prohibited'],
             'vat_amount' => ['nullable', 'numeric', 'min:0'],
             'for_sale' => ['nullable', 'boolean'],
         ]);
+
+        if ($request->boolean('post_accounting')) {
+            return $this->error(
+                'Direct stock-in accounting is not supported. Use Goods Receipt (GRNI) then supplier bill.',
+                422
+            );
+        }
 
         $orgId = $request->user()->organization_id;
         $userId = $request->user()->id;

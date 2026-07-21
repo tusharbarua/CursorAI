@@ -19,7 +19,7 @@ class GoodsReceivedNote extends Model
     protected $fillable = [
         'organization_id', 'grn_number', 'purchase_order_id', 'supplier_id',
         'project_id', 'warehouse_id', 'vendor_bill_id', 'received_date',
-        'status', 'notes', 'inspection_notes', 'received_by',
+        'status', 'journal_entry_id', 'notes', 'inspection_notes', 'received_by',
     ];
 
     protected function casts(): array
@@ -52,6 +52,11 @@ class GoodsReceivedNote extends Model
     public function vendorBill(): BelongsTo
     {
         return $this->belongsTo(VendorBill::class);
+    }
+
+    public function journalEntry(): BelongsTo
+    {
+        return $this->belongsTo(\App\Modules\Accounting\Models\JournalEntry::class);
     }
 
     public function receiver(): BelongsTo

@@ -3,7 +3,8 @@
 namespace App\Modules\Sales\Services;
 
 use App\Modules\Accounting\Models\ChartOfAccount;
-use App\Modules\Accounting\Services\JournalEntryService;
+use App\Modules\Accounting\Models\PaymentAllocation;
+use App\Modules\Accounting\Services\AccountingPostingService;
 use App\Modules\Sales\Models\Invoice;
 use App\Modules\Sales\Models\InvoicePayment;
 use Illuminate\Support\Facades\DB;
@@ -12,7 +13,7 @@ use InvalidArgumentException;
 class InvoicePaymentService
 {
     public function __construct(
-        protected JournalEntryService $journalEntries
+        protected AccountingPostingService $posting
     ) {}
 
     public function recordPayment(Invoice $invoice, int $userId, array $data): InvoicePayment
@@ -37,6 +38,8 @@ class InvoicePaymentService
         }
 
         return DB::transaction(function () use ($invoice, $userId, $data, $amount, $method) {
+            $invoice = Invoice::query()->lockForUpdate()->findOrFail($invoice->id);
+
             $isAdvance = (bool) ($data['is_advance'] ?? false);
             $allocatedFromAdvance = (bool) ($data['allocated_from_advance'] ?? false);
             $paymentDate = $data['payment_date'] ?? now()->toDateString();
@@ -59,40 +62,46 @@ class InvoicePaymentService
             ]);
 
             if ($allocatedFromAdvance) {
-                $journal = $this->journalEntries->postAdvanceSettlement(
+                $journal = $this->posting->postAdvanceSettlement(
                     $invoice->organization_id,
                     $userId,
-                    $amount,
-                    $invoice->customer_id,
-                    InvoicePayment::class,
                     $payment->id,
-                    $paymentDate
-                );
-            } elseif ($isAdvance) {
-                $journal = $this->journalEntries->postCustomerAdvance(
-                    $invoice->organization_id,
-                    $userId,
+                    $payment->payment_number,
+                    $paymentDate,
                     $amount,
-                    $bankAccountId,
-                    InvoicePayment::class,
-                    $payment->id,
-                    $paymentDate
+                    $invoice->customer_id
                 );
             } else {
-                $journal = $this->journalEntries->postCustomerPayment(
+                $journal = $this->posting->postCustomerReceipt(
                     $invoice->organization_id,
                     $userId,
+                    $payment->id,
+                    $payment->payment_number,
+                    $paymentDate,
                     $amount,
                     $bankAccountId,
-                    InvoicePayment::class,
-                    $payment->id,
-                    $paymentDate
+                    $isAdvance,
+                    $invoice->customer_id
                 );
             }
 
             $payment->update(['journal_entry_id' => $journal->id]);
 
             if (! $isAdvance) {
+                PaymentAllocation::create([
+                    'organization_id' => $invoice->organization_id,
+                    'source_type' => InvoicePayment::class,
+                    'source_id' => $payment->id,
+                    'target_type' => Invoice::class,
+                    'target_id' => $invoice->id,
+                    'allocated_amount' => $amount,
+                    'reversed_amount' => 0,
+                    'allocation_date' => $paymentDate,
+                    'currency' => $invoice->currency ?? 'BDT',
+                    'exchange_rate' => 1,
+                    'allocated_by' => $userId,
+                ]);
+
                 $invoice->update([
                     'paid_amount' => round((float) $invoice->paid_amount + $amount, 4),
                 ]);
@@ -143,7 +152,7 @@ class InvoicePaymentService
             $next = (int) $matches[1] + 1;
         }
 
-        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) $next, 5, '0', STR_PAD_LEFT);
     }
 
     public function generateReceiptNumber(int $organizationId): string
@@ -162,6 +171,6 @@ class InvoicePaymentService
             $next = (int) $matches[1] + 1;
         }
 
-        return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) $next, 5, '0', STR_PAD_LEFT);
     }
 }
