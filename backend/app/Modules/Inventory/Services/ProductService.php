@@ -2,6 +2,7 @@
 
 namespace App\Modules\Inventory\Services;
 
+use App\Modules\Inventory\Exceptions\DeletedProductSkuConflictException;
 use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductCategory;
 use App\Modules\Inventory\Models\StockMovement;
@@ -9,6 +10,7 @@ use App\Modules\Procurement\Models\GrnItem;
 use App\Modules\Procurement\Models\PurchaseOrderLine;
 use App\Modules\Sales\Models\InvoiceLine;
 use App\Modules\Sales\Models\QuotationLine;
+use App\Services\AuditService;
 use App\Support\BatteryProductSpecs;
 use App\Support\CableProductSpecs;
 use App\Support\InverterProductSpecs;
@@ -17,6 +19,7 @@ use App\Support\SolarPanelProductSpecs;
 use App\Support\ProductPricingMethod;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ProductService
 {
@@ -31,11 +34,20 @@ class ProductService
             }
         }
 
-        $count = Product::withTrashed()
+        $sequence = Product::withTrashed()
             ->where('organization_id', $organizationId)
             ->count() + 1;
 
-        return $prefix . '-' . str_pad((string) $count, 5, '0', STR_PAD_LEFT);
+        do {
+            $sku = $prefix.'-'.str_pad((string) $sequence, 5, '0', STR_PAD_LEFT);
+            $exists = Product::withTrashed()
+                ->where('organization_id', $organizationId)
+                ->where('sku', $sku)
+                ->exists();
+            $sequence++;
+        } while ($exists);
+
+        return $sku;
     }
 
     public function create(int $organizationId, array $data): Product
@@ -43,6 +55,8 @@ class ProductService
         return DB::transaction(function () use ($organizationId, $data) {
             if (empty($data['sku'])) {
                 $data['sku'] = $this->generateSku($organizationId, $data['category_id'] ?? null);
+            } else {
+                $this->assertSkuAvailable($organizationId, (string) $data['sku']);
             }
 
             $data['organization_id'] = $organizationId;
@@ -54,17 +68,29 @@ class ProductService
 
     public function update(Product $product, array $data): Product
     {
-        $data = $this->applyCategoryDefaults(array_merge(
-            ['category_id' => $data['category_id'] ?? $product->category_id],
-            $data
-        ));
+        return DB::transaction(function () use ($product, $data) {
+            if (array_key_exists('sku', $data) && $data['sku'] !== null && $data['sku'] !== '') {
+                $this->assertSkuAvailable(
+                    (int) $product->organization_id,
+                    (string) $data['sku'],
+                    (int) $product->id
+                );
+            }
 
-        $product->update($data);
+            $data = $this->applyCategoryDefaults(array_merge(
+                ['category_id' => $data['category_id'] ?? $product->category_id],
+                $data
+            ));
 
-        return $product->fresh(['category', 'defaultSupplier', 'inventoryAccount']);
+            $product->update($data);
+
+            return $product->fresh(['category', 'defaultSupplier', 'inventoryAccount']);
+        });
     }
 
     /**
+     * Soft-delete (archive) a product. Referenced products are also deactivated.
+     *
      * @return array{archived: bool, referenced: bool}
      */
     public function delete(Product $product): array
@@ -77,10 +103,101 @@ class ProductService
 
         $product->delete();
 
+        AuditService::logSensitiveAction(
+            event: 'product.archived',
+            module: 'inventory',
+            model: $product,
+            oldValues: ['sku' => $product->sku, 'is_active' => $product->is_active],
+            newValues: ['deleted_at' => now()->toIso8601String()],
+            description: $referenced
+                ? "Archived referenced product {$product->sku}"
+                : "Archived product {$product->sku}"
+        );
+
         return [
-            'archived' => $referenced,
+            'archived' => true,
             'referenced' => $referenced,
         ];
+    }
+
+    /**
+     * Restore a soft-deleted product, preserving its historical ID and relationships.
+     *
+     * @throws DeletedProductSkuConflictException
+     * @throws ValidationException
+     */
+    public function restore(Product $product): Product
+    {
+        if (! $product->trashed()) {
+            return $product->fresh(['category', 'defaultSupplier', 'inventoryAccount']) ?? $product;
+        }
+
+        return DB::transaction(function () use ($product) {
+            $activeConflict = Product::query()
+                ->where('organization_id', $product->organization_id)
+                ->where('sku', $product->sku)
+                ->whereNull('deleted_at')
+                ->where('id', '!=', $product->id)
+                ->first();
+
+            if ($activeConflict) {
+                throw ValidationException::withMessages([
+                    'sku' => [
+                        "Cannot restore: an active product already uses SKU {$product->sku}.",
+                    ],
+                ]);
+            }
+
+            $previousDeletedAt = $product->deleted_at?->toIso8601String();
+            $product->restore();
+            $product->update(['is_active' => true]);
+
+            AuditService::logSensitiveAction(
+                event: 'product.restored',
+                module: 'inventory',
+                model: $product,
+                oldValues: ['deleted_at' => $previousDeletedAt],
+                newValues: ['sku' => $product->sku, 'is_active' => true],
+                description: "Restored product {$product->sku}"
+            );
+
+            return $product->fresh(['category', 'defaultSupplier', 'inventoryAccount']);
+        });
+    }
+
+    /**
+     * @throws DeletedProductSkuConflictException
+     * @throws ValidationException
+     */
+    public function assertSkuAvailable(int $organizationId, string $sku, ?int $ignoreProductId = null): void
+    {
+        $sku = trim($sku);
+        if ($sku === '') {
+            return;
+        }
+
+        $active = Product::query()
+            ->where('organization_id', $organizationId)
+            ->where('sku', $sku)
+            ->whereNull('deleted_at')
+            ->when($ignoreProductId, fn ($q) => $q->where('id', '!=', $ignoreProductId))
+            ->first();
+
+        if ($active) {
+            throw ValidationException::withMessages([
+                'sku' => ["An active product already uses SKU {$sku}."],
+            ]);
+        }
+
+        $deleted = Product::onlyTrashed()
+            ->where('organization_id', $organizationId)
+            ->where('sku', $sku)
+            ->when($ignoreProductId, fn ($q) => $q->where('id', '!=', $ignoreProductId))
+            ->first();
+
+        if ($deleted) {
+            throw new DeletedProductSkuConflictException($deleted);
+        }
     }
 
     public function isReferenced(Product $product): bool
@@ -97,6 +214,13 @@ class ProductService
         $query = Product::query()
             ->where('organization_id', $organizationId)
             ->with(['category', 'defaultSupplier']);
+
+        $trashed = $filters['trashed'] ?? null;
+        if ($trashed === 'only' || $trashed === '1' || $trashed === 1 || $trashed === true) {
+            $query->onlyTrashed();
+        } elseif ($trashed === 'with') {
+            $query->withTrashed();
+        }
 
         if ($search = $filters['search'] ?? null) {
             $query->where(function ($q) use ($search) {

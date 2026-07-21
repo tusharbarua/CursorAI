@@ -4,6 +4,7 @@ namespace App\Modules\Inventory\Requests;
 
 use App\Support\ProductAuthorization;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateProductRequest extends FormRequest
 {
@@ -41,9 +42,22 @@ class UpdateProductRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
+        $organizationId = (int) $this->user()->organization_id;
+        /** @var \App\Modules\Inventory\Models\Product $product */
+        $product = $this->route('product');
+
         return [
             'category_id' => ['nullable', 'exists:product_categories,id'],
-            'sku' => ['sometimes', 'string', 'max:50'],
+            'sku' => [
+                'sometimes',
+                'string',
+                'max:50',
+                Rule::unique('products', 'sku')
+                    ->where(function ($query) use ($organizationId) {
+                        $query->where('organization_id', $organizationId)->whereNull('deleted_at');
+                    })
+                    ->ignore($product?->id),
+            ],
             'name' => ['sometimes', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'brand' => ['nullable', 'string', 'max:100'],
@@ -114,6 +128,14 @@ class UpdateProductRequest extends FormRequest
             'inventory_account_id' => ['nullable', 'exists:chart_of_accounts,id'],
             'is_active' => ['nullable', 'boolean'],
             'specifications' => ['nullable', 'array'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return [
+            'sku.unique' => 'An active product already uses SKU :input.',
         ];
     }
 }
