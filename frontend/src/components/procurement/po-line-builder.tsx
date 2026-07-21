@@ -24,6 +24,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import {
+  getApiErrorMessage,
+  getApiFieldErrors,
+  getDeletedProductSkuConflict,
+  type ProductSkuConflictError,
+} from "@/lib/api-error";
 import { formatBdt } from "@/lib/format";
 import {
   fetchProcurementProductCategories,
@@ -75,6 +81,9 @@ export function PoLineBuilder({
   const [categoryId, setCategoryId] = useState("all");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [productDialogOpen, setProductDialogOpen] = useState(false);
+  const [productFieldErrors, setProductFieldErrors] = useState<Record<string, string>>({});
+  const [productDeletedConflict, setProductDeletedConflict] =
+    useState<ProductSkuConflictError | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
 
   const { data: categories = [] } = useQuery({
@@ -102,10 +111,36 @@ export function PoLineBuilder({
       queryClient.invalidateQueries({ queryKey: ["procurement-products"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });
       onChange([...lines, lineFromProduct(product)]);
+      setProductFieldErrors({});
+      setProductDeletedConflict(null);
       setProductDialogOpen(false);
       toast.success("Product created and added to PO");
     },
-    onError: () => toast.error("Failed to create product"),
+    onError: (error) => {
+      const conflict = getDeletedProductSkuConflict(error);
+      setProductDeletedConflict(conflict);
+      setProductFieldErrors(conflict?.fieldErrors ?? getApiFieldErrors(error));
+      toast.error(getApiErrorMessage(error, "Failed to create product"));
+    },
+  });
+
+  const restoreProductMutation = useMutation({
+    mutationFn: async (productId: number) => {
+      const { data: res } = await api.post<{ data: Product }>(
+        `/inventory/products/${productId}/restore`
+      );
+      return res.data;
+    },
+    onSuccess: (product) => {
+      queryClient.invalidateQueries({ queryKey: ["procurement-products"] });
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      onChange([...lines, lineFromProduct(product)]);
+      setProductDeletedConflict(null);
+      setProductFieldErrors({});
+      setProductDialogOpen(false);
+      toast.success("Product restored and added to PO");
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Failed to restore product")),
   });
 
   const addLine = () => onChange([...lines, emptyLine()]);
@@ -314,12 +349,26 @@ export function PoLineBuilder({
 
       <ProductFormDialog
         open={productDialogOpen}
-        onOpenChange={setProductDialogOpen}
+        onOpenChange={(open) => {
+          setProductDialogOpen(open);
+          if (!open) {
+            setProductFieldErrors({});
+            setProductDeletedConflict(null);
+          }
+        }}
         title="Create new product"
         categories={categories}
         onSubmit={(values) => createProductMutation.mutate(values)}
         isSubmitting={createProductMutation.isPending}
         submitLabel="Create product"
+        fieldErrors={productFieldErrors}
+        deletedConflict={productDeletedConflict}
+        onRestoreDeleted={
+          productDeletedConflict
+            ? () => restoreProductMutation.mutate(productDeletedConflict.deletedProduct.id)
+            : undefined
+        }
+        isRestoring={restoreProductMutation.isPending}
       />
     </div>
   );

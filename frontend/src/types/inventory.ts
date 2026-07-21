@@ -71,6 +71,7 @@ export interface Product {
   is_active?: boolean;
   specifications?: Record<string, unknown> | null;
   image_path?: string | null;
+  deleted_at?: string | null;
   created_at?: string;
 }
 
