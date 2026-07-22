@@ -19,6 +19,8 @@ class InvoiceLine extends Model
         'organization_id', 'invoice_id', 'line_number', 'product_id',
         'description', 'quantity', 'unit', 'unit_price', 'discount_amount',
         'vat_rate', 'vat_amount', 'line_total', 'billing_category',
+        'manual_amount_override', 'calculated_line_total', 'override_line_total',
+        'override_reason', 'override_by', 'override_at',
     ];
 
     protected function casts(): array
@@ -26,6 +28,8 @@ class InvoiceLine extends Model
         return array_merge($this->moneyCasts(), [
             'quantity' => 'decimal:4',
             'vat_rate' => 'decimal:4',
+            'manual_amount_override' => 'boolean',
+            'override_at' => 'datetime',
         ]);
     }
 
