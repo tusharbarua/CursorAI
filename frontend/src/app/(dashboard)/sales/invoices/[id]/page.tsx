@@ -387,16 +387,79 @@ export default function InvoiceDetailPage() {
                         line.description
                       )}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{line.quantity}</TableCell>
-                    <TableCell>{line.unit}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatBdt(line.unit_price)}
+                    <TableCell className="text-right">
+                      {isDraft && canEditDraft ? (
+                        <Input
+                          className="ml-auto w-24 text-right"
+                          type="number"
+                          value={line.quantity}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[idx] = { ...line, quantity: Number(e.target.value) };
+                            setLines(next);
+                          }}
+                        />
+                      ) : (
+                        <span className="tabular-nums">{line.quantity}</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {isDraft && canEditDraft ? (
+                        <Input
+                          className="w-20"
+                          value={line.unit}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[idx] = { ...line, unit: e.target.value };
+                            setLines(next);
+                          }}
+                        />
+                      ) : (
+                        line.unit
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {isDraft && canEditDraft ? (
+                        <Input
+                          className="ml-auto w-28 text-right"
+                          type="number"
+                          value={line.unit_price}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[idx] = { ...line, unit_price: Number(e.target.value) };
+                            setLines(next);
+                          }}
+                        />
+                      ) : (
+                        <span className="tabular-nums">{formatBdt(line.unit_price)}</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatBdt(line.vat_amount ?? 0)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums font-medium">
-                      {formatBdt(line.line_total ?? 0)}
+                    <TableCell className="text-right">
+                      {isDraft && canEditDraft ? (
+                        <Input
+                          className="ml-auto w-28 text-right"
+                          type="number"
+                          value={line.override_line_total ?? line.line_total ?? ""}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const next = [...lines];
+                            next[idx] = {
+                              ...line,
+                              manual_amount_override: true,
+                              override_line_total: Number(raw),
+                              override_reason: line.override_reason || "Manual line total",
+                            };
+                            setLines(next);
+                          }}
+                        />
+                      ) : (
+                        <span className="tabular-nums font-medium">
+                          {formatBdt(line.line_total ?? 0)}
+                        </span>
+                      )}
                     </TableCell>
                     {isDraft && canEditDraft && (
                       <TableCell>

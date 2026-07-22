@@ -260,6 +260,8 @@ export default function CustomerDetailPage() {
                   { label: "Posted invoice value", value: billing?.accounting.posted_invoice_value },
                   { label: "Accounts receivable", value: billing?.accounting.accounts_receivable },
                   { label: "Amount received", value: billing?.accounting.amount_received },
+                  { label: "Customer advance", value: billing?.accounting.customer_advance },
+                  { label: "Credit notes", value: billing?.accounting.credit_notes },
                   { label: "Overdue", value: billing?.accounting.overdue_amount },
                 ].map((row) => (
                   <div key={row.label}>

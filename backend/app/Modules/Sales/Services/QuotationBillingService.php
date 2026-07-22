@@ -3,6 +3,7 @@
 namespace App\Modules\Sales\Services;
 
 use App\Modules\Sales\Models\CreditNote;
+use App\Modules\Sales\Models\Customer;
 use App\Modules\Sales\Models\Invoice;
 use App\Modules\Sales\Models\Quotation;
 use App\Modules\Sales\Models\QuotationVersion;
@@ -376,6 +377,23 @@ class QuotationBillingService
             ->where('status', 'posted')
             ->sum('total_amount'), 4);
 
+        $customerAdvance = 0.0;
+        $customer = Customer::query()
+            ->where('organization_id', $organizationId)
+            ->where('id', $customerId)
+            ->first();
+        if ($customer) {
+            try {
+                $ledger = app(\App\Modules\Accounting\Services\CustomerLedgerService::class)
+                    ->build($customer, now()->startOfYear()->toDateString(), now()->toDateString());
+                if (($ledger['closing_nature'] ?? null) === 'Cr') {
+                    $customerAdvance = round((float) ($ledger['closing_balance'] ?? 0), 4);
+                }
+            } catch (\Throwable) {
+                $customerAdvance = 0.0;
+            }
+        }
+
         $unbilled = round(max(0, $approvedContract - $postedInvoiced + $creditNotes), 4);
 
         return [
@@ -390,7 +408,7 @@ class QuotationBillingService
                 'posted_invoice_value' => $postedInvoiced,
                 'accounts_receivable' => $arBalance,
                 'amount_received' => $received,
-                'customer_advance' => 0.0,
+                'customer_advance' => $customerAdvance,
                 'credit_notes' => $creditNotes,
                 'refunds' => 0.0,
                 'overdue_amount' => $overdue,

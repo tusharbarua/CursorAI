@@ -26,6 +26,7 @@ import {
   estimateLineGrandTotal,
   unitPriceFromGrandTotal,
 } from "@/lib/invoice-billing";
+import { useAuthStore } from "@/stores/auth-store";
 import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
 import type { Customer } from "@/types/crm";
 import type {
@@ -39,11 +40,16 @@ import type {
 
 export default function NewInvoicePage() {
   const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+  const canAdhoc = Boolean(
+    user?.roles?.includes("super-admin") || user?.roles?.includes("accounts"),
+  );
   const [customerId, setCustomerId] = useState("");
   const [quotationId, setQuotationId] = useState("");
   const [billingType, setBillingType] = useState<InvoiceBillingType>("full");
   const [vatMode, setVatMode] = useState<VatPricingMode>("zero");
   const [vatModeOverrideReason, setVatModeOverrideReason] = useState("");
+  const [overInvoiceOverrideReason, setOverInvoiceOverrideReason] = useState("");
   const [workOrderReference, setWorkOrderReference] = useState("");
   const [workOrderDate, setWorkOrderDate] = useState("");
   const [notes, setNotes] = useState("");
@@ -191,6 +197,7 @@ export default function NewInvoicePage() {
         work_order_reference: workOrderReference || undefined,
         work_order_date: workOrderDate || undefined,
         vat_mode_override_reason: vatModeOverrideReason || undefined,
+        over_invoice_override_reason: overInvoiceOverrideReason || undefined,
         lines:
           billingType === "detailed"
             ? undefined
@@ -253,11 +260,19 @@ export default function NewInvoicePage() {
                   </SelectContent>
                 </Select>
                 {selectedCustomer && (
-                  <p className="text-xs text-muted-foreground">
-                    {[selectedCustomer.contact_person, selectedCustomer.phone, selectedCustomer.bin_number]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
+                  <div className="space-y-1 rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
+                    <p className="font-medium text-foreground">{selectedCustomer.name}</p>
+                    {selectedCustomer.contact_person && <p>Contact: {selectedCustomer.contact_person}</p>}
+                    {selectedCustomer.phone && <p>Phone: {selectedCustomer.phone}</p>}
+                    {selectedCustomer.billing_address && <p>Billing: {selectedCustomer.billing_address}</p>}
+                    {selectedCustomer.site_address && <p>Office/site: {selectedCustomer.site_address}</p>}
+                    {selectedCustomer.bin_number && <p>BIN: {selectedCustomer.bin_number}</p>}
+                    <p>Payment terms: {selectedCustomer.payment_terms_days ?? 0} days</p>
+                    <p>
+                      Posted AR: {formatBdt(customerBilling?.accounting.accounts_receivable ?? 0)} · Advance:{" "}
+                      {formatBdt(customerBilling?.accounting.customer_advance ?? 0)}
+                    </p>
+                  </div>
                 )}
               </div>
 
@@ -265,7 +280,14 @@ export default function NewInvoicePage() {
                 <Label>Invoice type</Label>
                 <Select
                   value={billingType}
-                  onValueChange={(v) => setBillingType(v as InvoiceBillingType)}
+                  onValueChange={(v) => {
+                    const next = v as InvoiceBillingType;
+                    if (next === "adhoc" && !canAdhoc) {
+                      toast.error("Ad-hoc invoices are restricted to Accounts and Super Admin.");
+                      return;
+                    }
+                    setBillingType(next);
+                  }}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -275,7 +297,9 @@ export default function NewInvoicePage() {
                     <SelectItem value="partial">Partial / Progress Invoice</SelectItem>
                     <SelectItem value="final">Final Invoice</SelectItem>
                     <SelectItem value="detailed">Import Detailed Quotation Lines</SelectItem>
-                    <SelectItem value="adhoc">Ad-hoc Invoice (Accounts / Super Admin)</SelectItem>
+                    {canAdhoc && (
+                      <SelectItem value="adhoc">Ad-hoc Invoice (Accounts / Super Admin)</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -396,8 +420,58 @@ export default function NewInvoicePage() {
                         }}
                         placeholder="VAT %"
                       />
+                      <Input
+                        type="number"
+                        className="sm:col-span-2"
+                        value={line.override_line_total ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const next = [...lines];
+                          if (raw === "") {
+                            next[index] = {
+                              ...line,
+                              manual_amount_override: false,
+                              override_line_total: undefined,
+                              override_reason: undefined,
+                            };
+                          } else {
+                            next[index] = {
+                              ...line,
+                              manual_amount_override: true,
+                              override_line_total: Number(raw),
+                              override_reason: line.override_reason || "Manual line total",
+                            };
+                          }
+                          setLines(next);
+                        }}
+                        placeholder="Override total (optional)"
+                      />
+                      {line.manual_amount_override && (
+                        <Input
+                          className="sm:col-span-2"
+                          value={line.override_reason ?? ""}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[index] = { ...line, override_reason: e.target.value };
+                            setLines(next);
+                          }}
+                          placeholder="Override reason"
+                        />
+                      )}
                     </div>
                   ))}
+                </div>
+              )}
+
+              {selectedQuotation && remainingAfter != null && remainingAfter < -0.0001 && canAdhoc && (
+                <div className="space-y-2">
+                  <Label>Over-invoice override reason</Label>
+                  <Textarea
+                    value={overInvoiceOverrideReason}
+                    onChange={(e) => setOverInvoiceOverrideReason(e.target.value)}
+                    placeholder="Required if this invoice exceeds remaining billable value"
+                    rows={2}
+                  />
                 </div>
               )}
 
@@ -432,6 +506,7 @@ export default function NewInvoicePage() {
               <SummaryRow label="Accounts Receivable" value={customerBilling?.accounting.accounts_receivable} />
               <SummaryRow label="Amount received" value={customerBilling?.accounting.amount_received} />
               <SummaryRow label="Customer advance" value={customerBilling?.accounting.customer_advance} />
+              <SummaryRow label="Credit notes" value={customerBilling?.accounting.credit_notes} />
               <p className="text-xs text-muted-foreground">
                 Approved contract value is commercial backlog, not Accounts Receivable.
               </p>

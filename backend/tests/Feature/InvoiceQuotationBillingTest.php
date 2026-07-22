@@ -328,6 +328,93 @@ class InvoiceQuotationBillingTest extends TestCase
         );
     }
 
+    public function test_vat_inclusive_totals_extract_vat_from_entered_price(): void
+    {
+        [$org, $admin, $customer] = $this->seedInvoiceActor();
+        $quotation = $this->makeQuotation($org->id, $customer->id, $admin->id, 'approved', 115000, vatRate: 15, vatInclusive: true);
+
+        $invoice = app(InvoiceService::class)->create($org->id, $admin->id, [
+            'customer_id' => $customer->id,
+            'quotation_id' => $quotation->id,
+            'invoice_billing_type' => 'full',
+            'invoice_date' => '2026-07-22',
+            'vat_pricing_mode' => 'inclusive',
+            'vat_rate' => 15,
+        ]);
+
+        $this->assertEquals(115000, (float) $invoice->total_amount);
+        $this->assertEquals(15000, (float) $invoice->vat_amount);
+        $this->assertEquals(100000, (float) $invoice->subtotal);
+    }
+
+    public function test_adhoc_invoice_rejected_for_sales_role(): void
+    {
+        $org = $this->seedAccountingOrg();
+        $sales = $this->actingAsRole('sales', $org, true);
+        Sanctum::actingAs($sales);
+        app()->instance('current_organization_id', $org->id);
+        $customer = $this->makeCustomer($org->id);
+
+        $response = $this->postJson('/api/v1/sales/invoices', [
+            'customer_id' => $customer->id,
+            'invoice_billing_type' => 'adhoc',
+            'invoice_date' => '2026-07-22',
+            'vat_pricing_mode' => 'zero',
+            'lines' => [[
+                'description' => 'Adhoc charge',
+                'quantity' => 1,
+                'unit' => 'Job',
+                'unit_price' => 5000,
+                'vat_rate' => 0,
+            ]],
+        ]);
+
+        $response->assertStatus(422);
+        $this->assertStringContainsString('Accounts and Super Admin', (string) data_get($response->json(), 'errors.invoice_billing_type.0'));
+    }
+
+    public function test_approved_unposted_financial_edit_resets_approval(): void
+    {
+        [$org, $admin, $customer] = $this->seedInvoiceActor();
+        $quotation = $this->makeQuotation($org->id, $customer->id, $admin->id, 'approved', 50000, vatEnabled: false);
+        $invoice = app(InvoiceService::class)->create($org->id, $admin->id, [
+            'customer_id' => $customer->id,
+            'quotation_id' => $quotation->id,
+            'invoice_billing_type' => 'full',
+            'invoice_date' => '2026-07-22',
+            'vat_pricing_mode' => 'zero',
+        ]);
+        $invoice->update(['document_status' => 'approved']);
+
+        $updated = app(InvoiceService::class)->update($invoice->fresh(), [
+            'lines' => [[
+                'description' => 'Revised lump',
+                'quantity' => 1,
+                'unit' => 'Job',
+                'unit_price' => 40000,
+                'vat_rate' => 0,
+            ]],
+        ], $admin->id);
+
+        $this->assertSame('draft', $updated->document_status);
+        $this->assertEquals(40000, (float) $updated->total_amount);
+    }
+
+    public function test_revoked_and_superseded_quotations_excluded_from_billable_list(): void
+    {
+        [$org, $admin, $customer] = $this->seedInvoiceActor();
+        $kept = $this->makeQuotation($org->id, $customer->id, $admin->id, 'approved', 100000, vatEnabled: false);
+        $revoked = $this->makeQuotation($org->id, $customer->id, $admin->id, 'approved', 200000, vatEnabled: false);
+        $revoked->update(['verification_revoked_at' => now()]);
+        $superseded = $this->makeQuotation($org->id, $customer->id, $admin->id, 'approved', 300000, vatEnabled: false);
+        $superseded->update(['superseded_at' => now()]);
+
+        $response = $this->getJson('/api/v1/sales/invoices/billable-quotations?customer_id='.$customer->id);
+        $response->assertOk();
+        $ids = collect($response->json('data'))->pluck('quotation_id')->all();
+        $this->assertSame([$kept->id], $ids);
+    }
+
     /**
      * @return array{0: \App\Modules\Core\Models\Organization, 1: \App\Modules\Core\Models\User, 2: \App\Modules\Sales\Models\Customer}
      */

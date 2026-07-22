@@ -16,6 +16,7 @@ use App\Modules\Sales\Models\InvoiceVersion;
 use App\Modules\Sales\Models\Quotation;
 use App\Services\AuditService;
 use App\Support\DocumentSequenceService;
+use App\Support\FinancialDataPolicy;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -104,6 +105,15 @@ class InvoiceService
             $billingType = $data['invoice_billing_type'] ?? 'full';
             $isAdhoc = $billingType === 'adhoc';
             $quotation = null;
+
+            if ($isAdhoc) {
+                $actor = User::query()->find($userId);
+                if (! FinancialDataPolicy::canCreateAdhocInvoice($actor)) {
+                    throw ValidationException::withMessages([
+                        'invoice_billing_type' => ['Ad-hoc invoices are restricted to Accounts and Super Admin.'],
+                    ]);
+                }
+            }
 
             if (! $isAdhoc) {
                 if (empty($data['quotation_id'])) {
@@ -196,6 +206,14 @@ class InvoiceService
 
             if ($quotation) {
                 $allowOverride = ! empty($data['over_invoice_override_reason']);
+                if ($allowOverride) {
+                    $actor = User::query()->find($userId);
+                    if (! FinancialDataPolicy::canOverrideInvoiceControls($actor)) {
+                        throw ValidationException::withMessages([
+                            'over_invoice_override_reason' => ['Only Accounts or Super Admin may override remaining billable limits.'],
+                        ]);
+                    }
+                }
                 $this->billing->assertWithinRemaining(
                     $quotation,
                     (float) $data['total_amount'],
@@ -211,6 +229,32 @@ class InvoiceService
 
             $invoice = Invoice::create($data);
             $this->syncLines($invoice, $lines, $userId);
+
+            if (! empty($data['over_invoice_override_reason'])) {
+                AuditService::logSensitiveAction(
+                    event: 'invoice.over_invoice_override',
+                    module: 'sales',
+                    model: $invoice,
+                    newValues: [
+                        'total_amount' => $invoice->total_amount,
+                        'reason' => $data['over_invoice_override_reason'],
+                    ],
+                    description: 'Over-invoice override allowed'
+                );
+            }
+
+            if (! empty($data['vat_mode_override_reason'])) {
+                AuditService::logSensitiveAction(
+                    event: 'invoice.vat_mode_override',
+                    module: 'sales',
+                    model: $invoice,
+                    newValues: [
+                        'vat_pricing_mode' => $data['vat_pricing_mode'] ?? null,
+                        'reason' => $data['vat_mode_override_reason'],
+                    ],
+                    description: 'Invoice VAT treatment differs from approved quotation'
+                );
+            }
 
             if ($quotation && empty($quotation->converted_invoice_id)) {
                 $quotation->update(['converted_invoice_id' => $invoice->id]);

@@ -129,6 +129,45 @@ class DiagnoseQuotationBillingCommand extends Command
         $this->newLine();
         $this->line("AR journal lines missing customer_id (heuristic): {$arMissingCustomer}");
 
+        $journalsWithoutInvoice = 0;
+        if (Schema::hasTable('journal_entries')) {
+            $journalsWithoutInvoice = DB::table('journal_entries as je')
+                ->when($orgId, fn ($q) => $q->where('je.organization_id', $orgId))
+                ->where('je.source_type', 'like', '%Invoice%')
+                ->whereNotExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('invoices as i')
+                        ->whereColumn('i.journal_entry_id', 'je.id');
+                })
+                ->count();
+        }
+        $this->line("Journals referencing invoice source without linked invoice: {$journalsWithoutInvoice}");
+
+        $projectMismatch = Invoice::query()
+            ->from('invoices as i')
+            ->join('quotations as q', 'q.id', '=', 'i.quotation_id')
+            ->when($orgId, fn ($q) => $q->where('i.organization_id', $orgId))
+            ->when($customerId, fn ($q) => $q->where('i.customer_id', $customerId))
+            ->whereNotNull('i.project_id')
+            ->where(function ($q) {
+                $q->where(function ($inner) {
+                    $inner->whereNotNull('q.project_id')
+                        ->whereColumn('i.project_id', '!=', 'q.project_id');
+                })->orWhere(function ($inner) {
+                    $inner->whereNotNull('q.converted_project_id')
+                        ->whereNull('q.project_id')
+                        ->whereColumn('i.project_id', '!=', 'q.converted_project_id');
+                });
+            })
+            ->limit(50)
+            ->get(['i.id', 'i.invoice_number', 'i.project_id', 'q.project_id as quotation_project_id', 'q.converted_project_id']);
+
+        $this->newLine();
+        $this->line('Invoice/project mismatches vs quotation: '.$projectMismatch->count());
+        foreach ($projectMismatch as $row) {
+            $this->line("  inv={$row->invoice_number} invoice_project={$row->project_id} quotation_project={$row->quotation_project_id}/{$row->converted_project_id}");
+        }
+
         $fullyInvoicedStillListed = $quotations->filter(
             fn (Quotation $q) => $billing->remainingBillable($q) <= 0.0001
         )->count();
