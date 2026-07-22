@@ -175,6 +175,8 @@ export interface ProjectFinancialSummary {
   contract_value: number;
   budget_amount: number;
   invoiced_total: number;
+  draft_invoiced_total?: number;
+  unbilled_contract_value?: number;
   paid_total: number;
   outstanding: number;
   actual_cost: number;
@@ -186,6 +188,23 @@ export interface ProjectFinancialSummary {
   purchase_orders_total: number;
   retention_amount: number;
   quotation_total?: number | null;
+  commercial?: {
+    approved_quotation_value: number;
+    sold_contract_value: number;
+    previously_invoiced: number;
+    current_draft_invoices: number;
+    unbilled_contract_value: number;
+    completion_percent?: number;
+  };
+  accounting?: {
+    posted_invoice_value: number;
+    accounts_receivable: number;
+    amount_received: number;
+    customer_advance: number;
+    credit_notes: number;
+    refunds: number;
+    overdue_amount: number;
+  };
 }
 
 export interface ProjectProfitability {

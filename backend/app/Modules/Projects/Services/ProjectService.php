@@ -227,21 +227,50 @@ class ProjectService
         $grns = GoodsReceivedNote::where('project_id', $project->id)->get();
         $expensesTotal = (float) ProjectExpense::where('project_id', $project->id)->sum('amount');
 
-        $invoicedTotal = (float) $invoices->sum('total_amount');
-        $paidTotal = (float) $invoices->sum('paid_amount');
-        $outstanding = (float) $invoices->sum('balance_amount');
+        $postedInvoices = $invoices->filter(fn ($inv) => $inv->journal_entry_id !== null && $inv->status !== 'cancelled');
+        $draftInvoices = $invoices->filter(fn ($inv) => $inv->journal_entry_id === null && $inv->status === 'draft');
+
+        $invoicedTotal = (float) $postedInvoices->sum('total_amount');
+        $draftInvoicedTotal = (float) $draftInvoices->sum('total_amount');
+        $paidTotal = (float) $postedInvoices->sum('paid_amount');
+        $outstanding = (float) $postedInvoices->sum('balance_amount');
         $poTotal = (float) $purchaseOrders
             ->whereIn('status', ['approved', 'sent', 'partial_received', 'received'])
             ->sum('total_amount');
 
         $contractValue = (float) $project->contract_value;
+        if ($quotation) {
+            $contractValue = app(\App\Modules\Sales\Services\QuotationBillingService::class)->contractValue($quotation);
+        }
         $actualCost = (float) $project->actual_cost + $expensesTotal;
+        $unbilled = round(max(0, $contractValue - $invoicedTotal), 4);
 
         return [
+            'commercial' => [
+                'approved_quotation_value' => $quotation ? (float) $quotation->total_amount : $contractValue,
+                'sold_contract_value' => $contractValue,
+                'previously_invoiced' => $invoicedTotal,
+                'current_draft_invoices' => $draftInvoicedTotal,
+                'unbilled_contract_value' => $unbilled,
+                'completion_percent' => $contractValue > 0
+                    ? round(min(100, ($invoicedTotal / $contractValue) * 100), 2)
+                    : 0,
+            ],
+            'accounting' => [
+                'posted_invoice_value' => $invoicedTotal,
+                'accounts_receivable' => $outstanding,
+                'amount_received' => $paidTotal,
+                'customer_advance' => 0.0,
+                'credit_notes' => 0.0,
+                'refunds' => 0.0,
+                'overdue_amount' => (float) $postedInvoices->where('status', 'overdue')->sum('balance_amount'),
+            ],
             'contract_value' => $contractValue,
             'budget_amount' => (float) $project->budget_amount,
             'quotation_total' => $quotation ? (float) $quotation->total_amount : null,
             'invoiced_total' => $invoicedTotal,
+            'draft_invoiced_total' => $draftInvoicedTotal,
+            'unbilled_contract_value' => $unbilled,
             'paid_total' => $paidTotal,
             'outstanding' => $outstanding,
             'payment_status' => $project->payment_status,
