@@ -80,6 +80,14 @@ class CustomerController extends ApiController
         return $this->success($this->customers->aging($customer));
     }
 
+    public function billingSummary(Customer $customer): JsonResponse
+    {
+        $overview = app(\App\Modules\Sales\Services\QuotationBillingService::class)
+            ->customerBillingOverview((int) $customer->organization_id, (int) $customer->id);
+
+        return $this->success($overview);
+    }
+
     public function transactions(Request $request, Customer $customer): JsonResponse
     {
         return $this->success($this->customers->transactions(
