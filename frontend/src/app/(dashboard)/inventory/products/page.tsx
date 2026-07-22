@@ -28,6 +28,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import {
+  getApiErrorMessage,
+  getApiFieldErrors,
+  getDeletedProductSkuConflict,
+  type ProductSkuConflictError,
+} from "@/lib/api-error";
 import { useCanManageProducts, useCanViewProductCost } from "@/hooks/use-can-action";
 import {
   BATTERY_TYPES,
@@ -56,6 +62,7 @@ export default function ProductsPage() {
   const canViewCost = useCanViewProductCost();
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("all");
+  const [listMode, setListMode] = useState<"active" | "archived">("active");
   const [cableCategory, setCableCategory] = useState("all");
   const [voltageV, setVoltageV] = useState("");
   const [crossSection, setCrossSection] = useState("all");
@@ -74,6 +81,8 @@ export default function ProductsPage() {
   const [efficiencyPercent, setEfficiencyPercent] = useState("");
   const [page, setPage] = useState(1);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [deletedConflict, setDeletedConflict] = useState<ProductSkuConflictError | null>(null);
 
   const { data: categories } = useQuery({
     queryKey: ["product-categories"],
@@ -100,7 +109,7 @@ export default function ProductsPage() {
     categoryId !== "all" && panelCategoryRecord && String(panelCategoryRecord.id) === categoryId;
 
   const { data, isLoading } = useQuery({
-    queryKey: ["products", search, categoryId, cableCategory, voltageV, crossSection, manufacturer, cableType, batteryType, voltageLevelType, storedEnergyKwh, origin, modelNumber, inverterType, brand, model, capacityKw, wattage, efficiencyPercent, page],
+    queryKey: ["products", search, categoryId, listMode, cableCategory, voltageV, crossSection, manufacturer, cableType, batteryType, voltageLevelType, storedEnergyKwh, origin, modelNumber, inverterType, brand, model, capacityKw, wattage, efficiencyPercent, page],
     queryFn: async () => {
       const { data: res } = await api.get<PaginatedResponse<Product>>(
         "/inventory/products",
@@ -108,6 +117,7 @@ export default function ProductsPage() {
           params: {
             search: search || undefined,
             category_id: categoryId === "all" ? undefined : categoryId,
+            trashed: listMode === "archived" ? "only" : undefined,
             cable_category: showCableFilters && cableCategory !== "all" ? cableCategory : undefined,
             voltage_v: (showCableFilters || showBatteryFilters) && voltageV ? voltageV : undefined,
             cross_section_mm2: showCableFilters && crossSection !== "all" ? crossSection : undefined,
@@ -143,10 +153,49 @@ export default function ProductsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
       toast.success("Product created");
+      setFieldErrors({});
+      setDeletedConflict(null);
       setDialogOpen(false);
     },
-    onError: () => toast.error("Failed to create product"),
+    onError: (error) => {
+      const conflict = getDeletedProductSkuConflict(error);
+      setDeletedConflict(conflict);
+      setFieldErrors(conflict?.fieldErrors ?? getApiFieldErrors(error));
+      toast.error(getApiErrorMessage(error, "Failed to create product"));
+    },
   });
+
+  const restoreMutation = useMutation({
+    mutationFn: async (productId: number) => {
+      await api.post(`/inventory/products/${productId}/restore`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      toast.success("Product restored");
+      setDeletedConflict(null);
+      setFieldErrors({});
+      setDialogOpen(false);
+      setListMode("active");
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Failed to restore product")),
+  });
+
+  const restoreFromListMutation = useMutation({
+    mutationFn: async (productId: number) => {
+      await api.post(`/inventory/products/${productId}/restore`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      toast.success("Product restored");
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Failed to restore product")),
+  });
+
+  const openCreateDialog = () => {
+    setFieldErrors({});
+    setDeletedConflict(null);
+    setDialogOpen(true);
+  };
 
   const defaultCableCategoryId = findCableCategory(categories ?? [])?.id;
   const createInitialValues = useMemo(
@@ -165,7 +214,7 @@ export default function ProductsPage() {
       >
         {canManageProducts && (
           <Button
-            onClick={() => setDialogOpen(true)}
+            onClick={openCreateDialog}
             className="bg-emerald-600 hover:bg-emerald-500"
           >
             <Plus className="mr-2 h-4 w-4" />
@@ -183,6 +232,21 @@ export default function ProductsPage() {
           }}
           placeholder="Search SKU, name, brand…"
         />
+        <Select
+          value={listMode}
+          onValueChange={(v) => {
+            setListMode(v as "active" | "archived");
+            setPage(1);
+          }}
+        >
+          <SelectTrigger className="w-[160px]">
+            <SelectValue placeholder="List" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="active">Active products</SelectItem>
+            <SelectItem value="archived">Archived products</SelectItem>
+          </SelectContent>
+        </Select>
         <Select
           value={categoryId}
           onValueChange={(v) => {
@@ -484,35 +548,44 @@ export default function ProductsPage() {
               <TableHead className="text-right">Price</TableHead>
               <TableHead>Solar specs</TableHead>
               <TableHead>Status</TableHead>
+              {listMode === "archived" && canManageProducts ? <TableHead>Actions</TableHead> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={canViewCost ? 8 : 7} className="text-center text-muted-foreground">
+                <TableCell colSpan={canViewCost ? (listMode === "archived" ? 9 : 8) : (listMode === "archived" ? 8 : 7)} className="text-center text-muted-foreground">
                   Loading products…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && !data?.data?.length && (
               <TableRow>
-                <TableCell colSpan={canViewCost ? 8 : 7} className="text-center text-muted-foreground">
-                  No products found
+                <TableCell colSpan={canViewCost ? (listMode === "archived" ? 9 : 8) : (listMode === "archived" ? 8 : 7)} className="text-center text-muted-foreground">
+                  {listMode === "archived" ? "No archived products found" : "No products found"}
                 </TableCell>
               </TableRow>
             )}
             {data?.data?.map((product) => (
               <TableRow key={product.id} className="hover:bg-muted/50">
                 <TableCell className="font-mono text-sm">
-                  <Link
-                    href={`/inventory/products/${product.id}`}
-                    className="text-emerald-700 hover:underline dark:text-emerald-400"
-                  >
-                    {product.sku ?? "—"}
-                  </Link>
+                  {listMode === "archived" ? (
+                    product.sku ?? "—"
+                  ) : (
+                    <Link
+                      href={`/inventory/products/${product.id}`}
+                      className="text-emerald-700 hover:underline dark:text-emerald-400"
+                    >
+                      {product.sku ?? "—"}
+                    </Link>
+                  )}
                 </TableCell>
                 <TableCell className="font-medium">
-                  <Link href={`/inventory/products/${product.id}`}>{product.name}</Link>
+                  {listMode === "archived" ? (
+                    product.name
+                  ) : (
+                    <Link href={`/inventory/products/${product.id}`}>{product.name}</Link>
+                  )}
                 </TableCell>
                 <TableCell>{product.category?.name ?? "—"}</TableCell>
                 <TableCell className="text-sm text-muted-foreground">
@@ -542,8 +615,20 @@ export default function ProductsPage() {
                   {!product.wattage && !product.capacity && "—"}
                 </TableCell>
                 <TableCell>
-                  <StatusBadge status={product.is_active ? "active" : "inactive"} />
+                  <StatusBadge status={listMode === "archived" ? "archived" : product.is_active ? "active" : "inactive"} />
                 </TableCell>
+                {listMode === "archived" && canManageProducts ? (
+                  <TableCell>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={restoreFromListMutation.isPending}
+                      onClick={() => restoreFromListMutation.mutate(product.id)}
+                    >
+                      Restore
+                    </Button>
+                  </TableCell>
+                ) : null}
               </TableRow>
             ))}
           </TableBody>
@@ -554,13 +639,27 @@ export default function ProductsPage() {
       {canManageProducts && (
         <ProductFormDialog
           open={dialogOpen}
-          onOpenChange={setDialogOpen}
+          onOpenChange={(open) => {
+            setDialogOpen(open);
+            if (!open) {
+              setFieldErrors({});
+              setDeletedConflict(null);
+            }
+          }}
           title="New product"
           categories={categories ?? []}
           initialValues={createInitialValues}
           onSubmit={createMutation.mutate}
           isSubmitting={createMutation.isPending}
           submitLabel="Create"
+          fieldErrors={fieldErrors}
+          deletedConflict={deletedConflict}
+          onRestoreDeleted={
+            deletedConflict
+              ? () => restoreMutation.mutate(deletedConflict.deletedProduct.id)
+              : undefined
+          }
+          isRestoring={restoreMutation.isPending}
         />
       )}
     </div>

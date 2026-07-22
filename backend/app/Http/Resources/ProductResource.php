@@ -44,6 +44,7 @@ class ProductResource extends BaseApiResource
             'specifications' => $this->specifications,
             'image_path' => $this->image_path,
             'datasheet_path' => $this->datasheet_path,
+            'deleted_at' => $this->deleted_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
 

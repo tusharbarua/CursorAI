@@ -1,15 +1,51 @@
 import { isAxiosError } from "axios";
 import type { ApiError } from "@/types/api";
 
+export interface DeletedProductConflict {
+  id: number;
+  name: string;
+  sku: string;
+  brand?: string | null;
+  model?: string | null;
+  deleted_at?: string | null;
+}
+
+export interface ProductSkuConflictError {
+  code: "DELETED_PRODUCT_EXISTS";
+  message: string;
+  deletedProduct: DeletedProductConflict;
+  actions: string[];
+  fieldErrors: Record<string, string>;
+}
+
+type ApiErrorPayload = ApiError & {
+  code?: string;
+  deleted_product?: DeletedProductConflict;
+  actions?: string[];
+};
+
 /** Extract a human-readable message from an API or network error. */
 export function getApiErrorMessage(error: unknown, fallback = "Request failed"): string {
   if (isAxiosError(error)) {
-    const data = error.response?.data as ApiError | undefined;
+    if (!error.response) {
+      return "The server could not be reached. Check your connection and try again.";
+    }
+
+    if (error.response.status === 403) {
+      const data = error.response.data as ApiErrorPayload | undefined;
+      return data?.message || "You do not have permission to perform this action.";
+    }
+
+    const data = error.response.data as ApiErrorPayload | undefined;
+
+    if (data?.code === "DELETED_PRODUCT_EXISTS" && data.message) {
+      return data.message;
+    }
 
     if (data?.errors && typeof data.errors === "object") {
       const parts = Object.entries(data.errors).flatMap(([field, messages]) => {
         const list = Array.isArray(messages) ? messages : [String(messages)];
-        return list.map((msg) => `${field}: ${msg}`);
+        return list.map((msg) => (field === "sku" ? msg : `${field}: ${msg}`));
       });
       if (parts.length > 0) {
         return parts.join(" · ");
@@ -36,7 +72,7 @@ export function getApiErrorMessage(error: unknown, fallback = "Request failed"):
 export function getApiFieldErrors(error: unknown): Record<string, string> {
   if (!isAxiosError(error)) return {};
 
-  const data = error.response?.data as ApiError | undefined;
+  const data = error.response?.data as ApiErrorPayload | undefined;
   if (!data?.errors || typeof data.errors !== "object") return {};
 
   const out: Record<string, string> = {};
@@ -45,4 +81,24 @@ export function getApiFieldErrors(error: unknown): Record<string, string> {
     if (list[0]) out[field] = list[0];
   }
   return out;
+}
+
+/** Parse deleted-product SKU conflict (HTTP 409). */
+export function getDeletedProductSkuConflict(error: unknown): ProductSkuConflictError | null {
+  if (!isAxiosError(error) || error.response?.status !== 409) {
+    return null;
+  }
+
+  const data = error.response.data as ApiErrorPayload | undefined;
+  if (!data || data.code !== "DELETED_PRODUCT_EXISTS" || !data.deleted_product) {
+    return null;
+  }
+
+  return {
+    code: "DELETED_PRODUCT_EXISTS",
+    message: data.message || "A deleted product with this SKU already exists.",
+    deletedProduct: data.deleted_product,
+    actions: Array.isArray(data.actions) ? data.actions : ["restore", "change_sku"],
+    fieldErrors: getApiFieldErrors(error),
+  };
 }

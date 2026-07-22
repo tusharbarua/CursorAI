@@ -4,6 +4,7 @@ namespace App\Modules\Inventory\Models;
 
 use App\Modules\Accounting\Models\ChartOfAccount;
 use App\Modules\Procurement\Models\Supplier;
+use App\Support\ProductSku;
 use App\Traits\BelongsToOrganization;
 use App\Traits\HasMoneyAttributes;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +17,13 @@ class Product extends Model
     use BelongsToOrganization;
     use HasMoneyAttributes;
     use SoftDeletes;
+
+    protected static function booted(): void
+    {
+        static::saving(function (Product $product): void {
+            $product->sku = ProductSku::normalize($product->sku);
+        });
+    }
 
     protected $fillable = [
         'organization_id', 'category_id', 'sku', 'name', 'description', 'brand', 'model',

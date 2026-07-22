@@ -277,6 +277,7 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('warehouses', WarehouseController::class);
             Route::apiResource('product-categories', ProductCategoryController::class);
             Route::post('products/{product}/image', [ProductController::class, 'uploadImage'])->name('products.image');
+            Route::post('products/{product}/restore', [ProductController::class, 'restore'])->name('products.restore');
             Route::apiResource('products', ProductController::class);
             Route::apiResource('stock-movements', StockMovementController::class)->only(['index', 'store']);
             Route::apiResource('stock-transfers', StockTransferController::class);

@@ -172,9 +172,9 @@ export default function ProductDetailPage() {
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
       toast.success(
-        result?.archived
+        result?.referenced
           ? "Product archived because it is referenced in documents."
-          : "Product deleted successfully."
+          : "Product archived."
       );
       setDeleteConfirmOpen(false);
       router.push("/inventory/products");
@@ -271,7 +271,7 @@ export default function ProductDetailPage() {
               onClick={() => setDeleteConfirmOpen(true)}
             >
               <Trash2 className="mr-2 h-4 w-4" />
-              Delete
+              Archive
             </Button>
           </div>
         )}
@@ -540,10 +540,10 @@ export default function ProductDetailPage() {
         <ConfirmDialog
           open={deleteConfirmOpen}
           onOpenChange={setDeleteConfirmOpen}
-          title="Delete this product?"
+          title="Archive this product?"
           description={
             <>
-              You are about to remove{" "}
+              You are about to archive{" "}
               <span className="font-medium text-foreground">{product.name}</span>
               {product.sku ? (
                 <>
@@ -551,11 +551,11 @@ export default function ProductDetailPage() {
                   (<span className="font-mono text-xs">{product.sku}</span>)
                 </>
               ) : null}
-              . If this product appears in quotations, purchase orders, GRNs, invoices, or stock
-              movements, it will be archived instead of permanently removed.
+              . Historical quotations, purchase orders, GRNs, invoices, and stock movements remain
+              linked. You can restore the product later from Archived products.
             </>
           }
-          confirmLabel="Delete product"
+          confirmLabel="Archive product"
           cancelLabel="Keep product"
           isConfirming={deleteMutation.isPending}
           icon={Trash2}

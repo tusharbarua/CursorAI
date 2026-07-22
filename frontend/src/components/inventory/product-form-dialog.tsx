@@ -54,6 +54,7 @@ import {
   type ProductFormLookups,
 } from "@/lib/product-form";
 import type { FormFieldDef } from "@/components/shared/entity-form-dialog";
+import type { ProductSkuConflictError } from "@/lib/api-error";
 import type { Product, ProductCategory } from "@/types/inventory";
 import { useCanViewProductCost } from "@/hooks/use-can-action";
 
@@ -69,6 +70,10 @@ interface ProductFormDialogProps {
   submitLabel?: string;
   full?: boolean;
   lookups?: Pick<ProductFormLookups, "suppliers" | "inventoryAccounts">;
+  fieldErrors?: Record<string, string>;
+  deletedConflict?: ProductSkuConflictError | null;
+  onRestoreDeleted?: () => void;
+  isRestoring?: boolean;
 }
 
 const EMPTY_INITIAL_VALUES: Record<string, unknown> = {};
@@ -111,9 +116,11 @@ function resolveFormValues(
 function renderField(
   field: FormFieldDef,
   values: Record<string, unknown>,
-  setField: (name: string, value: unknown) => void
+  setField: (name: string, value: unknown) => void,
+  fieldErrors: Record<string, string> = {}
 ) {
   const colSpan = field.colSpan === 2 ? "col-span-2" : "";
+  const error = fieldErrors[field.name];
 
   if (field.type === "checkbox") {
     return (
@@ -141,7 +148,7 @@ function renderField(
           value={selectValue}
           onValueChange={(value) => setField(field.name, value)}
         >
-          <SelectTrigger id={field.name}>
+          <SelectTrigger id={field.name} className={error ? "border-destructive" : undefined}>
             <SelectValue placeholder={`Select ${field.label.toLowerCase()}`} />
           </SelectTrigger>
           <SelectContent>
@@ -152,6 +159,7 @@ function renderField(
             ))}
           </SelectContent>
         </Select>
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
       </div>
     );
   }
@@ -164,7 +172,9 @@ function renderField(
           id={field.name}
           value={String(values[field.name] ?? "")}
           onChange={(e) => setField(field.name, e.target.value)}
+          className={error ? "border-destructive" : undefined}
         />
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
       </div>
     );
   }
@@ -178,7 +188,10 @@ function renderField(
         step={field.step}
         value={String(values[field.name] ?? "")}
         onChange={(e) => setField(field.name, e.target.value)}
+        className={error ? "border-destructive" : undefined}
+        aria-invalid={Boolean(error)}
       />
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
     </div>
   );
 }
@@ -195,11 +208,16 @@ export function ProductFormDialog({
   submitLabel = "Save",
   full = false,
   lookups,
+  fieldErrors = {},
+  deletedConflict = null,
+  onRestoreDeleted,
+  isRestoring = false,
 }: ProductFormDialogProps) {
   const [values, setValues] = useState<Record<string, unknown>>({});
   const initializedForOpenRef = useRef(false);
   const resolvedInitialValues = initialValues ?? EMPTY_INITIAL_VALUES;
   const canViewCost = useCanViewProductCost();
+  const firstErrorField = Object.keys(fieldErrors)[0];
 
   const selectedCategory = useMemo(
     () => categories.find((category) => String(category.id) === String(values.category_id ?? "")),
@@ -351,6 +369,15 @@ export function ProductFormDialog({
     });
   };
 
+  useEffect(() => {
+    if (!firstErrorField) return;
+    const el = document.getElementById(firstErrorField);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      el.focus();
+    }
+  }, [firstErrorField, fieldErrors]);
+
   const handleSubmit = () => {
     const payload = cableMode
       ? cableFormValuesToProductPayload(values)
@@ -375,8 +402,30 @@ export function ProductFormDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
+        {deletedConflict ? (
+          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+            <p className="font-medium">{deletedConflict.message}</p>
+            <p className="mt-1 text-muted-foreground">
+              Archived: {deletedConflict.deletedProduct.name}
+              {deletedConflict.deletedProduct.brand ? ` · ${deletedConflict.deletedProduct.brand}` : ""}
+              {deletedConflict.deletedProduct.model ? ` / ${deletedConflict.deletedProduct.model}` : ""}
+            </p>
+            {onRestoreDeleted ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                disabled={isRestoring}
+                onClick={onRestoreDeleted}
+              >
+                {isRestoring ? "Restoring…" : "Restore archived product"}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="grid grid-cols-2 gap-4 py-2">
-          {fields.map((field) => renderField(field, values, setField))}
+          {fields.map((field) => renderField(field, values, setField, fieldErrors))}
           {(cableMode || batteryMode || inverterMode || panelMode || values.pricing_method === "per_watt") && margin !== null && (
             <div className="col-span-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
               Margin: <strong>{margin}%</strong>
@@ -387,7 +436,7 @@ export function ProductFormDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button className="bg-emerald-600 hover:bg-emerald-500" disabled={isSubmitting} onClick={handleSubmit}>
+          <Button className="bg-emerald-600 hover:bg-emerald-500" disabled={isSubmitting || isRestoring} onClick={handleSubmit}>
             {submitLabel}
           </Button>
         </DialogFooter>
