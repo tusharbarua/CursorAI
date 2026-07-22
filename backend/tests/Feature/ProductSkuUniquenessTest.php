@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Modules\Core\Models\AuditLog;
 use App\Modules\Inventory\Exceptions\DeletedProductSkuConflictException;
 use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductCategory;
 use App\Modules\Inventory\Services\ProductService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\InteractsWithApi;
 use Tests\TestCase;
@@ -64,6 +66,93 @@ class ProductSkuUniquenessTest extends TestCase
         $this->assertSame(1, Product::query()->where('organization_id', $org->id)->where('sku', 'INV-DUP-001')->count());
     }
 
+    public function test_uppercase_versus_lowercase_active_duplicate_is_rejected(): void
+    {
+        [, , $category] = $this->seedInventoryOrg();
+
+        $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => 'Inv-Case-01',
+            'name' => 'Cased SKU',
+            'selling_price' => 1,
+        ])->assertCreated()->assertJsonPath('data.sku', 'INV-CASE-01');
+
+        $response = $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => 'inv-case-01',
+            'name' => 'Lowercase duplicate',
+            'selling_price' => 2,
+        ]);
+
+        $response->assertStatus(422);
+        $this->assertNotEmpty(data_get($response->json(), 'errors.sku'));
+    }
+
+    public function test_leading_and_trailing_space_duplicates_are_rejected(): void
+    {
+        [, , $category] = $this->seedInventoryOrg();
+
+        $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => 'SPACE-SKU-1',
+            'name' => 'Base',
+            'selling_price' => 1,
+        ])->assertCreated();
+
+        $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => ' SPACE-SKU-1',
+            'name' => 'Leading space',
+            'selling_price' => 2,
+        ])->assertStatus(422)->assertJsonValidationErrors(['sku']);
+
+        $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => 'SPACE-SKU-1 ',
+            'name' => 'Trailing space',
+            'selling_price' => 3,
+        ])->assertStatus(422)->assertJsonValidationErrors(['sku']);
+    }
+
+    public function test_creation_normalizes_sku_to_uppercase_trimmed(): void
+    {
+        [, , $category] = $this->seedInventoryOrg();
+
+        $response = $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => '  abc-norm-1  ',
+            'name' => 'Normalized create',
+            'selling_price' => 1,
+        ]);
+
+        $response->assertCreated();
+        $response->assertJsonPath('data.sku', 'ABC-NORM-1');
+        $this->assertSame('ABC-NORM-1', Product::query()->find($response->json('data.id'))?->sku);
+    }
+
+    public function test_update_normalizes_sku(): void
+    {
+        [, , $category] = $this->seedInventoryOrg();
+
+        $create = $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => 'UPD-OLD',
+            'name' => 'Update me',
+            'selling_price' => 1,
+        ])->assertCreated();
+
+        $id = (int) $create->json('data.id');
+
+        $update = $this->putJson('/api/v1/inventory/products/'.$id, [
+            'sku' => '  upd-new  ',
+            'name' => 'Update me',
+        ]);
+
+        $update->assertOk();
+        $update->assertJsonPath('data.sku', 'UPD-NEW');
+        $this->assertSame('UPD-NEW', Product::query()->find($id)?->sku);
+    }
+
     public function test_soft_deleted_sku_returns_structured_conflict_instead_of_generic_failure(): void
     {
         [$org, , $category] = $this->seedInventoryOrg();
@@ -100,6 +189,32 @@ class ProductSkuUniquenessTest extends TestCase
         );
     }
 
+    public function test_deleted_product_lookup_is_case_insensitive(): void
+    {
+        [, , $category] = $this->seedInventoryOrg();
+
+        $create = $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => 'ARCH-CASE-1',
+            'name' => 'Archive case',
+            'selling_price' => 1,
+        ])->assertCreated();
+
+        $productId = (int) $create->json('data.id');
+        $this->deleteJson('/api/v1/inventory/products/'.$productId)->assertOk();
+
+        $response = $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => 'arch-case-1',
+            'name' => 'Recreate lowercase',
+            'selling_price' => 2,
+        ]);
+
+        $response->assertStatus(409);
+        $response->assertJsonPath('code', 'DELETED_PRODUCT_EXISTS');
+        $response->assertJsonPath('deleted_product.id', $productId);
+    }
+
     public function test_restore_preserves_product_id_and_clears_deleted_at(): void
     {
         [, , $category] = $this->seedInventoryOrg();
@@ -124,6 +239,109 @@ class ProductSkuUniquenessTest extends TestCase
             1,
             Product::query()->where('sku', 'INV-RESTORE-1')->whereNull('deleted_at')->count()
         );
+    }
+
+    public function test_restore_writes_audit_log(): void
+    {
+        [, , $category] = $this->seedInventoryOrg();
+
+        $create = $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => 'AUDIT-RESTORE-1',
+            'name' => 'Audit restore',
+            'selling_price' => 1,
+        ])->assertCreated();
+
+        $productId = (int) $create->json('data.id');
+        $this->deleteJson('/api/v1/inventory/products/'.$productId)->assertOk();
+        $this->postJson('/api/v1/inventory/products/'.$productId.'/restore')->assertOk();
+
+        $this->assertTrue(
+            AuditLog::query()
+                ->where('event', 'product.restored')
+                ->where('auditable_id', $productId)
+                ->exists()
+        );
+    }
+
+    public function test_restore_blocked_by_active_normalized_sku_conflict(): void
+    {
+        [$org, , $category] = $this->seedInventoryOrg();
+        $service = app(ProductService::class);
+
+        $archived = $service->create($org->id, [
+            'category_id' => $category->id,
+            'sku' => 'ARCHIVED-TEMP',
+            'name' => 'Will archive',
+            'selling_price' => 1,
+        ]);
+        $service->delete($archived);
+
+        $service->create($org->id, [
+            'category_id' => $category->id,
+            'sku' => 'RESTORE-BLOCK',
+            'name' => 'Active owner',
+            'selling_price' => 2,
+        ]);
+
+        // Legacy archived casing/spacing that normalizes to the active SKU.
+        Product::withTrashed()->whereKey($archived->id)->update(['sku' => ' restore-block ']);
+
+        $this->expectException(ValidationException::class);
+        $service->restore(Product::withTrashed()->findOrFail($archived->id));
+    }
+
+    public function test_restore_normalizes_sku(): void
+    {
+        [$org, , $category] = $this->seedInventoryOrg();
+        $service = app(ProductService::class);
+
+        $product = $service->create($org->id, [
+            'category_id' => $category->id,
+            'sku' => 'RESTORE-NORM',
+            'name' => 'Normalize on restore',
+            'selling_price' => 1,
+        ]);
+        $service->delete($product);
+
+        Product::withTrashed()->whereKey($product->id)->update(['sku' => '  restore-norm  ']);
+
+        $restored = $service->restore(Product::withTrashed()->findOrFail($product->id));
+        $this->assertSame('RESTORE-NORM', $restored->sku);
+    }
+
+    public function test_null_sku_on_create_auto_generates(): void
+    {
+        [, , $category] = $this->seedInventoryOrg();
+
+        $response = $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'name' => 'Auto SKU product',
+            'selling_price' => 1,
+        ]);
+
+        $response->assertCreated();
+        $sku = $response->json('data.sku');
+        $this->assertIsString($sku);
+        $this->assertNotSame('', $sku);
+        $this->assertSame(strtoupper($sku), $sku);
+    }
+
+    public function test_blank_sku_on_create_auto_generates(): void
+    {
+        [, , $category] = $this->seedInventoryOrg();
+
+        $response = $this->postJson('/api/v1/inventory/products', [
+            'category_id' => $category->id,
+            'sku' => '   ',
+            'name' => 'Blank SKU product',
+            'selling_price' => 1,
+        ]);
+
+        $response->assertCreated();
+        $sku = $response->json('data.sku');
+        $this->assertIsString($sku);
+        $this->assertNotSame('', trim($sku));
     }
 
     public function test_same_name_with_different_skus_is_allowed(): void

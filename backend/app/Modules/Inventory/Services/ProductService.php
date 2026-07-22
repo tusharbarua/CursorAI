@@ -15,8 +15,9 @@ use App\Support\BatteryProductSpecs;
 use App\Support\CableProductSpecs;
 use App\Support\InverterProductSpecs;
 use App\Support\PerMeterProductPricing;
-use App\Support\SolarPanelProductSpecs;
 use App\Support\ProductPricingMethod;
+use App\Support\ProductSku;
+use App\Support\SolarPanelProductSpecs;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -39,24 +40,26 @@ class ProductService
             ->count() + 1;
 
         do {
-            $sku = $prefix.'-'.str_pad((string) $sequence, 5, '0', STR_PAD_LEFT);
+            $sku = ProductSku::normalize($prefix.'-'.str_pad((string) $sequence, 5, '0', STR_PAD_LEFT));
             $exists = Product::withTrashed()
                 ->where('organization_id', $organizationId)
-                ->where('sku', $sku)
+                ->whereRaw('LOWER(BTRIM(sku)) = ?', [ProductSku::comparisonKey($sku)])
                 ->exists();
             $sequence++;
         } while ($exists);
 
-        return $sku;
+        return (string) $sku;
     }
 
     public function create(int $organizationId, array $data): Product
     {
         return DB::transaction(function () use ($organizationId, $data) {
-            if (empty($data['sku'])) {
+            $data['sku'] = ProductSku::normalize($data['sku'] ?? null);
+
+            if ($data['sku'] === null) {
                 $data['sku'] = $this->generateSku($organizationId, $data['category_id'] ?? null);
             } else {
-                $this->assertSkuAvailable($organizationId, (string) $data['sku']);
+                $this->assertSkuAvailable($organizationId, $data['sku']);
             }
 
             $data['organization_id'] = $organizationId;
@@ -69,12 +72,16 @@ class ProductService
     public function update(Product $product, array $data): Product
     {
         return DB::transaction(function () use ($product, $data) {
-            if (array_key_exists('sku', $data) && $data['sku'] !== null && $data['sku'] !== '') {
-                $this->assertSkuAvailable(
-                    (int) $product->organization_id,
-                    (string) $data['sku'],
-                    (int) $product->id
-                );
+            if (array_key_exists('sku', $data)) {
+                $data['sku'] = ProductSku::normalize($data['sku']);
+
+                if ($data['sku'] !== null) {
+                    $this->assertSkuAvailable(
+                        (int) $product->organization_id,
+                        $data['sku'],
+                        (int) $product->id
+                    );
+                }
             }
 
             $data = $this->applyCategoryDefaults(array_merge(
@@ -133,24 +140,32 @@ class ProductService
         }
 
         return DB::transaction(function () use ($product) {
-            $activeConflict = Product::query()
-                ->where('organization_id', $product->organization_id)
-                ->where('sku', $product->sku)
-                ->whereNull('deleted_at')
-                ->where('id', '!=', $product->id)
-                ->first();
+            $normalizedSku = ProductSku::normalize($product->sku);
+            $comparisonKey = ProductSku::comparisonKey($normalizedSku);
 
-            if ($activeConflict) {
-                throw ValidationException::withMessages([
-                    'sku' => [
-                        "Cannot restore: an active product already uses SKU {$product->sku}.",
-                    ],
-                ]);
+            if ($comparisonKey !== null) {
+                $activeConflict = Product::query()
+                    ->where('organization_id', $product->organization_id)
+                    ->whereNull('deleted_at')
+                    ->whereRaw('LOWER(BTRIM(sku)) = ?', [$comparisonKey])
+                    ->where('id', '!=', $product->id)
+                    ->first();
+
+                if ($activeConflict) {
+                    throw ValidationException::withMessages([
+                        'sku' => [
+                            "Cannot restore: an active product already uses SKU {$normalizedSku}.",
+                        ],
+                    ]);
+                }
             }
 
             $previousDeletedAt = $product->deleted_at?->toIso8601String();
             $product->restore();
-            $product->update(['is_active' => true]);
+            $product->update([
+                'is_active' => true,
+                'sku' => $normalizedSku,
+            ]);
 
             AuditService::logSensitiveAction(
                 event: 'product.restored',
@@ -171,15 +186,16 @@ class ProductService
      */
     public function assertSkuAvailable(int $organizationId, string $sku, ?int $ignoreProductId = null): void
     {
-        $sku = trim($sku);
-        if ($sku === '') {
+        $sku = ProductSku::normalize($sku);
+        $comparisonKey = ProductSku::comparisonKey($sku);
+        if ($comparisonKey === null) {
             return;
         }
 
         $active = Product::query()
             ->where('organization_id', $organizationId)
-            ->where('sku', $sku)
             ->whereNull('deleted_at')
+            ->whereRaw('LOWER(BTRIM(sku)) = ?', [$comparisonKey])
             ->when($ignoreProductId, fn ($q) => $q->where('id', '!=', $ignoreProductId))
             ->first();
 
@@ -191,7 +207,7 @@ class ProductService
 
         $deleted = Product::onlyTrashed()
             ->where('organization_id', $organizationId)
-            ->where('sku', $sku)
+            ->whereRaw('LOWER(BTRIM(sku)) = ?', [$comparisonKey])
             ->when($ignoreProductId, fn ($q) => $q->where('id', '!=', $ignoreProductId))
             ->first();
 

@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Read-only diagnosis of product SKU uniqueness / soft-delete conflicts.
  * Does not modify data or expose pricing.
+ *
+ * Comparisons use LOWER(BTRIM(sku)) so case and whitespace variants are treated as the same SKU.
  */
 class DiagnoseProductSkuUniquenessCommand extends Command
 {
@@ -55,25 +57,79 @@ class DiagnoseProductSkuUniquenessCommand extends Command
         $blankSku = DB::table('products')
             ->when($orgId, fn ($q) => $q->where('organization_id', $orgId))
             ->where(function ($q) {
-                $q->whereNull('sku')->orWhere('sku', '');
+                $q->whereNull('sku')
+                    ->orWhereRaw("BTRIM(sku) = ''");
             })
             ->count();
-        $this->line("Blank/null SKUs: {$blankSku}");
+        $this->line("Blank/null/whitespace-only SKUs: {$blankSku}");
+
+        $caseOrSpaceSku = DB::table('products')
+            ->when($orgId, fn ($q) => $q->where('organization_id', $orgId))
+            ->whereNotNull('sku')
+            ->whereRaw("BTRIM(sku) <> ''")
+            ->whereRaw("(sku <> BTRIM(sku) OR sku <> UPPER(sku))")
+            ->count();
+        $this->line("SKUs with leading/trailing spaces or lowercase characters: {$caseOrSpaceSku}");
 
         $activeDuplicates = DB::table('products')
-            ->select('organization_id', 'sku', DB::raw('COUNT(*) as cnt'))
+            ->select(
+                'organization_id',
+                DB::raw('LOWER(BTRIM(sku)) as normalized_sku'),
+                DB::raw('COUNT(*) as cnt')
+            )
             ->when($orgId, fn ($q) => $q->where('organization_id', $orgId))
             ->whereNull('deleted_at')
-            ->groupBy('organization_id', 'sku')
+            ->whereNotNull('sku')
+            ->whereRaw("BTRIM(sku) <> ''")
+            ->groupBy('organization_id', DB::raw('LOWER(BTRIM(sku))'))
             ->havingRaw('COUNT(*) > 1')
             ->orderByDesc('cnt')
             ->limit(50)
             ->get();
 
         $this->newLine();
-        $this->line('Active duplicate SKUs: '.$activeDuplicates->count().' groups (showing up to 50)');
+        $this->line(
+            'Active duplicate SKUs after trimming and case normalization: '
+            .$activeDuplicates->count().' groups (showing up to 50)'
+        );
         foreach ($activeDuplicates as $row) {
-            $this->line("  org={$row->organization_id} sku={$row->sku} count={$row->cnt}");
+            $this->line(
+                "  org={$row->organization_id} normalized_sku={$row->normalized_sku} count={$row->cnt}"
+            );
+        }
+
+        $activeArchiveShare = DB::table('products as deleted')
+            ->select(
+                'deleted.organization_id',
+                DB::raw('LOWER(BTRIM(deleted.sku)) as normalized_sku'),
+                DB::raw('COUNT(DISTINCT deleted.id) as archived_cnt')
+            )
+            ->when($orgId, fn ($q) => $q->where('deleted.organization_id', $orgId))
+            ->whereNotNull('deleted.deleted_at')
+            ->whereNotNull('deleted.sku')
+            ->whereRaw("BTRIM(deleted.sku) <> ''")
+            ->whereExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('products as active')
+                    ->whereColumn('active.organization_id', 'deleted.organization_id')
+                    ->whereNull('active.deleted_at')
+                    ->whereNotNull('active.sku')
+                    ->whereRaw('LOWER(BTRIM(active.sku)) = LOWER(BTRIM(deleted.sku))');
+            })
+            ->groupBy('deleted.organization_id', DB::raw('LOWER(BTRIM(deleted.sku))'))
+            ->orderBy('deleted.organization_id')
+            ->limit(50)
+            ->get();
+
+        $this->newLine();
+        $this->line(
+            'Active and archived products sharing a normalized SKU: '
+            .$activeArchiveShare->count().' groups (showing up to 50)'
+        );
+        foreach ($activeArchiveShare as $row) {
+            $this->line(
+                "  org={$row->organization_id} normalized_sku={$row->normalized_sku} archived_cnt={$row->archived_cnt}"
+            );
         }
 
         $blockingDeleted = DB::table('products as deleted')
@@ -86,12 +142,14 @@ class DiagnoseProductSkuUniquenessCommand extends Command
             )
             ->when($orgId, fn ($q) => $q->where('deleted.organization_id', $orgId))
             ->whereNotNull('deleted.deleted_at')
+            ->whereNotNull('deleted.sku')
+            ->whereRaw("BTRIM(deleted.sku) <> ''")
             ->whereExists(function ($q) {
                 $q->select(DB::raw(1))
                     ->from('products as active')
                     ->whereColumn('active.organization_id', 'deleted.organization_id')
-                    ->whereColumn('active.sku', 'deleted.sku')
-                    ->whereNull('active.deleted_at');
+                    ->whereNull('active.deleted_at')
+                    ->whereRaw('LOWER(BTRIM(active.sku)) = LOWER(BTRIM(deleted.sku))');
             })
             ->orderBy('deleted.organization_id')
             ->orderBy('deleted.sku')
@@ -113,12 +171,14 @@ class DiagnoseProductSkuUniquenessCommand extends Command
             ->select('deleted.organization_id', 'deleted.id', 'deleted.sku', 'deleted.name', 'deleted.deleted_at')
             ->when($orgId, fn ($q) => $q->where('deleted.organization_id', $orgId))
             ->whereNotNull('deleted.deleted_at')
+            ->whereNotNull('deleted.sku')
+            ->whereRaw("BTRIM(deleted.sku) <> ''")
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
                     ->from('products as active')
                     ->whereColumn('active.organization_id', 'deleted.organization_id')
-                    ->whereColumn('active.sku', 'deleted.sku')
-                    ->whereNull('active.deleted_at');
+                    ->whereNull('active.deleted_at')
+                    ->whereRaw('LOWER(BTRIM(active.sku)) = LOWER(BTRIM(deleted.sku))');
             })
             ->orderByDesc('deleted.deleted_at')
             ->limit(50)

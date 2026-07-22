@@ -2,9 +2,10 @@
 
 namespace App\Modules\Inventory\Requests;
 
+use App\Modules\Inventory\Models\Product;
 use App\Support\ProductAuthorization;
+use App\Support\ProductSku;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class UpdateProductRequest extends FormRequest
 {
@@ -34,6 +35,10 @@ class UpdateProductRequest extends FormRequest
             }
         }
 
+        if ($this->exists('sku')) {
+            $merged['sku'] = ProductSku::normalize($this->input('sku'));
+        }
+
         if ($merged !== []) {
             $this->merge($merged);
         }
@@ -43,20 +48,34 @@ class UpdateProductRequest extends FormRequest
     public function rules(): array
     {
         $organizationId = (int) $this->user()->organization_id;
-        /** @var \App\Modules\Inventory\Models\Product $product */
+        /** @var \App\Modules\Inventory\Models\Product|null $product */
         $product = $this->route('product');
+        $ignoreProductId = $product?->id;
 
         return [
             'category_id' => ['nullable', 'exists:product_categories,id'],
             'sku' => [
                 'sometimes',
+                'nullable',
                 'string',
                 'max:50',
-                Rule::unique('products', 'sku')
-                    ->where(function ($query) use ($organizationId) {
-                        $query->where('organization_id', $organizationId)->whereNull('deleted_at');
-                    })
-                    ->ignore($product?->id),
+                function (string $attribute, mixed $value, \Closure $fail) use ($organizationId, $ignoreProductId): void {
+                    $comparisonKey = ProductSku::comparisonKey(is_string($value) ? $value : null);
+                    if ($comparisonKey === null) {
+                        return;
+                    }
+
+                    $exists = Product::query()
+                        ->where('organization_id', $organizationId)
+                        ->whereNull('deleted_at')
+                        ->whereRaw('LOWER(BTRIM(sku)) = ?', [$comparisonKey])
+                        ->when($ignoreProductId, fn ($q) => $q->where('id', '!=', $ignoreProductId))
+                        ->exists();
+
+                    if ($exists) {
+                        $fail('An active product already uses SKU '.ProductSku::normalize($value).'.');
+                    }
+                },
             ],
             'name' => ['sometimes', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
@@ -131,11 +150,4 @@ class UpdateProductRequest extends FormRequest
         ];
     }
 
-    /** @return array<string, string> */
-    public function messages(): array
-    {
-        return [
-            'sku.unique' => 'An active product already uses SKU :input.',
-        ];
-    }
 }

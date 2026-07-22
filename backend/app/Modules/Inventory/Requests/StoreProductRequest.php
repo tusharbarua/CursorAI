@@ -2,15 +2,25 @@
 
 namespace App\Modules\Inventory\Requests;
 
+use App\Modules\Inventory\Models\Product;
 use App\Support\ProductAuthorization;
+use App\Support\ProductSku;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreProductRequest extends FormRequest
 {
     public function authorize(): bool
     {
         return ProductAuthorization::canManage($this->user());
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->exists('sku')) {
+            $this->merge([
+                'sku' => ProductSku::normalize($this->input('sku')),
+            ]);
+        }
     }
 
     /** @return array<string, mixed> */
@@ -24,9 +34,22 @@ class StoreProductRequest extends FormRequest
                 'nullable',
                 'string',
                 'max:50',
-                Rule::unique('products', 'sku')->where(function ($query) use ($organizationId) {
-                    $query->where('organization_id', $organizationId)->whereNull('deleted_at');
-                }),
+                function (string $attribute, mixed $value, \Closure $fail) use ($organizationId): void {
+                    $comparisonKey = ProductSku::comparisonKey(is_string($value) ? $value : null);
+                    if ($comparisonKey === null) {
+                        return;
+                    }
+
+                    $exists = Product::query()
+                        ->where('organization_id', $organizationId)
+                        ->whereNull('deleted_at')
+                        ->whereRaw('LOWER(BTRIM(sku)) = ?', [$comparisonKey])
+                        ->exists();
+
+                    if ($exists) {
+                        $fail('An active product already uses SKU '.ProductSku::normalize($value).'.');
+                    }
+                },
             ],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
@@ -104,7 +127,6 @@ class StoreProductRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'sku.unique' => 'An active product already uses SKU :input.',
             'name.required' => 'Product name is required.',
         ];
     }
