@@ -18,6 +18,10 @@ export type InvoiceType =
   | "credit_note"
   | "debit_note";
 
+export type InvoiceBillingType = "full" | "partial" | "final" | "detailed" | "adhoc";
+
+export type VatPricingMode = "exclusive" | "inclusive" | "zero";
+
 export type PaymentMethod =
   | "cash"
   | "bank_transfer"
@@ -39,6 +43,10 @@ export interface InvoiceLine {
   vat_amount?: number;
   line_total?: number;
   billing_category?: string | null;
+  manual_amount_override?: boolean;
+  calculated_line_total?: number | null;
+  override_line_total?: number | null;
+  override_reason?: string | null;
 }
 
 export interface InvoicePayment {
@@ -61,12 +69,22 @@ export interface Invoice {
   invoice_number: string;
   revision_number: number;
   invoice_type: InvoiceType;
+  invoice_billing_type?: InvoiceBillingType | null;
   billing_milestone?: string | null;
+  work_order_reference?: string | null;
+  work_order_date?: string | null;
   mushak_challan_no?: string | null;
   status: InvoiceStatus;
+  document_status?: string | null;
+  payment_status?: string | null;
   customer_id: number;
   customer?: Customer;
   quotation_id?: number | null;
+  approved_quotation_reference?: string | null;
+  approved_quotation_date?: string | null;
+  approved_contract_value?: number | null;
+  previously_invoiced_at_creation?: number | null;
+  remaining_billable_at_creation?: number | null;
   parent_invoice_id?: number | null;
   project_id?: number | null;
   invoice_date: string;
@@ -79,6 +97,8 @@ export interface Invoice {
   ait_amount?: number;
   vat_type?: string;
   vat_inclusive: boolean;
+  vat_pricing_mode?: VatPricingMode | null;
+  is_zero_vat?: boolean;
   total_amount: number;
   paid_amount: number;
   balance_amount: number;
@@ -92,6 +112,48 @@ export interface Invoice {
   payments?: InvoicePayment[];
   created_at?: string;
   updated_at?: string;
+}
+
+export interface BillableQuotationOption {
+  quotation_id: number;
+  quotation_number: string;
+  title?: string | null;
+  project_id?: number | null;
+  project_name?: string | null;
+  status: string;
+  outcome_status?: string | null;
+  approved_at?: string | null;
+  quotation_date?: string | null;
+  capacity_kw?: number | null;
+  vat_enabled: boolean;
+  vat_inclusive: boolean;
+  vat_rate: number;
+  vat_type?: string | null;
+  contract_value: number;
+  posted_invoiced: number;
+  draft_invoiced: number;
+  credit_notes: number;
+  remaining_billable: number;
+  label: string;
+}
+
+export interface CustomerBillingOverview {
+  commercial: {
+    approved_quotation_value: number;
+    sold_contract_value: number;
+    previously_invoiced: number;
+    current_draft_invoices: number;
+    unbilled_contract_value: number;
+  };
+  accounting: {
+    posted_invoice_value: number;
+    accounts_receivable: number;
+    amount_received: number;
+    customer_advance: number;
+    credit_notes: number;
+    refunds: number;
+    overdue_amount: number;
+  };
 }
 
 export interface InvoiceAgingSummary {

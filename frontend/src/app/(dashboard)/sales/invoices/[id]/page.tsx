@@ -37,15 +37,23 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { fetchInvoicePdfBlob, openPdfBlob } from "@/lib/invoice-api";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { useCanPerformAction } from "@/hooks/use-can-action";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
-import type { Invoice, InvoiceLine, RecordPaymentPayload } from "@/types/invoices";
+import type { Invoice, InvoiceLine, RecordPaymentPayload, VatPricingMode } from "@/types/invoices";
 
 export default function InvoiceDetailPage() {
   const params = useParams();
@@ -57,6 +65,9 @@ export default function InvoiceDetailPage() {
   const [emailTo, setEmailTo] = useState("");
   const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [notes, setNotes] = useState("");
+  const [workOrderReference, setWorkOrderReference] = useState("");
+  const [workOrderDate, setWorkOrderDate] = useState("");
+  const [vatMode, setVatMode] = useState<string>("exclusive");
   const canEditDraft = useCanPerformAction(ACTION_PERMISSIONS.invoice.update);
 
   const { data: invoice, isLoading } = useQuery({
@@ -72,6 +83,9 @@ export default function InvoiceDetailPage() {
       setLines(invoice.lines ?? []);
       setNotes(invoice.notes ?? "");
       setEmailTo(invoice.customer?.email ?? "");
+      setWorkOrderReference(invoice.work_order_reference ?? "");
+      setWorkOrderDate(invoice.work_order_date ?? "");
+      setVatMode(invoice.vat_pricing_mode ?? (invoice.vat_inclusive ? "inclusive" : invoice.vat_rate > 0 ? "exclusive" : "zero"));
     }
   }, [invoice]);
 
@@ -85,13 +99,22 @@ export default function InvoiceDetailPage() {
     mutationFn: () =>
       api.put(`/sales/invoices/${id}`, {
         notes,
-        lines: lines.map((l, i) => ({ ...l, line_number: i + 1 })),
+        work_order_reference: workOrderReference || null,
+        work_order_date: workOrderDate || null,
+        vat_pricing_mode: vatMode,
+        vat_inclusive: vatMode === "inclusive",
+        vat_rate: vatMode === "zero" ? 0 : invoice?.vat_rate ?? 15,
+        lines: lines.map((l, i) => ({
+          ...l,
+          line_number: i + 1,
+          vat_rate: vatMode === "zero" ? 0 : l.vat_rate ?? invoice?.vat_rate ?? 15,
+        })),
       }),
     onSuccess: () => {
       invalidate();
       toast.success("Invoice saved");
     },
-    onError: () => toast.error("Save failed"),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Save failed")),
   });
 
   const postMutation = useMutation({
@@ -100,7 +123,7 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Invoice posted to AR & accounting");
     },
-    onError: () => toast.error("Post failed"),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Post failed")),
   });
 
   const paymentMutation = useMutation({
@@ -111,7 +134,7 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Payment recorded");
     },
-    onError: () => toast.error("Payment failed"),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Payment failed")),
   });
 
   const emailMutation = useMutation({
@@ -121,7 +144,7 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Invoice emailed");
     },
-    onError: () => toast.error("Email failed"),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Email failed")),
   });
 
   const cancelMutation = useMutation({
@@ -235,7 +258,7 @@ export default function InvoiceDetailPage() {
         ))}
       </div>
 
-      <div className="grid gap-4 text-sm text-muted-foreground sm:grid-cols-4">
+      <div className="grid gap-4 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <span className="font-medium text-foreground">Invoice date:</span>{" "}
           {formatDate(invoice.invoice_date)}
@@ -251,6 +274,29 @@ export default function InvoiceDetailPage() {
         <div>
           <span className="font-medium text-foreground">Type:</span>{" "}
           <span className="capitalize">{invoice.invoice_type.replace(/_/g, " ")}</span>
+        </div>
+        {invoice.approved_quotation_reference && (
+          <div>
+            <span className="font-medium text-foreground">Approved quotation:</span>{" "}
+            {invoice.approved_quotation_reference}
+            {invoice.approved_quotation_date ? ` · ${formatDate(invoice.approved_quotation_date)}` : ""}
+          </div>
+        )}
+        {invoice.approved_contract_value != null && (
+          <div>
+            <span className="font-medium text-foreground">Contract value:</span>{" "}
+            {formatBdt(invoice.approved_contract_value)}
+          </div>
+        )}
+        {invoice.remaining_billable_at_creation != null && (
+          <div>
+            <span className="font-medium text-foreground">Remaining at create:</span>{" "}
+            {formatBdt(invoice.remaining_billable_at_creation)}
+          </div>
+        )}
+        <div>
+          <span className="font-medium text-foreground">VAT mode:</span>{" "}
+          <span className="capitalize">{(invoice.vat_pricing_mode ?? "—").replace(/_/g, " ")}</span>
         </div>
       </div>
 
@@ -270,6 +316,43 @@ export default function InvoiceDetailPage() {
         </TabsList>
 
         <TabsContent value="details" className="space-y-4">
+          <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-2">
+              <Label>Work order reference</Label>
+              <Input
+                value={workOrderReference}
+                onChange={(e) => setWorkOrderReference(e.target.value)}
+                disabled={!isDraft || !canEditDraft}
+                placeholder="WO-…"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Work order date</Label>
+              <Input
+                type="date"
+                value={workOrderDate || ""}
+                onChange={(e) => setWorkOrderDate(e.target.value)}
+                disabled={!isDraft || !canEditDraft}
+              />
+            </div>
+            <div className="space-y-2 sm:col-span-2">
+              <Label>VAT pricing mode</Label>
+              <Select
+                value={vatMode}
+                onValueChange={(v) => setVatMode(v as VatPricingMode)}
+                disabled={!isDraft || !canEditDraft}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="exclusive">Exclusive (VAT on top)</SelectItem>
+                  <SelectItem value="inclusive">Inclusive (VAT in price)</SelectItem>
+                  <SelectItem value="zero">Zero VAT</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
           <div className="rounded-lg border">
             <Table>
               <TableHeader>
