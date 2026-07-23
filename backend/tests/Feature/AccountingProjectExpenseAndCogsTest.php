@@ -151,6 +151,9 @@ class AccountingProjectExpenseAndCogsTest extends TestCase
             'invoice_date' => '2026-06-12',
             'due_date' => '2026-06-30',
             'status' => 'draft',
+            'document_status' => 'draft',
+            'vat_pricing_mode' => 'zero',
+            'vat_rate' => 0,
             'subtotal' => 25000,
             'discount_amount' => 0,
             'vat_amount' => 0,
@@ -161,7 +164,22 @@ class AccountingProjectExpenseAndCogsTest extends TestCase
             'created_by' => $admin->id,
         ]);
 
-        $posted = app(InvoiceService::class)->postInvoice($invoice, $admin->id);
+        \App\Modules\Sales\Models\InvoiceLine::query()->create([
+            'organization_id' => $org->id,
+            'invoice_id' => $invoice->id,
+            'line_number' => 1,
+            'sort_order' => 1,
+            'description' => 'Service invoice without COGS',
+            'quantity' => 1,
+            'unit' => 'Job',
+            'unit_price' => 25000,
+            'discount_amount' => 0,
+            'vat_rate' => 0,
+            'vat_amount' => 0,
+            'line_total' => 25000,
+        ]);
+
+        $posted = app(InvoiceService::class)->postInvoice($invoice->fresh(), $admin->id);
 
         $this->assertNotNull($posted->journal_entry_id);
         $this->assertSame(0, JournalEntry::query()
