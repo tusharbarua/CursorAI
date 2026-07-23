@@ -15,7 +15,7 @@ class FinancialYear extends Model
 
     protected $fillable = [
         'organization_id', 'name', 'code', 'start_date', 'end_date',
-        'is_active', 'is_closed', 'closed_at', 'closed_by',
+        'is_active', 'is_closed', 'closed_at', 'closed_by', 'created_by',
     ];
 
     protected function casts(): array
@@ -27,6 +27,11 @@ class FinancialYear extends Model
             'is_closed' => 'boolean',
             'closed_at' => 'datetime',
         ];
+    }
+
+    public function createdByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
     }
 
     public function closedByUser(): BelongsTo

@@ -4,77 +4,216 @@ namespace App\Modules\Core\Controllers\Api\V1;
 
 use App\Http\Controllers\Api\V1\ApiController;
 use App\Modules\Accounting\Models\FiscalPeriod;
-use App\Modules\Accounting\Services\AccountingPeriodService;
+use App\Modules\Accounting\Models\JournalEntry;
+use App\Modules\Accounting\Services\FinancialYearService;
 use App\Modules\Core\Models\FinancialYear;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 
 class FinancialYearController extends ApiController
 {
+    public function __construct(
+        protected FinancialYearService $years
+    ) {}
+
     public function index(Request $request): JsonResponse
     {
         $years = FinancialYear::query()
             ->where('organization_id', $request->user()->organization_id)
-            ->with('fiscalPeriods')
+            ->with(['fiscalPeriods', 'closedByUser:id,name'])
+            ->when(
+                \Illuminate\Support\Facades\Schema::hasColumn('financial_years', 'created_by'),
+                fn ($q) => $q->with('createdByUser:id,name')
+            )
+            ->withCount('fiscalPeriods')
             ->orderByDesc('start_date')
-            ->get();
+            ->get()
+            ->map(function (FinancialYear $year) {
+                $journalCount = JournalEntry::query()
+                    ->where('organization_id', $year->organization_id)
+                    ->where('financial_year_id', $year->id)
+                    ->count();
+
+                $periods = $year->fiscalPeriods->map(function (FiscalPeriod $period) use ($year) {
+                    $postedJournals = JournalEntry::query()
+                        ->where('organization_id', $year->organization_id)
+                        ->where('financial_year_id', $year->id)
+                        ->whereDate('entry_date', '>=', $period->start_date)
+                        ->whereDate('entry_date', '<=', $period->end_date)
+                        ->where('status', 'posted')
+                        ->count();
+
+                    return [
+                        'id' => $period->id,
+                        'name' => $period->name,
+                        'period_number' => $period->period_number,
+                        'start_date' => $period->start_date?->toDateString(),
+                        'end_date' => $period->end_date?->toDateString(),
+                        'is_closed' => (bool) $period->is_closed,
+                        'status' => $period->is_closed ? 'closed' : 'open',
+                        'posted_journals' => $postedJournals,
+                        'closed_at' => $period->closed_at?->toIso8601String(),
+                        'closed_by' => $period->closed_by,
+                    ];
+                })->values();
+
+                return [
+                    'id' => $year->id,
+                    'name' => $year->name,
+                    'code' => $year->code,
+                    'start_date' => $year->start_date?->toDateString(),
+                    'end_date' => $year->end_date?->toDateString(),
+                    'is_active' => (bool) $year->is_active,
+                    'is_closed' => (bool) $year->is_closed,
+                    'status' => $year->is_closed ? 'closed' : ($year->is_active ? 'active' : 'inactive'),
+                    'periods_count' => (int) ($year->fiscal_periods_count ?? $periods->count()),
+                    'journal_count' => $journalCount,
+                    'created_by' => $year->created_by ?? null,
+                    'created_by_name' => $year->relationLoaded('createdByUser')
+                        ? ($year->createdByUser?->name)
+                        : null,
+                    'closed_by' => $year->closed_by,
+                    'closed_by_name' => $year->closedByUser?->name,
+                    'closed_at' => $year->closed_at?->toIso8601String(),
+                    'periods' => $periods,
+                ];
+            });
 
         return $this->success($years);
     }
 
-    public function store(Request $request, AccountingPeriodService $periods): JsonResponse
+    public function show(Request $request, FinancialYear $financialYear): JsonResponse
+    {
+        $this->authorizeOrg($request, $financialYear);
+        $payload = $this->index($request)->getData(true);
+
+        $match = collect($payload['data'] ?? [])->firstWhere('id', $financialYear->id);
+
+        return $this->success($match ?: $financialYear->load('fiscalPeriods'));
+    }
+
+    public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'name' => 'required|string|max:100',
-            'code' => 'required|string|max:20',
+            'code' => 'nullable|string|max:20',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after:start_date',
             'is_active' => 'boolean',
         ]);
 
-        if ($request->boolean('is_active', true)) {
-            FinancialYear::where('organization_id', $request->user()->organization_id)
-                ->update(['is_active' => false]);
+        try {
+            $year = $this->years->create(
+                (int) $request->user()->organization_id,
+                $validated,
+                (int) $request->user()->id
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
         }
 
-        $year = FinancialYear::create([
-            ...collect($validated)->except('is_active')->all(),
-            'organization_id' => $request->user()->organization_id,
-            'is_active' => $request->boolean('is_active', true),
-        ]);
+        return $this->success($year, 'Financial year created', 201);
+    }
 
-        $periods->ensurePeriodsForFinancialYear($year);
+    public function activate(Request $request, FinancialYear $financialYear): JsonResponse
+    {
+        $this->authorizeOrg($request, $financialYear);
 
-        return $this->success($year->load('fiscalPeriods'), 'Financial year created', 201);
+        try {
+            $year = $this->years->activate($financialYear, (int) $request->user()->id);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success($year, 'Financial year activated');
+    }
+
+    public function deactivate(Request $request, FinancialYear $financialYear): JsonResponse
+    {
+        $this->authorizeOrg($request, $financialYear);
+
+        try {
+            $year = $this->years->deactivate($financialYear, (int) $request->user()->id);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success($year, 'Financial year deactivated');
     }
 
     public function close(Request $request, FinancialYear $financialYear): JsonResponse
     {
-        if ($financialYear->is_closed) {
-            return $this->error('Financial year is already closed', 422);
+        $this->authorizeOrg($request, $financialYear);
+
+        try {
+            $year = $this->years->close($financialYear, (int) $request->user()->id);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
         }
 
-        $financialYear->update([
-            'is_closed' => true,
-            'is_active' => false,
-            'closed_at' => now(),
-            'closed_by' => $request->user()->id,
-        ]);
+        return $this->success($year, 'Financial year closed');
+    }
 
-        FiscalPeriod::where('financial_year_id', $financialYear->id)
-            ->update(['is_closed' => true, 'closed_at' => now(), 'closed_by' => $request->user()->id]);
+    public function generatePeriods(Request $request, FinancialYear $financialYear): JsonResponse
+    {
+        $this->authorizeOrg($request, $financialYear);
 
-        return $this->success($financialYear->fresh(), 'Financial year closed');
+        try {
+            $periods = $this->years->generatePeriods($financialYear);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success([
+            'financial_year_id' => $financialYear->id,
+            'periods' => $periods,
+            'count' => count($periods),
+        ], 'Accounting periods ensured');
     }
 
     public function closePeriod(Request $request, FiscalPeriod $fiscalPeriod): JsonResponse
     {
-        $fiscalPeriod->update([
-            'is_closed' => true,
-            'closed_at' => now(),
-            'closed_by' => $request->user()->id,
+        if ((int) $fiscalPeriod->organization_id !== (int) $request->user()->organization_id) {
+            return $this->error('Fiscal period not found', 404);
+        }
+
+        try {
+            $period = $this->years->closePeriod($fiscalPeriod, (int) $request->user()->id);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success($period, 'Fiscal period closed');
+    }
+
+    public function reopenPeriod(Request $request, FiscalPeriod $fiscalPeriod): JsonResponse
+    {
+        if ((int) $fiscalPeriod->organization_id !== (int) $request->user()->organization_id) {
+            return $this->error('Fiscal period not found', 404);
+        }
+
+        $validated = $request->validate([
+            'reason' => 'required|string|min:3|max:500',
         ]);
 
-        return $this->success($fiscalPeriod->fresh(), 'Fiscal period closed');
+        try {
+            $period = $this->years->reopenPeriod(
+                $fiscalPeriod,
+                (int) $request->user()->id,
+                $validated['reason']
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success($period, 'Fiscal period reopened');
+    }
+
+    protected function authorizeOrg(Request $request, FinancialYear $financialYear): void
+    {
+        if ((int) $financialYear->organization_id !== (int) $request->user()->organization_id) {
+            abort(404);
+        }
     }
 }

@@ -13,6 +13,7 @@ use App\Modules\Sales\Requests\UpdateInvoiceRequest;
 use App\Modules\Sales\Services\InvoiceMailService;
 use App\Modules\Sales\Services\InvoicePaymentService;
 use App\Modules\Sales\Services\InvoicePdfService;
+use App\Modules\Sales\Services\InvoicePostingReadinessService;
 use App\Modules\Sales\Services\InvoiceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,8 @@ class InvoiceController extends ApiController
         protected InvoiceService $invoices,
         protected InvoicePaymentService $payments,
         protected InvoicePdfService $pdf,
-        protected InvoiceMailService $mail
+        protected InvoiceMailService $mail,
+        protected InvoicePostingReadinessService $postingReadiness
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -97,6 +99,13 @@ class InvoiceController extends ApiController
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         }
+    }
+
+    public function postingReadiness(Invoice $invoice): JsonResponse
+    {
+        return $this->success($this->postingReadiness->assess(
+            $this->invoices->loadFull($invoice)
+        ));
     }
 
     public function pdf(Invoice $invoice): Response|JsonResponse
