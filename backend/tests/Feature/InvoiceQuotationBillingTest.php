@@ -415,18 +415,177 @@ class InvoiceQuotationBillingTest extends TestCase
         $this->assertSame([$kept->id], $ids);
     }
 
+    public function test_diamond_probashi_tower_fifteen_kw_relationship_zero_vat_case_a_then_post(): void
+    {
+        [$org, $admin] = $this->seedInvoiceActorWithoutCustomer();
+
+        $customer = \App\Modules\Sales\Models\Customer::query()->create([
+            'organization_id' => $org->id,
+            'code' => 'C-DPT-'.uniqid(),
+            'name' => 'Diamond Probashi Tower',
+            'phone' => '01700000001',
+            'status' => 'active',
+            'opening_balance' => 0,
+            'currency' => 'BDT',
+        ]);
+
+        $otherCustomer = $this->makeCustomer($org->id);
+        $otherCustomer->update(['name' => 'Other Customer Ltd']);
+
+        $project = \App\Modules\Projects\Models\Project::query()->create([
+            'organization_id' => $org->id,
+            'project_code' => 'PRJ-15KW-'.uniqid(),
+            'name' => '15 KW Rooftop Solar',
+            'customer_id' => $customer->id,
+            'project_type' => 'commercial',
+            'status' => 'active',
+            'current_stage' => 'installation',
+            'stage_number' => 1,
+            'created_by' => $admin->id,
+        ]);
+
+        // Same project name under a different customer must not leak into this customer's billable list.
+        \App\Modules\Projects\Models\Project::query()->create([
+            'organization_id' => $org->id,
+            'project_code' => 'PRJ-OTHER-'.uniqid(),
+            'name' => '15 KW Rooftop Solar',
+            'customer_id' => $otherCustomer->id,
+            'project_type' => 'commercial',
+            'status' => 'active',
+            'current_stage' => 'installation',
+            'stage_number' => 1,
+            'created_by' => $admin->id,
+        ]);
+
+        $quotation = $this->makeQuotation(
+            $org->id,
+            $customer->id,
+            $admin->id,
+            'approved',
+            1200000,
+            vatEnabled: false,
+            projectId: $project->id
+        );
+
+        $foundCustomer = \App\Modules\Sales\Models\Customer::query()
+            ->whereRaw('LOWER(name) LIKE ?', ['%diamond probashi tower%'])
+            ->first();
+        $this->assertNotNull($foundCustomer);
+        $this->assertSame($customer->id, $foundCustomer->id);
+
+        $foundProject = \App\Modules\Projects\Models\Project::query()
+            ->where('customer_id', $customer->id)
+            ->whereRaw('LOWER(name) LIKE ?', ['%15 kw rooftop solar%'])
+            ->first();
+        $this->assertNotNull($foundProject);
+        $this->assertSame($project->id, $foundProject->id);
+
+        $billable = $this->getJson('/api/v1/sales/invoices/billable-quotations?customer_id='.$customer->id);
+        $billable->assertOk();
+        $this->assertSame([$quotation->id], collect($billable->json('data'))->pluck('quotation_id')->all());
+        $this->assertStringContainsString('15 KW Rooftop Solar', (string) data_get($billable->json(), 'data.0.label'));
+
+        $overview = app(QuotationBillingService::class)->customerBillingOverview($org->id, $customer->id);
+        $this->assertEquals(1200000, $overview['commercial']['unbilled_contract_value']);
+        $this->assertEquals(0, $overview['accounting']['accounts_receivable']);
+        $this->assertArrayNotHasKey('refunds', $overview['accounting']);
+
+        $invoice = app(InvoiceService::class)->create($org->id, $admin->id, [
+            'customer_id' => $customer->id,
+            'quotation_id' => $quotation->id,
+            'invoice_billing_type' => 'full',
+            'invoice_date' => '2026-07-22',
+            'vat_pricing_mode' => 'zero',
+        ]);
+
+        $this->assertSame('15 KW Rooftop Solar Project', $invoice->lines->first()->description);
+        $this->assertEquals(1, (float) $invoice->lines->first()->quantity);
+        $this->assertSame('Job', $invoice->lines->first()->unit);
+        $this->assertEquals(1200000, (float) $invoice->lines->first()->unit_price);
+        $this->assertEquals(0, (float) $invoice->vat_amount);
+        $this->assertEquals(1200000, (float) $invoice->total_amount);
+        $this->assertNull($invoice->journal_entry_id);
+        $this->assertEquals(0, app(QuotationBillingService::class)->customerBillingOverview($org->id, $customer->id)['accounting']['accounts_receivable']);
+
+        $submitted = app(InvoiceService::class)->submit($invoice, $admin->id);
+        $this->assertSame('submitted', $submitted->document_status);
+        $approved = app(InvoiceService::class)->approve($submitted, $admin->id);
+        $this->assertSame('approved', $approved->document_status);
+        $this->assertNull($approved->journal_entry_id);
+
+        $posted = app(InvoiceService::class)->postInvoice($approved, $admin->id);
+        $this->assertNotNull($posted->journal_entry_id);
+        $this->assertSame('posted', $posted->document_status);
+        $this->assertEquals(1200000, (float) $posted->balance_amount);
+
+        $lines = JournalEntryLine::query()->where('journal_entry_id', $posted->journal_entry_id)->get();
+        $this->assertTrue($lines->contains(fn ($l) => (float) $l->debit > 0 && (int) $l->customer_id === $customer->id));
+        $this->assertFalse($lines->contains(fn ($l) => str_contains(strtolower((string) $l->description), 'output vat')));
+        $this->assertEquals(round($lines->sum('debit'), 4), round($lines->sum('credit'), 4));
+
+        $after = app(QuotationBillingService::class)->customerBillingOverview($org->id, $customer->id);
+        $this->assertEquals(1200000, $after['accounting']['posted_invoice_value']);
+        $this->assertEquals(1200000, $after['accounting']['accounts_receivable']);
+        $this->assertEquals(0, $after['commercial']['unbilled_contract_value']);
+    }
+
+    public function test_diagnose_command_accepts_customer_and_project_name_options(): void
+    {
+        [$org, $admin] = $this->seedInvoiceActorWithoutCustomer();
+        $customer = \App\Modules\Sales\Models\Customer::query()->create([
+            'organization_id' => $org->id,
+            'code' => 'C-DPT2-'.uniqid(),
+            'name' => 'Diamond Probashi Tower',
+            'phone' => '01700000002',
+            'status' => 'active',
+            'opening_balance' => 0,
+            'currency' => 'BDT',
+        ]);
+        $project = \App\Modules\Projects\Models\Project::query()->create([
+            'organization_id' => $org->id,
+            'project_code' => 'PRJ-DPT-'.uniqid(),
+            'name' => '15 KW Rooftop Solar',
+            'customer_id' => $customer->id,
+            'project_type' => 'commercial',
+            'status' => 'active',
+            'current_stage' => 'installation',
+            'stage_number' => 1,
+            'created_by' => $admin->id,
+        ]);
+        $this->makeQuotation($org->id, $customer->id, $admin->id, 'approved', 1200000, vatEnabled: false, projectId: $project->id);
+
+        $this->artisan('invoices:diagnose-quotation-billing', [
+            '--customer-name' => 'Diamond Probashi Tower',
+            '--project-name' => '15 KW Rooftop Solar',
+            '--organization' => $org->id,
+        ])->assertSuccessful()
+            ->expectsOutputToContain('CLASSIFICATION: Case A')
+            ->expectsOutputToContain('Diamond Probashi Tower')
+            ->expectsOutputToContain('15 KW Rooftop Solar');
+    }
+
     /**
      * @return array{0: \App\Modules\Core\Models\Organization, 1: \App\Modules\Core\Models\User, 2: \App\Modules\Sales\Models\Customer}
      */
     private function seedInvoiceActor(): array
     {
+        [$org, $admin] = $this->seedInvoiceActorWithoutCustomer();
+        $customer = $this->makeCustomer($org->id);
+
+        return [$org, $admin, $customer];
+    }
+
+    /**
+     * @return array{0: \App\Modules\Core\Models\Organization, 1: \App\Modules\Core\Models\User}
+     */
+    private function seedInvoiceActorWithoutCustomer(): array
+    {
         $org = $this->seedAccountingOrg();
         $admin = $this->actingAsRole('accounts', $org, true);
         Sanctum::actingAs($admin);
         app()->instance('current_organization_id', $org->id);
-        $customer = $this->makeCustomer($org->id);
 
-        return [$org, $admin, $customer];
+        return [$org, $admin];
     }
 
     private function makeQuotation(
@@ -437,7 +596,8 @@ class InvoiceQuotationBillingTest extends TestCase
         float $total,
         bool $vatEnabled = true,
         float $vatRate = 15,
-        bool $vatInclusive = false
+        bool $vatInclusive = false,
+        ?int $projectId = null
     ): Quotation {
         $subtotal = $vatEnabled
             ? ($vatInclusive ? round($total / (1 + $vatRate / 100), 4) : round($total / (1 + $vatRate / 100), 4))
@@ -458,6 +618,7 @@ class InvoiceQuotationBillingTest extends TestCase
             'organization_id' => $orgId,
             'quotation_number' => 'QTN-'.uniqid(),
             'customer_id' => $customerId,
+            'project_id' => $projectId,
             'title' => '15 kW Rooftop Solar Project',
             'quotation_date' => '2026-07-01',
             'status' => $status,

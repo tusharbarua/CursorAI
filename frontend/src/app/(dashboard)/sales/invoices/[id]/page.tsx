@@ -14,7 +14,7 @@ import {
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { InvoicePdfPreview } from "@/components/invoices/invoice-pdf-preview";
-import { InvoiceStatusBadge } from "@/components/invoices/invoice-status-badge";
+import { InvoiceDocumentStatusBadge, InvoicePaymentStatusBadge } from "@/components/invoices/invoice-status-badge";
 import { PaymentReceiveModal } from "@/components/invoices/payment-receive-modal";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
@@ -126,6 +126,24 @@ export default function InvoiceDetailPage() {
     onError: (error) => toast.error(getApiErrorMessage(error, "Post failed")),
   });
 
+  const submitMutation = useMutation({
+    mutationFn: () => api.post(`/sales/invoices/${id}/submit`),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Invoice submitted");
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Submit failed")),
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: () => api.post(`/sales/invoices/${id}/approve`),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Invoice approved (no journal yet)");
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Approve failed")),
+  });
+
   const paymentMutation = useMutation({
     mutationFn: (payload: RecordPaymentPayload) =>
       api.post(`/sales/invoices/${id}/payments`, payload),
@@ -172,8 +190,37 @@ export default function InvoiceDetailPage() {
   const addLine = () =>
     setLines([
       ...lines,
-      { description: "", quantity: 1, unit: "pcs", unit_price: 0, vat_rate: invoice?.vat_rate ?? 15 },
+      {
+        description: "",
+        quantity: 1,
+        unit: "pcs",
+        unit_price: 0,
+        vat_rate: invoice?.vat_rate ?? 15,
+        sort_order: lines.length + 1,
+        line_number: lines.length + 1,
+      },
     ]);
+
+  const duplicateLine = (idx: number) => {
+    const source = lines[idx];
+    if (!source) return;
+    const copy = {
+      ...source,
+      id: undefined,
+      line_number: lines.length + 1,
+      sort_order: lines.length + 1,
+    };
+    setLines([...lines.slice(0, idx + 1), copy, ...lines.slice(idx + 1)]);
+  };
+
+  const moveLine = (idx: number, direction: -1 | 1) => {
+    const target = idx + direction;
+    if (target < 0 || target >= lines.length) return;
+    const next = [...lines];
+    const [row] = next.splice(idx, 1);
+    next.splice(target, 0, row);
+    setLines(next.map((line, i) => ({ ...line, line_number: i + 1, sort_order: i + 1 })));
+  };
 
   if (isLoading || !invoice) {
     return (
@@ -193,7 +240,30 @@ export default function InvoiceDetailPage() {
         description={`${invoice.customer?.name ?? "Customer"} · Mushak ${invoice.mushak_challan_no ?? "—"}`}
       >
         <div className="flex flex-wrap gap-2">
-          <InvoiceStatusBadge status={invoice.status} />
+          <InvoiceDocumentStatusBadge status={invoice.document_status ?? invoice.status} />
+          <InvoicePaymentStatusBadge status={invoice.payment_status ?? (invoice.status === "draft" ? "unpaid" : invoice.status)} />
+          <PermissionGate action={ACTION_PERMISSIONS.invoice.update}>
+            {isDraft && (invoice.document_status ?? "draft") === "draft" && (
+              <Button
+                variant="outline"
+                onClick={() => submitMutation.mutate()}
+                disabled={submitMutation.isPending}
+              >
+                Submit
+              </Button>
+            )}
+          </PermissionGate>
+          <PermissionGate action={ACTION_PERMISSIONS.invoice.post}>
+            {(invoice.document_status === "submitted" || invoice.document_status === "draft") && !invoice.posted_at && (
+              <Button
+                variant="outline"
+                onClick={() => approveMutation.mutate()}
+                disabled={approveMutation.isPending}
+              >
+                Approve
+              </Button>
+            )}
+          </PermissionGate>
           <PermissionGate action={ACTION_PERMISSIONS.invoice.post}>
             {isDraft && (
               <Button
@@ -463,13 +533,24 @@ export default function InvoiceDetailPage() {
                     </TableCell>
                     {isDraft && canEditDraft && (
                       <TableCell>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                        >
-                          <Trash2 className="h-4 w-4 text-red-500" />
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          <Button variant="ghost" size="icon" onClick={() => moveLine(idx, -1)} title="Move up">
+                            ↑
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => moveLine(idx, 1)} title="Move down">
+                            ↓
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => duplicateLine(idx)} title="Duplicate">
+                            <Plus className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                          >
+                            <Trash2 className="h-4 w-4 text-red-500" />
+                          </Button>
+                        </div>
                       </TableCell>
                     )}
                   </TableRow>

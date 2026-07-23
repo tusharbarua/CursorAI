@@ -148,6 +148,50 @@ class InvoiceController extends ApiController
         }
     }
 
+    public function submit(Request $request, Invoice $invoice): JsonResponse
+    {
+        try {
+            return $this->success(
+                new InvoiceResource($this->invoices->submit($invoice, $request->user()->id)),
+                'Invoice submitted'
+            );
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function approve(Request $request, Invoice $invoice): JsonResponse
+    {
+        try {
+            return $this->success(
+                new InvoiceResource($this->invoices->approve($invoice, $request->user()->id)),
+                'Invoice approved'
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function reject(Request $request, Invoice $invoice): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        try {
+            return $this->success(
+                new InvoiceResource($this->invoices->reject($invoice, $request->user()->id, $data['reason'])),
+                'Invoice rejected'
+            );
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
     public function pdf(Invoice $invoice): Response|JsonResponse
     {
         $cacheKey = "invoice_pdf:{$invoice->organization_id}:{$invoice->id}";

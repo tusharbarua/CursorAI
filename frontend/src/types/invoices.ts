@@ -33,6 +33,7 @@ export type PaymentMethod =
 export interface InvoiceLine {
   id?: number;
   line_number?: number;
+  sort_order?: number | null;
   description: string;
   product_id?: number | null;
   quantity: number;
@@ -151,8 +152,9 @@ export interface CustomerBillingOverview {
     amount_received: number;
     customer_advance: number;
     credit_notes: number;
-    refunds: number;
+    balance_due?: number;
     overdue_amount: number;
+    refunds?: number | null;
   };
 }
 

@@ -202,8 +202,9 @@ export interface ProjectFinancialSummary {
     amount_received: number;
     customer_advance: number;
     credit_notes: number;
-    refunds: number;
+    balance_due?: number;
     overdue_amount: number;
+    refunds?: number | null;
   };
 }
 

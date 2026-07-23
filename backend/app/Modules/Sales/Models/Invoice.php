@@ -31,6 +31,8 @@ class Invoice extends Model
         'delivery_challan_id', 'credit_note_id', 'debit_note_id', 'notes',
         'over_invoice_override_reason', 'over_invoice_override_by', 'over_invoice_override_at',
         'vat_mode_override_reason', 'cancelled_reason', 'cancelled_by', 'cancelled_at', 'created_by',
+        'submitted_by', 'submitted_at', 'approved_by', 'approved_at', 'rejected_by', 'rejected_at',
+        'rejection_reason', 'posted_by', 'approved_project_name',
     ];
 
     protected function casts(): array
@@ -44,6 +46,9 @@ class Invoice extends Model
             'vat_inclusive' => 'boolean',
             'posted_at' => 'datetime',
             'sent_at' => 'datetime',
+            'submitted_at' => 'datetime',
+            'approved_at' => 'datetime',
+            'rejected_at' => 'datetime',
             'over_invoice_override_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ]);
@@ -86,7 +91,7 @@ class Invoice extends Model
 
     public function lines(): HasMany
     {
-        return $this->hasMany(InvoiceLine::class)->orderBy('line_number');
+        return $this->hasMany(InvoiceLine::class)->orderBy('sort_order')->orderBy('line_number');
     }
 
     public function payments(): HasMany

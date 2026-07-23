@@ -262,7 +262,7 @@ class ProjectService
                 'amount_received' => $paidTotal,
                 'customer_advance' => 0.0,
                 'credit_notes' => 0.0,
-                'refunds' => 0.0,
+                'balance_due' => $outstanding,
                 'overdue_amount' => (float) $postedInvoices->where('status', 'overdue')->sum('balance_amount'),
             ],
             'contract_value' => $contractValue,

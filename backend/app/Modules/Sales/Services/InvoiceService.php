@@ -136,6 +136,8 @@ class InvoiceService
                 $data['approved_quotation_version_id'] = $data['approved_quotation_version_id']
                     ?? $this->billing->latestVersionId($quotation);
                 $data['approved_quotation_reference'] = $quotation->quotation_number;
+                $project = $quotation->project ?? $quotation->convertedProject;
+                $data['approved_project_name'] = $project?->name;
                 $data['approved_quotation_date'] = $quotation->approved_at?->toDateString()
                     ?? $quotation->quotation_date?->toDateString();
                 $data['approved_contract_value'] = $this->billing->contractValue($quotation);
@@ -202,6 +204,15 @@ class InvoiceService
                 throw ValidationException::withMessages([
                     'total_amount' => ['Invoice total must be greater than zero.'],
                 ]);
+            }
+
+            if (! empty($data['vat_mode_override_reason'])) {
+                $actor = User::query()->find($userId);
+                if (! FinancialDataPolicy::canOverrideInvoiceControls($actor)) {
+                    throw ValidationException::withMessages([
+                        'vat_mode_override_reason' => ['Only Accounts or Super Admin may change VAT treatment from the approved quotation.'],
+                    ]);
+                }
             }
 
             if ($quotation) {
@@ -298,6 +309,10 @@ class InvoiceService
             if ($wasApproved && $financialChanged) {
                 $data['document_status'] = 'draft';
                 $data['status'] = 'draft';
+                $data['approved_by'] = null;
+                $data['approved_at'] = null;
+                $data['submitted_by'] = null;
+                $data['submitted_at'] = null;
                 AuditService::logSensitiveAction(
                     event: 'invoice.approval_reset',
                     module: 'sales',
@@ -478,6 +493,7 @@ class InvoiceService
             $invoice->update([
                 'journal_entry_id' => $journal->id,
                 'posted_at' => now(),
+                'posted_by' => $userId,
                 'status' => 'unpaid',
                 'document_status' => 'posted',
                 'payment_status' => 'unpaid',
@@ -486,6 +502,115 @@ class InvoiceService
 
             return $this->loadFull($invoice->fresh());
         });
+    }
+
+    public function submit(Invoice $invoice, int $userId): Invoice
+    {
+        if ($invoice->isPosted()) {
+            throw new InvalidArgumentException('Posted invoices cannot be submitted.');
+        }
+        if (! in_array($invoice->document_status ?? 'draft', ['draft', 'rejected', null], true)
+            && $invoice->status !== 'draft') {
+            throw new InvalidArgumentException('Only draft or rejected invoices can be submitted.');
+        }
+        if ($invoice->lines()->count() === 0) {
+            throw ValidationException::withMessages(['lines' => ['Invoice must contain at least one line.']]);
+        }
+        if ((float) $invoice->total_amount <= 0) {
+            throw ValidationException::withMessages(['total_amount' => ['Invoice total must be greater than zero.']]);
+        }
+        if ($invoice->quotation_id) {
+            $quotation = Quotation::query()->find($invoice->quotation_id);
+            if ($quotation) {
+                $this->billing->assertWithinRemaining(
+                    $quotation,
+                    (float) $invoice->total_amount,
+                    (int) $invoice->id,
+                    filled($invoice->over_invoice_override_reason),
+                    $invoice->over_invoice_override_reason
+                );
+            }
+        }
+
+        $invoice->update([
+            'document_status' => 'submitted',
+            'status' => 'draft',
+            'submitted_by' => $userId,
+            'submitted_at' => now(),
+            'rejected_by' => null,
+            'rejected_at' => null,
+            'rejection_reason' => null,
+        ]);
+
+        AuditService::logSensitiveAction(
+            event: 'invoice.submitted',
+            module: 'sales',
+            model: $invoice,
+            newValues: ['document_status' => 'submitted'],
+            description: "Submitted invoice {$invoice->invoice_number}"
+        );
+
+        return $this->loadFull($invoice->fresh());
+    }
+
+    public function approve(Invoice $invoice, int $userId): Invoice
+    {
+        if ($invoice->isPosted()) {
+            throw new InvalidArgumentException('Posted invoices cannot be approved again.');
+        }
+        if (($invoice->document_status ?? '') !== 'submitted' && ($invoice->document_status ?? '') !== 'draft') {
+            throw new InvalidArgumentException('Only submitted or draft invoices can be approved.');
+        }
+
+        $invoice->update([
+            'document_status' => 'approved',
+            'status' => 'draft',
+            'approved_by' => $userId,
+            'approved_at' => now(),
+            'rejected_by' => null,
+            'rejected_at' => null,
+            'rejection_reason' => null,
+        ]);
+
+        AuditService::logSensitiveAction(
+            event: 'invoice.approved',
+            module: 'sales',
+            model: $invoice,
+            newValues: ['document_status' => 'approved'],
+            description: "Approved invoice {$invoice->invoice_number} (no journal created)"
+        );
+
+        return $this->loadFull($invoice->fresh());
+    }
+
+    public function reject(Invoice $invoice, int $userId, string $reason): Invoice
+    {
+        if ($invoice->isPosted()) {
+            throw new InvalidArgumentException('Posted invoices cannot be rejected.');
+        }
+        if (! filled($reason)) {
+            throw ValidationException::withMessages(['reason' => ['A rejection reason is required.']]);
+        }
+
+        $invoice->update([
+            'document_status' => 'rejected',
+            'status' => 'draft',
+            'rejected_by' => $userId,
+            'rejected_at' => now(),
+            'rejection_reason' => $reason,
+            'approved_by' => null,
+            'approved_at' => null,
+        ]);
+
+        AuditService::logSensitiveAction(
+            event: 'invoice.rejected',
+            module: 'sales',
+            model: $invoice,
+            newValues: ['document_status' => 'rejected', 'reason' => $reason],
+            description: "Rejected invoice {$invoice->invoice_number}"
+        );
+
+        return $this->loadFull($invoice->fresh());
     }
 
     public function createFromQuotation(
@@ -800,6 +925,7 @@ class InvoiceService
                 'organization_id' => $invoice->organization_id,
                 'invoice_id' => $invoice->id,
                 'line_number' => $line['line_number'] ?? ($index + 1),
+                'sort_order' => $line['sort_order'] ?? $line['line_number'] ?? ($index + 1),
                 'product_id' => $line['product_id'] ?? null,
                 'description' => $line['description'],
                 'quantity' => $line['quantity'] ?? 1,

@@ -8,7 +8,10 @@ import { Plus } from "lucide-react";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import { AgingDashboard } from "@/components/invoices/aging-dashboard";
 import { DueWidgets } from "@/components/invoices/due-widgets";
-import { InvoiceStatusBadge } from "@/components/invoices/invoice-status-badge";
+import {
+  InvoiceDocumentStatusBadge,
+  InvoicePaymentStatusBadge,
+} from "@/components/invoices/invoice-status-badge";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { SearchInput } from "@/components/shared/search-input";
@@ -160,7 +163,10 @@ export default function InvoicesPage() {
                 <TableCell>{formatDate(inv.invoice_date)}</TableCell>
                 <TableCell>{inv.due_date ? formatDate(inv.due_date) : "—"}</TableCell>
                 <TableCell>
-                  <InvoiceStatusBadge status={inv.status} />
+                  <InvoiceDocumentStatusBadge status={inv.document_status ?? inv.status} />
+                  <InvoicePaymentStatusBadge
+                    status={inv.payment_status ?? (inv.status === "draft" ? "unpaid" : inv.status)}
+                  />
                 </TableCell>
                 <TableCell className="text-right tabular-nums font-medium">
                   {formatBdt(inv.total_amount)}

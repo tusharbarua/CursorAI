@@ -18,7 +18,7 @@ class InvoiceLine extends Model
     protected $fillable = [
         'organization_id', 'invoice_id', 'line_number', 'product_id',
         'description', 'quantity', 'unit', 'unit_price', 'discount_amount',
-        'vat_rate', 'vat_amount', 'line_total', 'billing_category',
+        'vat_rate', 'vat_amount', 'line_total', 'billing_category', 'sort_order',
         'manual_amount_override', 'calculated_line_total', 'override_line_total',
         'override_reason', 'override_by', 'override_at',
     ];

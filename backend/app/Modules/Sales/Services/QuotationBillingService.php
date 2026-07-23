@@ -270,9 +270,16 @@ class QuotationBillingService
             $quotation->capacity_kw ? (rtrim(rtrim(number_format((float) $quotation->capacity_kw, 2, '.', ''), '0'), '.').' kW') : null,
         ]);
 
-        $description = $parts !== []
-            ? implode(' — ', array_unique($parts))
-            : ('Approved quotation '.$quotation->quotation_number);
+        if ($project?->name) {
+            $description = rtrim((string) $project->name);
+            if (! str_ends_with(mb_strtolower($description), ' project')) {
+                $description .= ' Project';
+            }
+        } else {
+            $description = $parts !== []
+                ? implode(' — ', array_unique($parts))
+                : ('Approved quotation '.$quotation->quotation_number);
+        }
 
         $vatRate = $vatPricingMode === 'zero'
             ? 0.0
@@ -410,7 +417,7 @@ class QuotationBillingService
                 'amount_received' => $received,
                 'customer_advance' => $customerAdvance,
                 'credit_notes' => $creditNotes,
-                'refunds' => 0.0,
+                'balance_due' => $arBalance,
                 'overdue_amount' => $overdue,
             ],
         ];
