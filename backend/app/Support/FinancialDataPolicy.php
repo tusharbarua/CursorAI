@@ -15,6 +15,22 @@ class FinancialDataPolicy
     /** @var list<string> */
     public const FINANCIAL_NOTIFICATION_ROLES = ['super-admin', 'director', 'accounts'];
 
+    /** @var list<string> */
+    public const ADHOC_INVOICE_ROLES = ['super-admin', 'accounts'];
+
+    /** @var list<string> */
+    public const INVOICE_OVERRIDE_ROLES = ['super-admin', 'accounts'];
+
+    public static function canCreateAdhocInvoice(?User $user): bool
+    {
+        return self::userHasAnyRole($user, self::ADHOC_INVOICE_ROLES);
+    }
+
+    public static function canOverrideInvoiceControls(?User $user): bool
+    {
+        return self::userHasAnyRole($user, self::INVOICE_OVERRIDE_ROLES);
+    }
+
     public static function canViewProductCost(?User $user): bool
     {
         return self::userHasAnyRole($user, self::PRODUCT_COST_ROLES);

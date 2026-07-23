@@ -14,9 +14,11 @@ use App\Modules\Sales\Services\InvoiceMailService;
 use App\Modules\Sales\Services\InvoicePaymentService;
 use App\Modules\Sales\Services\InvoicePdfService;
 use App\Modules\Sales\Services\InvoiceService;
+use App\Modules\Sales\Services\QuotationBillingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -26,8 +28,35 @@ class InvoiceController extends ApiController
         protected InvoiceService $invoices,
         protected InvoicePaymentService $payments,
         protected InvoicePdfService $pdf,
-        protected InvoiceMailService $mail
+        protected InvoiceMailService $mail,
+        protected QuotationBillingService $billing
     ) {}
+
+    public function billableQuotations(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'customer_id' => ['required', 'exists:customers,id'],
+            'include_fully_invoiced' => ['nullable', 'boolean'],
+        ]);
+
+        $rows = $this->billing->listBillableQuotations(
+            (int) $request->user()->organization_id,
+            (int) $data['customer_id'],
+            (bool) ($data['include_fully_invoiced'] ?? false)
+        );
+
+        return $this->success($rows);
+    }
+
+    public function quotationBillingSummary(Request $request, int $quotation): JsonResponse
+    {
+        $model = \App\Modules\Sales\Models\Quotation::query()
+            ->where('organization_id', $request->user()->organization_id)
+            ->with(['project', 'convertedProject'])
+            ->findOrFail($quotation);
+
+        return $this->success($this->billing->billingSummary($model));
+    }
 
     public function index(Request $request): JsonResponse
     {
@@ -52,6 +81,8 @@ class InvoiceController extends ApiController
             );
 
             return $this->created(new InvoiceResource($invoice));
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         }
@@ -67,22 +98,36 @@ class InvoiceController extends ApiController
     public function update(UpdateInvoiceRequest $request, Invoice $invoice): JsonResponse
     {
         try {
-            $invoice = $this->invoices->update($invoice, $request->validated());
+            $invoice = $this->invoices->update(
+                $invoice,
+                $request->validated(),
+                $request->user()->id
+            );
 
             return $this->success(new InvoiceResource($invoice));
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (InvalidArgumentException $e) {
-            return $this->error($e->getMessage(), 422);
+            $status = str_contains(strtolower($e->getMessage()), 'posted') ? 409 : 422;
+
+            return $this->error($e->getMessage(), $status);
         }
     }
 
-    public function destroy(Invoice $invoice): JsonResponse
+    public function destroy(Request $request, Invoice $invoice): JsonResponse
     {
         try {
-            $this->invoices->delete($invoice);
+            $this->invoices->delete(
+                $invoice,
+                $request->user()->id,
+                $request->input('reason')
+            );
 
-            return $this->success(null, 'Invoice deleted');
+            return $this->success(null, 'Invoice archived');
         } catch (InvalidArgumentException $e) {
-            return $this->error($e->getMessage(), 422);
+            $status = str_contains(strtolower($e->getMessage()), 'posted') ? 409 : 422;
+
+            return $this->error($e->getMessage(), $status);
         }
     }
 
@@ -94,6 +139,54 @@ class InvoiceController extends ApiController
             GenerateInvoicePdfJob::dispatch($invoice->id, $invoice->organization_id);
 
             return $this->success(new InvoiceResource($invoice), 'Invoice posted');
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (InvalidArgumentException $e) {
+            $status = str_contains(strtolower($e->getMessage()), 'already been posted') ? 409 : 422;
+
+            return $this->error($e->getMessage(), $status);
+        }
+    }
+
+    public function submit(Request $request, Invoice $invoice): JsonResponse
+    {
+        try {
+            return $this->success(
+                new InvoiceResource($this->invoices->submit($invoice, $request->user()->id)),
+                'Invoice submitted'
+            );
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function approve(Request $request, Invoice $invoice): JsonResponse
+    {
+        try {
+            return $this->success(
+                new InvoiceResource($this->invoices->approve($invoice, $request->user()->id)),
+                'Invoice approved'
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function reject(Request $request, Invoice $invoice): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        try {
+            return $this->success(
+                new InvoiceResource($this->invoices->reject($invoice, $request->user()->id, $data['reason'])),
+                'Invoice rejected'
+            );
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         }

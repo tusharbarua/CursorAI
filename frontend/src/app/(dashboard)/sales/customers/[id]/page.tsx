@@ -44,6 +44,7 @@ import type {
   LedgerReport,
   UpdateCustomerPayload,
 } from "@/types/crm";
+import type { CustomerBillingOverview } from "@/types/invoices";
 
 export default function CustomerDetailPage() {
   const params = useParams();
@@ -90,6 +91,17 @@ export default function CustomerDetailPage() {
     queryFn: async () => {
       const { data: res } = await api.get<ApiSuccessResponse<CustomerTransaction[]>>(
         `/sales/customers/${id}/transactions`
+      );
+      return res.data;
+    },
+    enabled: !!id,
+  });
+
+  const { data: billing } = useQuery({
+    queryKey: ["customer-billing-summary", id],
+    queryFn: async () => {
+      const { data: res } = await api.get<ApiSuccessResponse<CustomerBillingOverview>>(
+        `/sales/customers/${id}/billing-summary`
       );
       return res.data;
     },
@@ -213,7 +225,54 @@ export default function CustomerDetailPage() {
           <TabsTrigger value="projects">Projects</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="mt-6">
+        <TabsContent value="overview" className="mt-6 space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Commercial (quotations)</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  Approved contract value is backlog, not Accounts Receivable.
+                </p>
+              </CardHeader>
+              <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
+                {[
+                  { label: "Approved / sold", value: billing?.commercial.sold_contract_value },
+                  { label: "Previously invoiced (posted)", value: billing?.commercial.previously_invoiced },
+                  { label: "Draft invoices", value: billing?.commercial.current_draft_invoices },
+                  { label: "Unbilled contract", value: billing?.commercial.unbilled_contract_value },
+                ].map((row) => (
+                  <div key={row.label}>
+                    <p className="text-muted-foreground">{row.label}</p>
+                    <p className="font-medium tabular-nums">{formatBdt(row.value ?? 0)}</p>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Accounting (AR)</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  AR only includes posted invoices.
+                </p>
+              </CardHeader>
+              <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
+                {[
+                  { label: "Posted invoice value", value: billing?.accounting.posted_invoice_value },
+                  { label: "Accounts receivable", value: billing?.accounting.accounts_receivable },
+                  { label: "Amount received", value: billing?.accounting.amount_received },
+                  { label: "Customer advance", value: billing?.accounting.customer_advance },
+                  { label: "Credit notes", value: billing?.accounting.credit_notes },
+                  { label: "Overdue", value: billing?.accounting.overdue_amount },
+                ].map((row) => (
+                  <div key={row.label}>
+                    <p className="text-muted-foreground">{row.label}</p>
+                    <p className="font-medium tabular-nums">{formatBdt(row.value ?? 0)}</p>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
+
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <Card>
               <CardHeader className="pb-2">

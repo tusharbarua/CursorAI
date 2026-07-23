@@ -217,6 +217,7 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('customers', CustomerController::class);
             Route::get('customers/{customer}/ledger', [CustomerController::class, 'ledger'])->name('customers.ledger');
             Route::get('customers/{customer}/aging', [CustomerController::class, 'aging'])->name('customers.aging');
+            Route::get('customers/{customer}/billing-summary', [CustomerController::class, 'billingSummary'])->name('customers.billing-summary');
             Route::get('customers/{customer}/transactions', [CustomerController::class, 'transactions'])->name('customers.transactions');
             Route::apiResource('leads', LeadController::class);
             Route::post('leads/{lead}/convert', [LeadController::class, 'convert'])->name('leads.convert');
@@ -256,10 +257,15 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('quotation-terms', QuotationTermsController::class);
 
             Route::get('invoices/aging-summary', [InvoiceController::class, 'agingSummary'])->name('invoices.aging-summary');
+            Route::get('invoices/billable-quotations', [InvoiceController::class, 'billableQuotations'])->name('invoices.billable-quotations');
+            Route::get('invoices/quotations/{quotation}/billing-summary', [InvoiceController::class, 'quotationBillingSummary'])->name('invoices.quotation-billing-summary');
             Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
             Route::get('invoices/{invoice}/preview', [InvoiceController::class, 'preview'])->name('invoices.preview');
             Route::post('invoices/{invoice}/email', [InvoiceController::class, 'email'])->name('invoices.email');
             Route::post('invoices/{invoice}/post', [InvoiceController::class, 'post'])->name('invoices.post');
+            Route::post('invoices/{invoice}/submit', [InvoiceController::class, 'submit'])->name('invoices.submit');
+            Route::post('invoices/{invoice}/approve', [InvoiceController::class, 'approve'])->name('invoices.approve');
+            Route::post('invoices/{invoice}/reject', [InvoiceController::class, 'reject'])->name('invoices.reject');
             Route::post('invoices/{invoice}/payments', [InvoiceController::class, 'recordPayment'])->name('invoices.payments');
             Route::post('invoices/{invoice}/credit-note', [InvoiceController::class, 'creditNote'])->name('invoices.credit-note');
             Route::post('invoices/{invoice}/debit-note', [InvoiceController::class, 'debitNote'])->name('invoices.debit-note');

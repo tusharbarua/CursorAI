@@ -14,7 +14,7 @@ import {
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { InvoicePdfPreview } from "@/components/invoices/invoice-pdf-preview";
-import { InvoiceStatusBadge } from "@/components/invoices/invoice-status-badge";
+import { InvoiceDocumentStatusBadge, InvoicePaymentStatusBadge } from "@/components/invoices/invoice-status-badge";
 import { PaymentReceiveModal } from "@/components/invoices/payment-receive-modal";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
@@ -37,15 +37,23 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { fetchInvoicePdfBlob, openPdfBlob } from "@/lib/invoice-api";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { useCanPerformAction } from "@/hooks/use-can-action";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
-import type { Invoice, InvoiceLine, RecordPaymentPayload } from "@/types/invoices";
+import type { Invoice, InvoiceLine, RecordPaymentPayload, VatPricingMode } from "@/types/invoices";
 
 export default function InvoiceDetailPage() {
   const params = useParams();
@@ -57,6 +65,9 @@ export default function InvoiceDetailPage() {
   const [emailTo, setEmailTo] = useState("");
   const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [notes, setNotes] = useState("");
+  const [workOrderReference, setWorkOrderReference] = useState("");
+  const [workOrderDate, setWorkOrderDate] = useState("");
+  const [vatMode, setVatMode] = useState<string>("exclusive");
   const canEditDraft = useCanPerformAction(ACTION_PERMISSIONS.invoice.update);
 
   const { data: invoice, isLoading } = useQuery({
@@ -72,6 +83,9 @@ export default function InvoiceDetailPage() {
       setLines(invoice.lines ?? []);
       setNotes(invoice.notes ?? "");
       setEmailTo(invoice.customer?.email ?? "");
+      setWorkOrderReference(invoice.work_order_reference ?? "");
+      setWorkOrderDate(invoice.work_order_date ?? "");
+      setVatMode(invoice.vat_pricing_mode ?? (invoice.vat_inclusive ? "inclusive" : invoice.vat_rate > 0 ? "exclusive" : "zero"));
     }
   }, [invoice]);
 
@@ -85,13 +99,22 @@ export default function InvoiceDetailPage() {
     mutationFn: () =>
       api.put(`/sales/invoices/${id}`, {
         notes,
-        lines: lines.map((l, i) => ({ ...l, line_number: i + 1 })),
+        work_order_reference: workOrderReference || null,
+        work_order_date: workOrderDate || null,
+        vat_pricing_mode: vatMode,
+        vat_inclusive: vatMode === "inclusive",
+        vat_rate: vatMode === "zero" ? 0 : invoice?.vat_rate ?? 15,
+        lines: lines.map((l, i) => ({
+          ...l,
+          line_number: i + 1,
+          vat_rate: vatMode === "zero" ? 0 : l.vat_rate ?? invoice?.vat_rate ?? 15,
+        })),
       }),
     onSuccess: () => {
       invalidate();
       toast.success("Invoice saved");
     },
-    onError: () => toast.error("Save failed"),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Save failed")),
   });
 
   const postMutation = useMutation({
@@ -100,7 +123,25 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Invoice posted to AR & accounting");
     },
-    onError: () => toast.error("Post failed"),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Post failed")),
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: () => api.post(`/sales/invoices/${id}/submit`),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Invoice submitted");
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Submit failed")),
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: () => api.post(`/sales/invoices/${id}/approve`),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Invoice approved (no journal yet)");
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, "Approve failed")),
   });
 
   const paymentMutation = useMutation({
@@ -111,7 +152,7 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Payment recorded");
     },
-    onError: () => toast.error("Payment failed"),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Payment failed")),
   });
 
   const emailMutation = useMutation({
@@ -121,7 +162,7 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Invoice emailed");
     },
-    onError: () => toast.error("Email failed"),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Email failed")),
   });
 
   const cancelMutation = useMutation({
@@ -149,8 +190,37 @@ export default function InvoiceDetailPage() {
   const addLine = () =>
     setLines([
       ...lines,
-      { description: "", quantity: 1, unit: "pcs", unit_price: 0, vat_rate: invoice?.vat_rate ?? 15 },
+      {
+        description: "",
+        quantity: 1,
+        unit: "pcs",
+        unit_price: 0,
+        vat_rate: invoice?.vat_rate ?? 15,
+        sort_order: lines.length + 1,
+        line_number: lines.length + 1,
+      },
     ]);
+
+  const duplicateLine = (idx: number) => {
+    const source = lines[idx];
+    if (!source) return;
+    const copy = {
+      ...source,
+      id: undefined,
+      line_number: lines.length + 1,
+      sort_order: lines.length + 1,
+    };
+    setLines([...lines.slice(0, idx + 1), copy, ...lines.slice(idx + 1)]);
+  };
+
+  const moveLine = (idx: number, direction: -1 | 1) => {
+    const target = idx + direction;
+    if (target < 0 || target >= lines.length) return;
+    const next = [...lines];
+    const [row] = next.splice(idx, 1);
+    next.splice(target, 0, row);
+    setLines(next.map((line, i) => ({ ...line, line_number: i + 1, sort_order: i + 1 })));
+  };
 
   if (isLoading || !invoice) {
     return (
@@ -170,7 +240,30 @@ export default function InvoiceDetailPage() {
         description={`${invoice.customer?.name ?? "Customer"} · Mushak ${invoice.mushak_challan_no ?? "—"}`}
       >
         <div className="flex flex-wrap gap-2">
-          <InvoiceStatusBadge status={invoice.status} />
+          <InvoiceDocumentStatusBadge status={invoice.document_status ?? invoice.status} />
+          <InvoicePaymentStatusBadge status={invoice.payment_status ?? (invoice.status === "draft" ? "unpaid" : invoice.status)} />
+          <PermissionGate action={ACTION_PERMISSIONS.invoice.update}>
+            {isDraft && (invoice.document_status ?? "draft") === "draft" && (
+              <Button
+                variant="outline"
+                onClick={() => submitMutation.mutate()}
+                disabled={submitMutation.isPending}
+              >
+                Submit
+              </Button>
+            )}
+          </PermissionGate>
+          <PermissionGate action={ACTION_PERMISSIONS.invoice.post}>
+            {(invoice.document_status === "submitted" || invoice.document_status === "draft") && !invoice.posted_at && (
+              <Button
+                variant="outline"
+                onClick={() => approveMutation.mutate()}
+                disabled={approveMutation.isPending}
+              >
+                Approve
+              </Button>
+            )}
+          </PermissionGate>
           <PermissionGate action={ACTION_PERMISSIONS.invoice.post}>
             {isDraft && (
               <Button
@@ -235,7 +328,7 @@ export default function InvoiceDetailPage() {
         ))}
       </div>
 
-      <div className="grid gap-4 text-sm text-muted-foreground sm:grid-cols-4">
+      <div className="grid gap-4 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <span className="font-medium text-foreground">Invoice date:</span>{" "}
           {formatDate(invoice.invoice_date)}
@@ -251,6 +344,29 @@ export default function InvoiceDetailPage() {
         <div>
           <span className="font-medium text-foreground">Type:</span>{" "}
           <span className="capitalize">{invoice.invoice_type.replace(/_/g, " ")}</span>
+        </div>
+        {invoice.approved_quotation_reference && (
+          <div>
+            <span className="font-medium text-foreground">Approved quotation:</span>{" "}
+            {invoice.approved_quotation_reference}
+            {invoice.approved_quotation_date ? ` · ${formatDate(invoice.approved_quotation_date)}` : ""}
+          </div>
+        )}
+        {invoice.approved_contract_value != null && (
+          <div>
+            <span className="font-medium text-foreground">Contract value:</span>{" "}
+            {formatBdt(invoice.approved_contract_value)}
+          </div>
+        )}
+        {invoice.remaining_billable_at_creation != null && (
+          <div>
+            <span className="font-medium text-foreground">Remaining at create:</span>{" "}
+            {formatBdt(invoice.remaining_billable_at_creation)}
+          </div>
+        )}
+        <div>
+          <span className="font-medium text-foreground">VAT mode:</span>{" "}
+          <span className="capitalize">{(invoice.vat_pricing_mode ?? "—").replace(/_/g, " ")}</span>
         </div>
       </div>
 
@@ -270,6 +386,43 @@ export default function InvoiceDetailPage() {
         </TabsList>
 
         <TabsContent value="details" className="space-y-4">
+          <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-2">
+              <Label>Work order reference</Label>
+              <Input
+                value={workOrderReference}
+                onChange={(e) => setWorkOrderReference(e.target.value)}
+                disabled={!isDraft || !canEditDraft}
+                placeholder="WO-…"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Work order date</Label>
+              <Input
+                type="date"
+                value={workOrderDate || ""}
+                onChange={(e) => setWorkOrderDate(e.target.value)}
+                disabled={!isDraft || !canEditDraft}
+              />
+            </div>
+            <div className="space-y-2 sm:col-span-2">
+              <Label>VAT pricing mode</Label>
+              <Select
+                value={vatMode}
+                onValueChange={(v) => setVatMode(v as VatPricingMode)}
+                disabled={!isDraft || !canEditDraft}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="exclusive">Exclusive (VAT on top)</SelectItem>
+                  <SelectItem value="inclusive">Inclusive (VAT in price)</SelectItem>
+                  <SelectItem value="zero">Zero VAT</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
           <div className="rounded-lg border">
             <Table>
               <TableHeader>
@@ -304,26 +457,100 @@ export default function InvoiceDetailPage() {
                         line.description
                       )}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{line.quantity}</TableCell>
-                    <TableCell>{line.unit}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatBdt(line.unit_price)}
+                    <TableCell className="text-right">
+                      {isDraft && canEditDraft ? (
+                        <Input
+                          className="ml-auto w-24 text-right"
+                          type="number"
+                          value={line.quantity}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[idx] = { ...line, quantity: Number(e.target.value) };
+                            setLines(next);
+                          }}
+                        />
+                      ) : (
+                        <span className="tabular-nums">{line.quantity}</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {isDraft && canEditDraft ? (
+                        <Input
+                          className="w-20"
+                          value={line.unit}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[idx] = { ...line, unit: e.target.value };
+                            setLines(next);
+                          }}
+                        />
+                      ) : (
+                        line.unit
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {isDraft && canEditDraft ? (
+                        <Input
+                          className="ml-auto w-28 text-right"
+                          type="number"
+                          value={line.unit_price}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[idx] = { ...line, unit_price: Number(e.target.value) };
+                            setLines(next);
+                          }}
+                        />
+                      ) : (
+                        <span className="tabular-nums">{formatBdt(line.unit_price)}</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatBdt(line.vat_amount ?? 0)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums font-medium">
-                      {formatBdt(line.line_total ?? 0)}
+                    <TableCell className="text-right">
+                      {isDraft && canEditDraft ? (
+                        <Input
+                          className="ml-auto w-28 text-right"
+                          type="number"
+                          value={line.override_line_total ?? line.line_total ?? ""}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const next = [...lines];
+                            next[idx] = {
+                              ...line,
+                              manual_amount_override: true,
+                              override_line_total: Number(raw),
+                              override_reason: line.override_reason || "Manual line total",
+                            };
+                            setLines(next);
+                          }}
+                        />
+                      ) : (
+                        <span className="tabular-nums font-medium">
+                          {formatBdt(line.line_total ?? 0)}
+                        </span>
+                      )}
                     </TableCell>
                     {isDraft && canEditDraft && (
                       <TableCell>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                        >
-                          <Trash2 className="h-4 w-4 text-red-500" />
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          <Button variant="ghost" size="icon" onClick={() => moveLine(idx, -1)} title="Move up">
+                            ↑
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => moveLine(idx, 1)} title="Move down">
+                            ↓
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => duplicateLine(idx)} title="Duplicate">
+                            <Plus className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                          >
+                            <Trash2 className="h-4 w-4 text-red-500" />
+                          </Button>
+                        </div>
                       </TableCell>
                     )}
                   </TableRow>
