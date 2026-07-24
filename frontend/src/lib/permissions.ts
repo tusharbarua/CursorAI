@@ -32,6 +32,7 @@ export const routePermissionRules: RoutePermissionRule[] = [
   { prefix: "/accounting/banking", permission: "accounting.bank-accounts.view", requireFinancial: true },
   { prefix: "/accounting/ageing", permission: "accounting.customers.view", requireFinancial: true },
   { prefix: "/accounting/ledger", permission: "accounting.reports.view", requireFinancial: true },
+  { prefix: "/accounting/settings/financial-years", permission: "core.financial-years.view", requireFinancial: true },
   { prefix: "/accounting/settings", permission: "accounting.account-mappings.view", requireFinancial: true },
   { prefix: "/accounting/fixed-assets", permission: "accounting.reports.view", requireFinancial: true },
   { prefix: "/projects/expenses", permission: "projects.project-expenses.view" },

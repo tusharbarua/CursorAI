@@ -123,9 +123,14 @@ export default function AccountingSettingsPage() {
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
       <PageHeader title="Accounting Settings" description="Default account mappings and tax codes">
-        <Button variant="outline" asChild>
-          <Link href="/accounting">Back</Link>
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/accounting/settings/financial-years">Financial Years & Periods</Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/accounting">Back</Link>
+          </Button>
+        </div>
       </PageHeader>
 
       <section className="space-y-3">

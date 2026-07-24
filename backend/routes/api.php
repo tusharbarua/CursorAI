@@ -133,8 +133,13 @@ Route::prefix('v1')->group(function () {
             Route::put('roles/{role}/permissions', [RoleController::class, 'syncPermissions'])->name('roles.sync');
             Route::get('financial-years', [FinancialYearController::class, 'index'])->name('financial-years.index');
             Route::post('financial-years', [FinancialYearController::class, 'store'])->name('financial-years.store');
+            Route::get('financial-years/{financialYear}', [FinancialYearController::class, 'show'])->name('financial-years.show');
+            Route::post('financial-years/{financialYear}/activate', [FinancialYearController::class, 'activate'])->name('financial-years.activate');
+            Route::post('financial-years/{financialYear}/deactivate', [FinancialYearController::class, 'deactivate'])->name('financial-years.deactivate');
             Route::post('financial-years/{financialYear}/close', [FinancialYearController::class, 'close'])->name('financial-years.close');
+            Route::post('financial-years/{financialYear}/generate-periods', [FinancialYearController::class, 'generatePeriods'])->name('financial-years.generatePeriods');
             Route::post('fiscal-periods/{fiscalPeriod}/close', [FinancialYearController::class, 'closePeriod'])->name('fiscal-periods.closePeriod');
+            Route::post('fiscal-periods/{fiscalPeriod}/reopen', [FinancialYearController::class, 'reopenPeriod'])->name('fiscal-periods.reopenPeriod');
             Route::get('audit-logs', [ActivityLogController::class, 'auditLogs'])->name('audit-logs.index');
             Route::get('sessions', [ActivityLogController::class, 'sessions'])->name('sessions.index');
             Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount'])->name('notifications.unread-count');
@@ -258,6 +263,7 @@ Route::prefix('v1')->group(function () {
             Route::get('invoices/aging-summary', [InvoiceController::class, 'agingSummary'])->name('invoices.aging-summary');
             Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
             Route::get('invoices/{invoice}/preview', [InvoiceController::class, 'preview'])->name('invoices.preview');
+            Route::get('invoices/{invoice}/posting-readiness', [InvoiceController::class, 'postingReadiness'])->name('invoices.postingReadiness');
             Route::post('invoices/{invoice}/email', [InvoiceController::class, 'email'])->name('invoices.email');
             Route::post('invoices/{invoice}/post', [InvoiceController::class, 'post'])->name('invoices.post');
             Route::post('invoices/{invoice}/payments', [InvoiceController::class, 'recordPayment'])->name('invoices.payments');

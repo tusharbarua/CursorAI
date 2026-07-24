@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 class AccountingPeriodService
 {
     /**
-     * Ensure 12 monthly fiscal periods exist for the given financial year.
+     * Ensure monthly fiscal periods exist covering the full financial year range.
      *
      * @return list<FiscalPeriod>
      */
@@ -27,12 +27,9 @@ class AccountingPeriodService
 
             $created = [];
             $cursor = $start->copy()->startOfMonth();
+            $periodNumber = 1;
 
-            for ($periodNumber = 1; $periodNumber <= 12; $periodNumber++) {
-                if ($cursor->gt($end)) {
-                    break;
-                }
-
+            while ($cursor->lte($end)) {
                 $periodStart = $cursor->copy()->startOfMonth();
                 if ($periodStart->lt($start)) {
                     $periodStart = $start->copy();
@@ -58,6 +55,12 @@ class AccountingPeriodService
                 }
 
                 $cursor->addMonth();
+                $periodNumber++;
+
+                // Safety bound for pathological date ranges.
+                if ($periodNumber > 120) {
+                    break;
+                }
             }
 
             return $created;

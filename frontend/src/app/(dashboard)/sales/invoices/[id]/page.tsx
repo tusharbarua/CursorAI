@@ -40,12 +40,20 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { fetchInvoicePdfBlob, openPdfBlob } from "@/lib/invoice-api";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { useCanPerformAction } from "@/hooks/use-can-action";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
 import type { Invoice, InvoiceLine, RecordPaymentPayload } from "@/types/invoices";
+
+interface PostingReadiness {
+  ready: boolean;
+  blockers: string[];
+  checks: Array<{ key: string; label: string; ok: boolean; detail: string }>;
+  suggested_action?: string | null;
+}
 
 export default function InvoiceDetailPage() {
   const params = useParams();
@@ -67,6 +75,17 @@ export default function InvoiceDetailPage() {
     },
   });
 
+  const { data: readiness } = useQuery({
+    queryKey: ["invoice-posting-readiness", id],
+    enabled: Boolean(invoice) && invoice?.status === "draft",
+    queryFn: async () => {
+      const { data: res } = await api.get<ApiSuccessResponse<PostingReadiness>>(
+        `/sales/invoices/${id}/posting-readiness`
+      );
+      return res.data;
+    },
+  });
+
   useEffect(() => {
     if (invoice) {
       setLines(invoice.lines ?? []);
@@ -77,6 +96,7 @@ export default function InvoiceDetailPage() {
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["invoice", id] });
+    queryClient.invalidateQueries({ queryKey: ["invoice-posting-readiness", id] });
     queryClient.invalidateQueries({ queryKey: ["invoices"] });
     queryClient.invalidateQueries({ queryKey: ["invoices-aging"] });
   };
@@ -91,7 +111,7 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Invoice saved");
     },
-    onError: () => toast.error("Save failed"),
+    onError: (err) => toast.error(getApiErrorMessage(err, "Save failed")),
   });
 
   const postMutation = useMutation({
@@ -100,7 +120,13 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Invoice posted to AR & accounting");
     },
-    onError: () => toast.error("Post failed"),
+    onError: (err) => {
+      const backend = getApiErrorMessage(err, "Post failed");
+      const friendly = backend.toLowerCase().includes("financial year")
+        ? `Invoice could not be posted: ${backend}`
+        : `Invoice could not be posted: ${backend}`;
+      toast.error(friendly);
+    },
   });
 
   const paymentMutation = useMutation({
@@ -162,6 +188,8 @@ export default function InvoiceDetailPage() {
 
   const isDraft = invoice.status === "draft";
   const canPay = !["draft", "cancelled", "paid", "refunded"].includes(invoice.status);
+  const postBlocked = Boolean(isDraft && readiness && !readiness.ready);
+  const postBlockReason = readiness?.blockers?.[0];
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
@@ -176,7 +204,8 @@ export default function InvoiceDetailPage() {
               <Button
                 className="bg-emerald-600 hover:bg-emerald-500"
                 onClick={() => postMutation.mutate()}
-                disabled={postMutation.isPending}
+                disabled={postMutation.isPending || postBlocked}
+                title={postBlocked ? postBlockReason : undefined}
               >
                 <Send className="mr-2 h-4 w-4" />
                 Post invoice
@@ -234,6 +263,47 @@ export default function InvoiceDetailPage() {
           </Card>
         ))}
       </div>
+
+      {isDraft && readiness && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Posting readiness</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className={`text-sm ${readiness.ready ? "text-emerald-700" : "text-amber-700"}`}>
+              {readiness.ready
+                ? "All checks passed. This invoice can be posted."
+                : "Posting is blocked until the issues below are resolved."}
+            </p>
+            <ul className="space-y-1 text-sm">
+              {readiness.checks.map((check) => (
+                <li key={check.key} className="flex gap-2">
+                  <span className={check.ok ? "text-emerald-600" : "text-destructive"}>
+                    {check.ok ? "✓" : "✗"}
+                  </span>
+                  <span>
+                    <span className="font-medium">{check.label}</span>
+                    {check.detail ? (
+                      <span className="text-muted-foreground"> — {check.detail}</span>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {!readiness.ready && (
+              <p className="text-sm text-muted-foreground">
+                {readiness.suggested_action}{" "}
+                <Link
+                  className="underline"
+                  href="/accounting/settings/financial-years"
+                >
+                  Open Financial Years & Periods
+                </Link>
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 text-sm text-muted-foreground sm:grid-cols-4">
         <div>

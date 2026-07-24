@@ -83,9 +83,15 @@ export const accountingSubModules: AccountingSubModule[] = [
   },
   {
     title: "Settings",
-    description: "Default accounts and tax codes",
+    description: "Default accounts, tax codes, financial years",
     href: "/accounting/settings",
     icon: Settings2,
+  },
+  {
+    title: "Financial Years & Periods",
+    description: "Active FY, monthly periods, open/close controls",
+    href: "/accounting/settings/financial-years",
+    icon: Clock,
   },
   {
     title: "Fixed Assets",
