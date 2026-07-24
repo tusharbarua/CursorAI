@@ -33,6 +33,14 @@ class Handler extends ExceptionHandler
             ], 422);
         }
 
+        if ($e instanceof \InvalidArgumentException) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage() ?: 'The request could not be processed.',
+                'errors' => (object) [],
+            ], 422);
+        }
+
         if ($e instanceof DeletedProductSkuConflictException) {
             return response()->json([
                 'success' => false,

@@ -110,7 +110,7 @@ class InvoiceController extends ApiController
 
     public function pdf(Invoice $invoice): Response|JsonResponse
     {
-        $cacheKey = "invoice_pdf:{$invoice->organization_id}:{$invoice->id}";
+        $cacheKey = InvoicePdfService::cacheKey($invoice);
         $cached = Cache::get($cacheKey);
 
         if ($cached) {

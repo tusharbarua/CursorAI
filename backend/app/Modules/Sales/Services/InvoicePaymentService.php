@@ -18,7 +18,7 @@ class InvoicePaymentService
 
     public function recordPayment(Invoice $invoice, int $userId, array $data): InvoicePayment
     {
-        if (! in_array($invoice->status, ['unpaid', 'partial', 'posted', 'overdue'], true)) {
+        if (! in_array($invoice->status, ['unpaid', 'partial', 'partially_paid', 'posted', 'overdue'], true)) {
             throw new InvalidArgumentException('Payments can only be recorded against open invoices.');
         }
 
@@ -32,7 +32,10 @@ class InvoicePaymentService
         }
 
         $method = $data['payment_method'] ?? 'bank_transfer';
-        $allowedMethods = ['cash', 'bank_transfer', 'cheque', 'bkash', 'nagad', 'card'];
+        $allowedMethods = ['cash', 'bank_transfer', 'cheque', 'bkash', 'nagad', 'card', 'other'];
+        if ($method === 'mfs') {
+            $method = 'bkash';
+        }
         if (! in_array($method, $allowedMethods, true)) {
             throw new InvalidArgumentException('Invalid payment method.');
         }
@@ -47,17 +50,21 @@ class InvoicePaymentService
 
             $payment = InvoicePayment::create([
                 'organization_id' => $invoice->organization_id,
+                'customer_id' => $invoice->customer_id,
+                'project_id' => $invoice->project_id,
                 'invoice_id' => $invoice->id,
                 'payment_number' => $this->generatePaymentNumber($invoice->organization_id),
                 'receipt_number' => $this->generateReceiptNumber($invoice->organization_id),
                 'payment_date' => $paymentDate,
                 'amount' => $amount,
+                'unallocated_amount' => $isAdvance ? $amount : 0,
                 'is_advance' => $isAdvance,
                 'allocated_from_advance' => $allocatedFromAdvance,
                 'payment_method' => $method,
                 'reference_no' => $data['reference_no'] ?? null,
                 'bank_account_id' => $bankAccountId,
                 'notes' => $data['notes'] ?? null,
+                'client_request_id' => $data['client_request_id'] ?? null,
                 'received_by' => $userId,
             ]);
 
@@ -106,6 +113,7 @@ class InvoicePaymentService
                     'paid_amount' => round((float) $invoice->paid_amount + $amount, 4),
                 ]);
                 $invoice->refreshStatus();
+                InvoicePdfService::invalidateCache($invoice);
             }
 
             return $payment->load(['invoice', 'journalEntry', 'receivedBy']);

@@ -137,7 +137,7 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Payment recorded");
     },
-    onError: () => toast.error("Payment failed"),
+    onError: (err) => toast.error(getApiErrorMessage(err, "Payment failed")),
   });
 
   const emailMutation = useMutation({

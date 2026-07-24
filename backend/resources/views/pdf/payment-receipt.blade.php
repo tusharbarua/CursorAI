@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>{{ $payment->receipt_number }} - Payment Receipt</title>
+    <title>{{ $payment->receipt_number }} - {{ $receiptTitle }}</title>
     <style>
         @include('pdf.partials.page-margins')
 
@@ -23,26 +23,37 @@
 </head>
 <body>
     <div class="header">
-        <div class="company-name">Alektra Renewable</div>
+        <div class="company-name">{{ $template?->company_name ?? $template?->header_title ?? 'Alektra Renewable' }}</div>
         <div style="font-size:8px;color:#64748b;">{{ $template?->office_address ?? 'Dhaka, Bangladesh' }}</div>
-        <div class="receipt-title">Official Payment Receipt</div>
+        <div class="receipt-title">{{ $receiptTitle }}</div>
         <div class="receipt-no">Receipt No: <strong>{{ $payment->receipt_number }}</strong> &nbsp;|&nbsp; Payment Ref: {{ $payment->payment_number }}</div>
     </div>
 
     <div class="amount-box">
-        <div class="label">Amount Received</div>
+        <div class="label">{{ $isUnappliedAdvance ? 'Advance Received' : ($isAllocation ? 'Amount Applied' : 'Amount Received') }}</div>
         <div class="amount">BDT {{ number_format($payment->amount, 2) }}</div>
     </div>
 
     <table class="details">
         <tr><td class="label">Received From</td><td><strong>{{ $customer?->name ?? 'N/A' }}</strong></td></tr>
+        @if($invoice)
         <tr><td class="label">Invoice Number</td><td>{{ $invoice->invoice_number }}</td></tr>
+        @else
+        <tr><td class="label">Invoice Number</td><td>Unapplied (pre-invoice advance)</td></tr>
+        @endif
         <tr><td class="label">Payment Date</td><td>{{ $payment->payment_date?->format('d M Y') }}</td></tr>
         <tr><td class="label">Payment Method</td><td>{{ ucwords(str_replace('_', ' ', $payment->payment_method)) }}</td></tr>
         @if($payment->reference_no)<tr><td class="label">Reference No.</td><td>{{ $payment->reference_no }}</td></tr>@endif
-        @if($payment->is_advance)<tr><td class="label">Type</td><td>Customer Advance</td></tr>@endif
-        @if($payment->allocated_from_advance)<tr><td class="label">Type</td><td>Advance Allocation</td></tr>@endif
-        <tr><td class="label">Invoice Balance After</td><td>BDT {{ number_format($invoice->balance_amount, 2) }}</td></tr>
+        @if($isUnappliedAdvance)
+        <tr><td class="label">Type</td><td>Customer Advance / Unapplied Receipt</td></tr>
+        <tr><td class="label">Unallocated Balance</td><td>BDT {{ number_format((float) ($payment->unallocated_amount ?? $payment->amount), 2) }}</td></tr>
+        @elseif($isAllocation)
+        <tr><td class="label">Type</td><td>Advance Allocation (no second bank debit)</td></tr>
+        <tr><td class="label">Invoice Balance After</td><td>BDT {{ number_format((float) $invoice->balance_amount, 2) }}</td></tr>
+        @else
+        <tr><td class="label">Type</td><td>Payment Against Invoice</td></tr>
+        <tr><td class="label">Invoice Balance After</td><td>BDT {{ number_format((float) $invoice->balance_amount, 2) }}</td></tr>
+        @endif
         @if($payment->notes)<tr><td class="label">Notes</td><td>{{ $payment->notes }}</td></tr>@endif
     </table>
 

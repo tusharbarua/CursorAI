@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { formatBdt, formatDate } from "@/lib/format";
 import type {
@@ -42,23 +43,35 @@ import type {
   JournalEntry,
   PaginatedResponse,
 } from "@/types/api";
+import type { Customer, Supplier } from "@/types/crm";
+import type { Project } from "@/types/projects";
 
 interface JournalLineForm {
   account_id: string;
   debit: string;
   credit: string;
   description: string;
+  customer_id: string;
+  supplier_id: string;
+  project_id: string;
 }
+
+const emptyLine = (): JournalLineForm => ({
+  account_id: "",
+  debit: "",
+  credit: "",
+  description: "",
+  customer_id: "",
+  supplier_id: "",
+  project_id: "",
+});
 
 export default function JournalEntriesPage() {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [entryDate, setEntryDate] = useState(new Date().toISOString().slice(0, 10));
   const [narration, setNarration] = useState("");
-  const [lines, setLines] = useState<JournalLineForm[]>([
-    { account_id: "", debit: "", credit: "", description: "" },
-    { account_id: "", debit: "", credit: "", description: "" },
-  ]);
+  const [lines, setLines] = useState<JournalLineForm[]>([emptyLine(), emptyLine()]);
 
   const { data: entries, isLoading } = useQuery({
     queryKey: ["journal-entries"],
@@ -82,6 +95,39 @@ export default function JournalEntriesPage() {
     },
   });
 
+  const { data: customers } = useQuery({
+    queryKey: ["journal-customers"],
+    queryFn: async () => {
+      const { data } = await api.get<PaginatedResponse<Customer>>("/sales/customers", {
+        params: { per_page: 100 },
+      });
+      return data.data;
+    },
+    enabled: open,
+  });
+
+  const { data: suppliers } = useQuery({
+    queryKey: ["journal-suppliers"],
+    queryFn: async () => {
+      const { data } = await api.get<PaginatedResponse<Supplier>>("/procurement/suppliers", {
+        params: { per_page: 100 },
+      });
+      return data.data;
+    },
+    enabled: open,
+  });
+
+  const { data: projects } = useQuery({
+    queryKey: ["journal-projects"],
+    queryFn: async () => {
+      const { data } = await api.get<PaginatedResponse<Project>>("/projects", {
+        params: { per_page: 100 },
+      });
+      return data.data;
+    },
+    enabled: open,
+  });
+
   const createMutation = useMutation({
     mutationFn: async () => {
       await api.post("/accounting/journal-entries", {
@@ -92,6 +138,9 @@ export default function JournalEntriesPage() {
           debit: parseFloat(l.debit) || 0,
           credit: parseFloat(l.credit) || 0,
           description: l.description || `Line ${i + 1}`,
+          customer_id: l.customer_id ? Number(l.customer_id) : undefined,
+          supplier_id: l.supplier_id ? Number(l.supplier_id) : undefined,
+          project_id: l.project_id ? Number(l.project_id) : undefined,
         })),
       });
     },
@@ -99,10 +148,10 @@ export default function JournalEntriesPage() {
       queryClient.invalidateQueries({ queryKey: ["journal-entries"] });
       toast.success("Journal entry saved as draft");
       setOpen(false);
+      setLines([emptyLine(), emptyLine()]);
+      setNarration("");
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      toast.error(err.response?.data?.message ?? "Failed to save journal");
-    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to save journal")),
   });
 
   const postMutation = useMutation({
@@ -113,9 +162,7 @@ export default function JournalEntriesPage() {
       queryClient.invalidateQueries({ queryKey: ["journal-entries"] });
       toast.success("Journal posted to ledger");
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      toast.error(err.response?.data?.message ?? "Post failed");
-    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Post failed")),
   });
 
   const reverseMutation = useMutation({
@@ -126,10 +173,16 @@ export default function JournalEntriesPage() {
       queryClient.invalidateQueries({ queryKey: ["journal-entries"] });
       toast.success("Entry reversed");
     },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Reverse failed")),
   });
 
-  const addLine = () =>
-    setLines([...lines, { account_id: "", debit: "", credit: "", description: "" }]);
+  const updateLine = (idx: number, patch: Partial<JournalLineForm>) => {
+    const next = [...lines];
+    next[idx] = { ...next[idx], ...patch };
+    setLines(next);
+  };
+
+  const addLine = () => setLines([...lines, emptyLine()]);
 
   const totalDebit = lines.reduce((s, l) => s + (parseFloat(l.debit) || 0), 0);
   const totalCredit = lines.reduce((s, l) => s + (parseFloat(l.credit) || 0), 0);
@@ -227,7 +280,7 @@ export default function JournalEntriesPage() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Manual journal entry</DialogTitle>
           </DialogHeader>
@@ -249,62 +302,110 @@ export default function JournalEntriesPage() {
             <div className="space-y-3">
               <Label>Lines</Label>
               {lines.map((line, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2 items-end">
-                  <div className="col-span-5">
+                <div key={idx} className="space-y-2 rounded-md border p-3">
+                  <div className="grid grid-cols-12 gap-2 items-end">
+                    <div className="col-span-5">
+                      <Select
+                        value={line.account_id}
+                        onValueChange={(v) => updateLine(idx, { account_id: v })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Account" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {accounts?.map((a) => (
+                            <SelectItem key={a.id} value={String(a.id)}>
+                              {a.code} — {a.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="col-span-2">
+                      <Input
+                        placeholder="Debit"
+                        type="number"
+                        value={line.debit}
+                        onChange={(e) => updateLine(idx, { debit: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <Input
+                        placeholder="Credit"
+                        type="number"
+                        value={line.credit}
+                        onChange={(e) => updateLine(idx, { credit: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-span-3">
+                      <Input
+                        placeholder="Description"
+                        value={line.description}
+                        onChange={(e) => updateLine(idx, { description: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
                     <Select
-                      value={line.account_id}
-                      onValueChange={(v) => {
-                        const next = [...lines];
-                        next[idx].account_id = v;
-                        setLines(next);
-                      }}
+                      value={line.customer_id || "__none"}
+                      onValueChange={(v) =>
+                        updateLine(idx, {
+                          customer_id: v === "__none" ? "" : v,
+                          supplier_id: v === "__none" ? line.supplier_id : "",
+                        })
+                      }
                     >
                       <SelectTrigger>
-                        <SelectValue placeholder="Account" />
+                        <SelectValue placeholder="Customer (optional)" />
                       </SelectTrigger>
                       <SelectContent>
-                        {accounts?.map((a) => (
-                          <SelectItem key={a.id} value={String(a.id)}>
-                            {a.code} — {a.name}
+                        <SelectItem value="__none">No customer</SelectItem>
+                        {customers?.map((c) => (
+                          <SelectItem key={c.id} value={String(c.id)}>
+                            {c.code ? `${c.code} — ${c.name}` : c.name}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
-                  </div>
-                  <div className="col-span-2">
-                    <Input
-                      placeholder="Debit"
-                      type="number"
-                      value={line.debit}
-                      onChange={(e) => {
-                        const next = [...lines];
-                        next[idx].debit = e.target.value;
-                        setLines(next);
-                      }}
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <Input
-                      placeholder="Credit"
-                      type="number"
-                      value={line.credit}
-                      onChange={(e) => {
-                        const next = [...lines];
-                        next[idx].credit = e.target.value;
-                        setLines(next);
-                      }}
-                    />
-                  </div>
-                  <div className="col-span-3">
-                    <Input
-                      placeholder="Description"
-                      value={line.description}
-                      onChange={(e) => {
-                        const next = [...lines];
-                        next[idx].description = e.target.value;
-                        setLines(next);
-                      }}
-                    />
+                    <Select
+                      value={line.supplier_id || "__none"}
+                      onValueChange={(v) =>
+                        updateLine(idx, {
+                          supplier_id: v === "__none" ? "" : v,
+                          customer_id: v === "__none" ? line.customer_id : "",
+                        })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Supplier (optional)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none">No supplier</SelectItem>
+                        {suppliers?.map((s) => (
+                          <SelectItem key={s.id} value={String(s.id)}>
+                            {s.code ? `${s.code} — ${s.name}` : s.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select
+                      value={line.project_id || "__none"}
+                      onValueChange={(v) =>
+                        updateLine(idx, { project_id: v === "__none" ? "" : v })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Project (optional)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none">No project</SelectItem>
+                        {projects?.map((p) => (
+                          <SelectItem key={p.id} value={String(p.id)}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
               ))}

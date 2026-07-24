@@ -168,9 +168,9 @@
             @if($invoice->ait_amount > 0)
             <tr><td>AIT</td><td class="text-right">BDT {{ number_format($invoice->ait_amount, 2) }}</td></tr>
             @endif
-            <tr class="grand"><td>Total Payable {{ $invoice->vat_inclusive ? '(VAT Inclusive)' : '' }}</td><td class="text-right">BDT {{ number_format($invoice->total_amount, 2) }}</td></tr>
+            <tr class="grand"><td>Total {{ $invoice->vat_inclusive ? '(VAT Inclusive)' : '' }}</td><td class="text-right">BDT {{ number_format($invoice->total_amount, 2) }}</td></tr>
             @if($invoice->paid_amount > 0)
-            <tr><td>Paid</td><td class="text-right">BDT {{ number_format($invoice->paid_amount, 2) }}</td></tr>
+            <tr><td>Advance / Payment Applied</td><td class="text-right">BDT {{ number_format($invoice->paid_amount, 2) }}</td></tr>
             <tr><td><strong>Balance Due</strong></td><td class="text-right"><strong>BDT {{ number_format($invoice->balance_amount, 2) }}</strong></td></tr>
             @endif
         </table>

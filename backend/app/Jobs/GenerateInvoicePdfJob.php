@@ -36,7 +36,7 @@ class GenerateInvoicePdfJob implements ShouldQueue
             ->findOrFail($this->invoiceId);
 
         $output = $pdfService->output($invoice);
-        $cacheKey = $this->cacheKey();
+        $cacheKey = InvoicePdfService::cacheKey($invoice);
 
         Cache::put($cacheKey, base64_encode($output), config('security.pdf_cache_ttl', 3600));
     }
