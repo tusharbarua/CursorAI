@@ -56,7 +56,7 @@ export default function RecordReceiptPage() {
   const [projectId, setProjectId] = useState("");
   const [receiptType, setReceiptType] = useState<ReceiptType>("customer_advance");
   const [invoiceId, setInvoiceId] = useState("");
-  const [bankAccountId, setBankAccountId] = useState("");
+  const [depositAccountId, setDepositAccountId] = useState("");
   const [amount, setAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | "other">("bank_transfer");
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
@@ -137,7 +137,7 @@ export default function RecordReceiptPage() {
         receipt_type: receiptType,
         invoice_id:
           receiptType === "invoice_payment" && invoiceId ? Number(invoiceId) : undefined,
-        bank_account_id: Number(bankAccountId),
+        deposit_account_id: Number(depositAccountId),
         amount: Number(amount),
         payment_method: paymentMethod,
         payment_date: paymentDate,
@@ -161,7 +161,7 @@ export default function RecordReceiptPage() {
 
   const canSubmit =
     Boolean(customerId) &&
-    Boolean(bankAccountId) &&
+    Boolean(depositAccountId) &&
     Number(amount) > 0 &&
     Boolean(paymentDate) &&
     (receiptType === "customer_advance" || Boolean(invoiceId));
@@ -170,7 +170,7 @@ export default function RecordReceiptPage() {
     <div className="flex flex-1 flex-col gap-4 p-4 sm:p-6">
       <PageHeader
         title="Record Receipt"
-        description="Invoice payment or customer advance / unapplied receipt (BDT)"
+        description="Record cash received once, either before or after an invoice is posted."
       >
         <Button variant="outline" asChild>
           <Link href="/accounting/customers">Back</Link>
@@ -206,6 +206,25 @@ export default function RecordReceiptPage() {
               >
                 Customer advance
               </Button>
+            </div>
+            <div className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
+              {receiptType === "customer_advance" ? (
+                <>
+                  <span className="font-medium text-foreground">
+                    Scenario A — Advance before invoice post:
+                  </span>{" "}
+                  Record Customer Advance (Dr Bank/Cash, Cr Customer Advances). After the invoice is
+                  posted, Apply Advance; do not record a second bank debit.
+                </>
+              ) : (
+                <>
+                  <span className="font-medium text-foreground">
+                    Scenario B — Payment after invoice post:
+                  </span>{" "}
+                  Record Invoice Payment against a posted invoice (Dr Bank/Cash, Cr AR). Do not use
+                  the advance workflow for this payment.
+                </>
+              )}
             </div>
           </div>
 
@@ -281,8 +300,8 @@ export default function RecordReceiptPage() {
           )}
 
           <div className="space-y-2">
-            <Label>Bank / cash account *</Label>
-            <Select value={bankAccountId} onValueChange={setBankAccountId}>
+            <Label>Deposit account (Bank / Cash CoA) *</Label>
+            <Select value={depositAccountId} onValueChange={setDepositAccountId}>
               <SelectTrigger>
                 <SelectValue placeholder="Select account" />
               </SelectTrigger>
@@ -294,6 +313,10 @@ export default function RecordReceiptPage() {
                 ))}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              Select the Bank or Cash chart-of-account receiving this payment. A deposit account is
+              required; any missing account-mapping error from the API will be shown when recording.
+            </p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
@@ -22,6 +23,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import api from "@/lib/api";
 import { downloadClientCsv } from "@/lib/accounting-export";
+import { getAgeingFocus, getAgeingTab } from "@/lib/accounting-query-filters";
 import { formatBdtLabel } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
 
@@ -174,7 +176,10 @@ function AgeingTable({
 }
 
 export default function AccountingAgeingPage() {
-  const [tab, setTab] = useState("ar");
+  const searchParams = useSearchParams();
+  const requestedTab = getAgeingTab(searchParams.get("tab"));
+  const focus = getAgeingFocus(searchParams.get("focus"));
+  const [tab, setTab] = useState(requestedTab);
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [asOf, setAsOf] = useState(new Date().toISOString().slice(0, 10));
@@ -183,6 +188,10 @@ export default function AccountingAgeingPage() {
     const t = window.setTimeout(() => setDebounced(search), 300);
     return () => window.clearTimeout(t);
   }, [search]);
+
+  useEffect(() => {
+    setTab(requestedTab);
+  }, [requestedTab]);
 
   const { data: arData, isLoading: arLoading } = useQuery({
     queryKey: ["accounting-ar-ageing", debounced, asOf],
@@ -208,7 +217,34 @@ export default function AccountingAgeingPage() {
     enabled: tab === "ap",
   });
 
-  const activeData = tab === "ar" ? arData : apData;
+  const filterRowsForFocus = (rows: AgeingRow[]) => {
+    if (focus === "overdue") {
+      return rows.filter((row) => row["1_30"] + row["31_60"] + row["61_90"] + row["90_plus"] > 0);
+    }
+    if (focus === "current") {
+      return rows.filter(
+        (row) =>
+          row.current > 0 &&
+          row["1_30"] + row["31_60"] + row["61_90"] + row["90_plus"] === 0
+      );
+    }
+    return rows;
+  };
+  const summarizeRows = (rows: AgeingRow[]) =>
+    rows.reduce<Record<string, number>>(
+      (totals, row) => {
+        totals.current += row.current;
+        totals["1_30"] += row["1_30"];
+        totals["31_60"] += row["31_60"];
+        totals["61_90"] += row["61_90"];
+        totals["90_plus"] += row["90_plus"];
+        return totals;
+      },
+      { current: 0, "1_30": 0, "31_60": 0, "61_90": 0, "90_plus": 0 }
+    );
+  const arRows = filterRowsForFocus(arData?.rows ?? []);
+  const apRows = filterRowsForFocus(apData?.rows ?? []);
+  const activeRows = tab === "ar" ? arRows : apRows;
   const isLoading = tab === "ar" ? arLoading : apLoading;
 
   return (
@@ -232,24 +268,29 @@ export default function AccountingAgeingPage() {
             placeholder={tab === "ar" ? "Search customer…" : "Search supplier…"}
           />
         </div>
+        {focus !== "all" && (
+          <p className="pb-2 text-sm text-muted-foreground">
+            Showing {focus === "overdue" ? "overdue" : "current-only"} balances.
+          </p>
+        )}
         <Button
           type="button"
           variant="outline"
           onClick={() =>
             exportAgeingCsv(
-              activeData?.rows ?? [],
+              activeRows,
               tab === "ar" ? "ar" : "ap",
               asOf
             )
           }
-          disabled={!activeData?.rows?.length}
+          disabled={!activeRows.length}
         >
           <Download className="mr-2 h-4 w-4" />
           Export CSV
         </Button>
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={(value) => setTab(value === "ap" ? "ap" : "ar")}>
         <TabsList>
           <TabsTrigger value="ar">AR Ageing</TabsTrigger>
           <TabsTrigger value="ap">AP Ageing</TabsTrigger>
@@ -260,9 +301,9 @@ export default function AccountingAgeingPage() {
             <p className="text-sm text-muted-foreground">Loading AR ageing…</p>
           ) : (
             <AgeingTable
-              rows={arData?.rows ?? []}
-              totals={arData?.totals}
-              grandTotal={arData?.grand_total ?? 0}
+              rows={arRows}
+              totals={focus === "all" ? arData?.totals : summarizeRows(arRows)}
+              grandTotal={arRows.reduce((total, row) => total + row.total, 0)}
               partyLabel="Customer"
               detailHref={(id) => `/accounting/customers/${id}`}
             />
@@ -274,9 +315,9 @@ export default function AccountingAgeingPage() {
             <p className="text-sm text-muted-foreground">Loading AP ageing…</p>
           ) : (
             <AgeingTable
-              rows={apData?.rows ?? []}
-              totals={apData?.totals}
-              grandTotal={apData?.grand_total ?? 0}
+              rows={apRows}
+              totals={focus === "all" ? apData?.totals : summarizeRows(apRows)}
+              grandTotal={apRows.reduce((total, row) => total + row.total, 0)}
               partyLabel="Supplier"
               detailHref={(id) => `/accounting/suppliers/${id}`}
             />

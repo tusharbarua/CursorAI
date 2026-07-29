@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { resolveDashboardCardHref } from "@/lib/accounting-dashboard-links";
 import { accountingSubModules } from "@/lib/accounting-navigation";
 import api from "@/lib/api";
 import { formatBdtLabel } from "@/lib/format";
@@ -97,10 +98,11 @@ export default function AccountingPage() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {cards.map((card) => {
+            const href = resolveDashboardCardHref(card);
             const body = (
               <Card
                 className={
-                  card.href
+                  href
                     ? "h-full transition-colors hover:border-primary/40 hover:bg-muted/30"
                     : "h-full opacity-70"
                 }
@@ -108,14 +110,14 @@ export default function AccountingPage() {
                 <CardHeader className="pb-2">
                   <CardDescription>{card.label}</CardDescription>
                   <CardTitle className="text-xl tabular-nums">{cardPrimary(card)}</CardTitle>
-                  {!card.href && (
+                  {!href && (
                     <p className="pt-1 text-xs text-muted-foreground">Not yet available</p>
                   )}
                 </CardHeader>
               </Card>
             );
 
-            if (!card.href) {
+            if (!href) {
               return (
                 <div key={card.key} aria-disabled className="cursor-not-allowed">
                   {body}
@@ -124,7 +126,7 @@ export default function AccountingPage() {
             }
 
             return (
-              <Link key={card.key} href={card.href} className="block">
+              <Link key={card.key} href={href} className="block">
                 {body}
               </Link>
             );
@@ -146,7 +148,9 @@ export default function AccountingPage() {
                 </tr>
               </thead>
               <tbody>
-                {workQueue.map((item) => (
+                {workQueue.map((item) => {
+                  const href = resolveDashboardCardHref(item);
+                  return (
                   <tr key={item.key} className="border-b last:border-0">
                     <td className="px-3 py-2">{item.label}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{item.count}</td>
@@ -154,9 +158,9 @@ export default function AccountingPage() {
                       {typeof item.amount === "number" ? formatBdtLabel(item.amount) : "—"}
                     </td>
                     <td className="px-3 py-2 text-right">
-                      {item.href ? (
+                      {href ? (
                         <Link
-                          href={item.href}
+                          href={href}
                           className="text-emerald-700 underline-offset-2 hover:underline"
                         >
                           Open
@@ -166,7 +170,8 @@ export default function AccountingPage() {
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

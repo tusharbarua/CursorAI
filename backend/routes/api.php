@@ -188,9 +188,11 @@ Route::prefix('v1')->group(function () {
             Route::get('customers/{customer}/ledger/statement-pdf', [AccountingReceivableController::class, 'modernStatementPdf'])->name('customers.ledger.statement-pdf');
 
             Route::post('customer-receipts', [CustomerReceiptController::class, 'store'])->name('customer-receipts.store');
+            Route::post('customer-receipts/{payment}/reverse', [CustomerReceiptController::class, 'reverse'])->name('customer-receipts.reverse');
             Route::get('customer-receipts/{payment}/pdf', [CustomerReceiptController::class, 'pdf'])->name('customer-receipts.pdf');
             Route::get('customer-advances', [CustomerReceiptController::class, 'advances'])->name('customer-advances.index');
             Route::post('customer-advances/{payment}/allocate', [CustomerReceiptController::class, 'allocate'])->name('customer-advances.allocate');
+            Route::post('customer-advances/{payment}/reverse', [CustomerReceiptController::class, 'reverse'])->name('customer-advances.reverse');
 
             Route::get('suppliers', [AccountingPayableController::class, 'suppliers'])->name('suppliers.index');
             Route::get('suppliers/{supplier}', [AccountingPayableController::class, 'supplierProfile'])->name('suppliers.show');

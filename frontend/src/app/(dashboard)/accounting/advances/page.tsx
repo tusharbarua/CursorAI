@@ -66,6 +66,8 @@ export default function CustomerAdvancesPage() {
   const customerId = customerIdParam ? Number(customerIdParam) : undefined;
 
   const [applyTarget, setApplyTarget] = useState<AdvanceRow | null>(null);
+  const [reverseTarget, setReverseTarget] = useState<AdvanceRow | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
   const [invoiceId, setInvoiceId] = useState("");
   const [amount, setAmount] = useState("");
   const [allocationDate, setAllocationDate] = useState(
@@ -134,6 +136,24 @@ export default function CustomerAdvancesPage() {
       queryClient.invalidateQueries({ queryKey: ["customer-advances"] });
     },
     onError: (err) => toast.error(getApiErrorMessage(err, "Failed to allocate advance")),
+  });
+
+  const reverseMutation = useMutation({
+    mutationFn: async () => {
+      if (!reverseTarget) return;
+      await api.post(`/accounting/customer-advances/${reverseTarget.id}/reverse`, {
+        reason: reverseReason.trim(),
+      });
+    },
+    onSuccess: () => {
+      toast.success("Customer advance reversed");
+      setReverseTarget(null);
+      setReverseReason("");
+      queryClient.invalidateQueries({ queryKey: ["customer-advances"] });
+      queryClient.invalidateQueries({ queryKey: ["invoice"] });
+      queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to reverse advance")),
   });
 
   const downloadPdf = async (paymentId: number) => {
@@ -246,6 +266,18 @@ export default function CustomerAdvancesPage() {
                             Apply
                           </Button>
                         </PermissionGate>
+                        <PermissionGate action={ACTION_PERMISSIONS.accounting.receiptReverse}>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => {
+                              setReverseReason("");
+                              setReverseTarget(row);
+                            }}
+                          >
+                            Reverse
+                          </Button>
+                        </PermissionGate>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -343,6 +375,58 @@ export default function CustomerAdvancesPage() {
               onClick={() => allocateMutation.mutate()}
             >
               {allocateMutation.isPending ? "Applying…" : "Apply advance"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(reverseTarget)}
+        onOpenChange={(open) => {
+          if (!open && !reverseMutation.isPending) {
+            setReverseTarget(null);
+            setReverseReason("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reverse customer advance</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              This posts a reversal for receipt{" "}
+              <span className="font-mono text-foreground">
+                {reverseTarget?.receipt_number || reverseTarget?.payment_number || reverseTarget?.id}
+              </span>
+              . It does not delete the accounting record.
+            </p>
+            <div className="space-y-2">
+              <Label htmlFor="advance-reverse-reason">Reason *</Label>
+              <Textarea
+                id="advance-reverse-reason"
+                rows={3}
+                value={reverseReason}
+                onChange={(event) => setReverseReason(event.target.value)}
+                placeholder="Explain why this receipt is being reversed"
+              />
+              <p className="text-xs text-muted-foreground">At least 5 characters.</p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setReverseTarget(null)}
+              disabled={reverseMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={reverseMutation.isPending || reverseReason.trim().length < 5}
+              onClick={() => reverseMutation.mutate()}
+            >
+              {reverseMutation.isPending ? "Reversing…" : "Reverse advance"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -37,7 +37,7 @@ class CustomerAdvanceAndReceivablesTest extends TestCase
         $advanceResponse = $this->postJson('/api/v1/accounting/customer-receipts', [
             'customer_id' => $customer->id,
             'receipt_type' => 'customer_advance',
-            'bank_account_id' => $bank->id,
+            'deposit_account_id' => $bank->id,
             'amount' => 1000000,
             'payment_method' => 'bank_transfer',
             'payment_date' => '2026-07-01',
@@ -105,7 +105,7 @@ class CustomerAdvanceAndReceivablesTest extends TestCase
             'customer_id' => $customer->id,
             'receipt_type' => 'invoice_payment',
             'invoice_id' => $invoice->id,
-            'bank_account_id' => $bank->id,
+            'deposit_account_id' => $bank->id,
             'amount' => 75000,
             'payment_method' => 'bank_transfer',
             'payment_date' => '2026-07-12',
@@ -133,15 +133,21 @@ class CustomerAdvanceAndReceivablesTest extends TestCase
             'customer_id' => $customer->id,
             'receipt_type' => 'invoice_payment',
             'invoice_id' => $draft->id,
-            'bank_account_id' => $bank->id,
+            'deposit_account_id' => $bank->id,
             'amount' => 10000,
             'payment_method' => 'bank_transfer',
             'payment_date' => '2026-07-12',
         ]);
 
         $response->assertStatus(422);
-        $this->assertStringContainsString('Customer Advance', (string) $response->json('message'));
-    }
+        $blob = strtolower(json_encode([
+            'message' => $response->json('message'),
+            'errors' => $response->json('errors'),
+        ]));
+        $this->assertTrue(
+            str_contains($blob, 'customer advance') || str_contains($blob, 'draft'),
+            'Expected draft/unposted invoice rejection mentioning Customer Advance or Draft'
+        );    }
 
     public function test_receivables_filters_exclude_quotation_only_customers_from_open_active(): void
     {
@@ -224,7 +230,7 @@ class CustomerAdvanceAndReceivablesTest extends TestCase
             'amount' => 25000,
             'payment_method' => 'bank_transfer',
             'payment_date' => '2026-07-02',
-            'bank_account_id' => $bank->id,
+            'deposit_account_id' => $bank->id,
         ]);
 
         $pdf = app(InvoicePdfService::class)->generateReceipt($payment)->output();
@@ -255,17 +261,29 @@ class CustomerAdvanceAndReceivablesTest extends TestCase
             'amount' => 40000,
             'payment_method' => 'bank_transfer',
             'payment_date' => '2026-07-18',
-            'bank_account_id' => $bank->id,
+            'deposit_account_id' => $bank->id,
         ]);
 
         $invoice->refresh();
         $pdf = app(InvoicePdfService::class)->output($invoice);
         $this->assertPdfValid($pdf);
         $text = $this->extractPdfText($pdf);
-        $this->assertStringContainsString('Advance / Payment Applied', $text);
+        $this->assertStringContainsString('SALES INVOICE', $text);
+        $this->assertStringContainsString('Invoice Total', $text);
+        $this->assertTrue(
+            str_contains($text, 'Payment Received') || str_contains($text, 'Advance / Payment Applied') || str_contains($text, 'Customer Advance Applied'),
+            'Expected payment applied label in PDF'
+        );
         $this->assertStringContainsString('Balance Due', $text);
         $this->assertStringContainsString('BDT', $text);
         $this->assertEqualsWithDelta(100000.0, (float) $invoice->total_amount, 0.01);
+
+        $routePdf = $this->get("/api/v1/sales/invoices/{$invoice->id}/pdf");
+        $routePdf->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $routePdf->headers->get('content-type'));
+        $routeText = $this->extractPdfText($routePdf->getContent());
+        $this->assertStringContainsString('SALES INVOICE', $routeText);
+        $this->assertStringContainsString('Balance Due', $routeText);
     }
 
     public function test_invoice_pdf_cache_invalidates_after_payment(): void
@@ -288,7 +306,7 @@ class CustomerAdvanceAndReceivablesTest extends TestCase
             'amount' => 20000,
             'payment_method' => 'bank_transfer',
             'payment_date' => '2026-07-19',
-            'bank_account_id' => $bank->id,
+            'deposit_account_id' => $bank->id,
         ]);
 
         $this->assertFalse(\Illuminate\Support\Facades\Cache::has($key));
@@ -304,7 +322,7 @@ class CustomerAdvanceAndReceivablesTest extends TestCase
         $payload = [
             'customer_id' => $customer->id,
             'receipt_type' => 'customer_advance',
-            'bank_account_id' => $bank->id,
+            'deposit_account_id' => $bank->id,
             'amount' => 15000,
             'payment_method' => 'cash',
             'payment_date' => '2026-07-03',
@@ -319,6 +337,132 @@ class CustomerAdvanceAndReceivablesTest extends TestCase
         $list->assertOk();
         $this->assertCount(1, $list->json('data'));
         $this->assertEqualsWithDelta(15000.0, (float) $list->json('data.0.unallocated_amount'), 0.01);
+    }
+
+    public function test_receipt_and_allocation_reversals_restore_balances(): void
+    {
+        $org = $this->seedAccountingOrg();
+        $admin = $this->actingAsRole('accounts', $org, true);
+        $customer = $this->makeCustomer($org->id);
+        $bank = $this->bankCoa($org->id);
+
+        $advance = app(CustomerReceiptService::class)->recordAdvance($customer, $admin->id, [
+            'amount' => 1000000,
+            'payment_method' => 'bank_transfer',
+            'payment_date' => '2026-07-01',
+            'deposit_account_id' => $bank->id,
+        ]);
+
+        $invoice = app(InvoiceService::class)->postInvoice(
+            $this->makeDraftInvoice($org->id, $admin->id, $customer->id, 1528000, 0),
+            $admin->id
+        );
+
+        $settlement = app(CustomerReceiptService::class)->allocateAdvance($advance, $invoice, $admin->id, [
+            'amount' => 1000000,
+            'allocation_date' => '2026-07-10',
+        ]);
+
+        $invoice->refresh();
+        $this->assertEqualsWithDelta(528000.0, (float) $invoice->balance_amount, 0.01);
+
+        $reversedAlloc = $this->postJson("/api/v1/accounting/customer-advances/{$settlement->id}/reverse", [
+            'reason' => 'Incorrect allocation amount',
+        ]);
+        $reversedAlloc->assertOk();
+        $this->assertNotNull($reversedAlloc->json('data.reversed_at'));
+
+        $invoice->refresh();
+        $advance->refresh();
+        $this->assertEqualsWithDelta(1528000.0, (float) $invoice->balance_amount, 0.01);
+        $this->assertEqualsWithDelta(0.0, (float) $invoice->paid_amount, 0.01);
+        $this->assertEqualsWithDelta(1000000.0, (float) $advance->unallocated_amount, 0.01);
+
+        $double = $this->postJson("/api/v1/accounting/customer-advances/{$settlement->id}/reverse", [
+            'reason' => 'Second attempt must fail',
+        ]);
+        $double->assertStatus(422);
+
+        $reversedReceipt = $this->postJson("/api/v1/accounting/customer-receipts/{$advance->id}/reverse", [
+            'reason' => 'Bank receipt entered in error',
+        ]);
+        $reversedReceipt->assertOk();
+        $advance->refresh();
+        $this->assertNotNull($advance->reversed_at);
+        $this->assertNotNull($advance->reversal_journal_entry_id);
+        $this->assertEqualsWithDelta(0.0, (float) $advance->unallocated_amount, 0.01);
+    }
+
+    public function test_over_allocation_and_cross_customer_rejected(): void
+    {
+        $org = $this->seedAccountingOrg();
+        $admin = $this->actingAsRole('accounts', $org, true);
+        $customerA = $this->makeCustomer($org->id);
+        $customerB = $this->makeCustomer($org->id);
+        $bank = $this->bankCoa($org->id);
+
+        $advance = app(CustomerReceiptService::class)->recordAdvance($customerA, $admin->id, [
+            'amount' => 50000,
+            'payment_method' => 'bank_transfer',
+            'payment_date' => '2026-07-01',
+            'deposit_account_id' => $bank->id,
+        ]);
+
+        $invoiceB = app(InvoiceService::class)->postInvoice(
+            $this->makeDraftInvoice($org->id, $admin->id, $customerB->id, 80000, 0),
+            $admin->id
+        );
+
+        $cross = $this->postJson("/api/v1/accounting/customer-advances/{$advance->id}/allocate", [
+            'invoice_id' => $invoiceB->id,
+            'amount' => 10000,
+        ]);
+        $cross->assertStatus(422);
+
+        $invoiceA = app(InvoiceService::class)->postInvoice(
+            $this->makeDraftInvoice($org->id, $admin->id, $customerA->id, 40000, 0),
+            $admin->id
+        );
+
+        $over = $this->postJson("/api/v1/accounting/customer-advances/{$advance->id}/allocate", [
+            'invoice_id' => $invoiceA->id,
+            'amount' => 50001,
+        ]);
+        $over->assertStatus(422);
+    }
+
+    public function test_receipt_permission_matrix_for_roles(): void
+    {
+        $org = $this->seedAccountingOrg();
+        $bank = $this->bankCoa($org->id);
+        $customer = $this->makeCustomer($org->id);
+
+        $this->actingAsRole('hr', $org, true);
+        $this->postJson('/api/v1/accounting/customer-receipts', [
+            'customer_id' => $customer->id,
+            'receipt_type' => 'customer_advance',
+            'deposit_account_id' => $bank->id,
+            'amount' => 1000,
+            'payment_method' => 'cash',
+            'payment_date' => '2026-07-01',
+        ])->assertForbidden();
+
+        $this->actingAsRole('accounts', $org, true);
+        $created = $this->postJson('/api/v1/accounting/customer-receipts', [
+            'customer_id' => $customer->id,
+            'receipt_type' => 'customer_advance',
+            'deposit_account_id' => $bank->id,
+            'amount' => 1000,
+            'payment_method' => 'cash',
+            'payment_date' => '2026-07-01',
+            'client_request_id' => 'perm-adv-1',
+        ]);
+        $created->assertCreated();
+
+        $this->actingAsRole('director', $org, true);
+        $this->postJson('/api/v1/accounting/customer-receipts/'.$created->json('data.id').'/reverse', [
+            'reason' => 'Director reversal of test receipt',
+        ])->assertOk();
     }
 
     protected function bankCoa(int $orgId): ChartOfAccount

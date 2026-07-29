@@ -29,6 +29,30 @@ return new class extends Migration
             if (! Schema::hasColumn('invoice_payments', 'parent_payment_id')) {
                 $table->foreignId('parent_payment_id')->nullable()->after('invoice_id')->constrained('invoice_payments')->nullOnDelete();
             }
+            // CoA debit account for receipt posting (Bank/Cash ledger). Distinct from bank_accounts FK.
+            if (! Schema::hasColumn('invoice_payments', 'deposit_account_id')) {
+                $table->foreignId('deposit_account_id')
+                    ->nullable()
+                    ->after('bank_account_id')
+                    ->constrained('chart_of_accounts')
+                    ->nullOnDelete();
+            }
+            if (! Schema::hasColumn('invoice_payments', 'reversed_at')) {
+                $table->timestamp('reversed_at')->nullable()->after('journal_entry_id');
+            }
+            if (! Schema::hasColumn('invoice_payments', 'reversed_by')) {
+                $table->foreignId('reversed_by')->nullable()->after('reversed_at')->constrained('users')->nullOnDelete();
+            }
+            if (! Schema::hasColumn('invoice_payments', 'reversal_reason')) {
+                $table->string('reversal_reason', 500)->nullable()->after('reversed_by');
+            }
+            if (! Schema::hasColumn('invoice_payments', 'reversal_journal_entry_id')) {
+                $table->foreignId('reversal_journal_entry_id')
+                    ->nullable()
+                    ->after('reversal_reason')
+                    ->constrained('journal_entries')
+                    ->nullOnDelete();
+            }
         });
 
         // Unique index for idempotent client retries (NULLs are distinct in PostgreSQL).
@@ -79,8 +103,15 @@ return new class extends Migration
             ');
         }
 
-        // Receipt posting stores chart_of_accounts.id (bank/cash), not bank_accounts.id.
-        DB::statement('ALTER TABLE invoice_payments DROP CONSTRAINT IF EXISTS invoice_payments_bank_account_id_foreign');
+        // Preserve bank_account_id → bank_accounts FK. Do NOT drop it or reuse the column as CoA.
+        // Ensure the original FK still exists (noop if already present).
+        if (! $this->foreignKeyExists('invoice_payments_bank_account_id_foreign')) {
+            DB::statement('
+                ALTER TABLE invoice_payments
+                ADD CONSTRAINT invoice_payments_bank_account_id_foreign
+                FOREIGN KEY (bank_account_id) REFERENCES bank_accounts(id) ON DELETE SET NULL
+            ');
+        }
     }
 
     public function down(): void
@@ -93,19 +124,49 @@ return new class extends Migration
             if ($this->indexExists('invoice_payments_org_client_request_unique')) {
                 $table->dropUnique('invoice_payments_org_client_request_unique');
             }
-            if (Schema::hasColumn('invoice_payments', 'client_request_id')) {
-                $table->dropColumn('client_request_id');
+
+            foreach ([
+                'reversal_journal_entry_id',
+                'reversed_by',
+                'deposit_account_id',
+                'parent_payment_id',
+                'project_id',
+                'customer_id',
+            ] as $fkCol) {
+                if (Schema::hasColumn('invoice_payments', $fkCol)) {
+                    $table->dropConstrainedForeignId($fkCol);
+                }
             }
-            foreach (['parent_payment_id', 'unallocated_amount', 'project_id', 'customer_id'] as $col) {
+
+            foreach (['reversal_reason', 'reversed_at', 'client_request_id', 'unallocated_amount'] as $col) {
                 if (Schema::hasColumn('invoice_payments', $col)) {
-                    if (in_array($col, ['parent_payment_id', 'project_id', 'customer_id'], true)) {
-                        $table->dropConstrainedForeignId($col);
-                    } else {
-                        $table->dropColumn($col);
-                    }
+                    $table->dropColumn($col);
                 }
             }
         });
+
+        // Restore invoice_id NOT NULL only when no null rows remain (safe rollback).
+        $nullInvoices = (int) (DB::table('invoice_payments')->whereNull('invoice_id')->count());
+        if ($nullInvoices === 0) {
+            $nullable = DB::selectOne("
+                SELECT is_nullable
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'invoice_payments'
+                  AND column_name = 'invoice_id'
+            ");
+            if ($nullable && strtoupper((string) $nullable->is_nullable) === 'YES') {
+                DB::statement('ALTER TABLE invoice_payments DROP CONSTRAINT IF EXISTS invoice_payments_invoice_id_foreign');
+                DB::statement('ALTER TABLE invoice_payments ALTER COLUMN invoice_id SET NOT NULL');
+                DB::statement('
+                    ALTER TABLE invoice_payments
+                    ADD CONSTRAINT invoice_payments_invoice_id_foreign
+                    FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE
+                ');
+            }
+        }
+
+        // bank_account_id FK to bank_accounts is left intact (original meaning preserved).
     }
 
     protected function indexExists(string $indexName): bool
@@ -113,6 +174,19 @@ return new class extends Migration
         return collect(DB::select(
             'SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ?',
             [$indexName]
+        ))->isNotEmpty();
+    }
+
+    protected function foreignKeyExists(string $constraintName): bool
+    {
+        return collect(DB::select(
+            "SELECT 1
+             FROM information_schema.table_constraints
+             WHERE table_schema = current_schema()
+               AND table_name = 'invoice_payments'
+               AND constraint_type = 'FOREIGN KEY'
+               AND constraint_name = ?",
+            [$constraintName]
         ))->isNotEmpty();
     }
 };

@@ -46,7 +46,28 @@ class InvoicePaymentService
             $isAdvance = (bool) ($data['is_advance'] ?? false);
             $allocatedFromAdvance = (bool) ($data['allocated_from_advance'] ?? false);
             $paymentDate = $data['payment_date'] ?? now()->toDateString();
-            $bankAccountId = $this->resolveBankAccountId($invoice->organization_id, $method, $data['bank_account_id'] ?? null);
+
+            // deposit_account_id = CoA Bank/Cash debit. bank_account_id = optional bank_accounts row.
+            $depositAccountId = $this->resolveDepositAccountId(
+                (int) $invoice->organization_id,
+                $method,
+                isset($data['deposit_account_id'])
+                    ? (int) $data['deposit_account_id']
+                    : (isset($data['bank_account_id']) ? (int) $data['bank_account_id'] : null)
+            );
+
+            // Only persist bank_account_id when it is a real bank_accounts row (Form Request / explicit flag).
+            $bankAccountId = null;
+            if (! empty($data['banking_account_id'])) {
+                $bankAccountId = (int) $data['banking_account_id'];
+            } elseif (! empty($data['_persist_bank_account_id']) && isset($data['bank_account_id'])) {
+                $bankAccountId = (int) $data['bank_account_id'];
+            }
+
+            // When deposit_account_id is set separately, bank_account_id from request is the banking module FK.
+            if (isset($data['deposit_account_id']) && isset($data['bank_account_id'])) {
+                $bankAccountId = (int) $data['bank_account_id'];
+            }
 
             $payment = InvoicePayment::create([
                 'organization_id' => $invoice->organization_id,
@@ -63,6 +84,7 @@ class InvoicePaymentService
                 'payment_method' => $method,
                 'reference_no' => $data['reference_no'] ?? null,
                 'bank_account_id' => $bankAccountId,
+                'deposit_account_id' => $allocatedFromAdvance ? null : $depositAccountId,
                 'notes' => $data['notes'] ?? null,
                 'client_request_id' => $data['client_request_id'] ?? null,
                 'received_by' => $userId,
@@ -86,7 +108,7 @@ class InvoicePaymentService
                     $payment->payment_number,
                     $paymentDate,
                     $amount,
-                    $bankAccountId,
+                    $depositAccountId,
                     $isAdvance,
                     $invoice->customer_id
                 );
@@ -120,10 +142,22 @@ class InvoicePaymentService
         });
     }
 
-    protected function resolveBankAccountId(int $organizationId, string $method, ?int $bankAccountId): int
+    protected function resolveDepositAccountId(int $organizationId, string $method, ?int $depositAccountId): int
     {
-        if ($bankAccountId) {
-            return $bankAccountId;
+        if ($depositAccountId) {
+            $account = ChartOfAccount::query()
+                ->where('organization_id', $organizationId)
+                ->whereKey($depositAccountId)
+                ->where('is_group', false)
+                ->whereIn('account_type', ['bank', 'cash'])
+                ->first();
+            if (! $account) {
+                throw new InvalidArgumentException(
+                    'Selected deposit account was not found or is not an eligible Bank/Cash ledger account.'
+                );
+            }
+
+            return (int) $account->id;
         }
 
         $accountType = $method === 'cash' ? 'cash' : 'bank';
@@ -135,13 +169,14 @@ class InvoicePaymentService
                 $q->where('account_type', $accountType)->orWhere('code', $code);
             })
             ->where('is_group', false)
+            ->whereIn('account_type', ['bank', 'cash'])
             ->first();
 
         if (! $account) {
-            throw new InvalidArgumentException('No bank/cash account configured. Provide bank_account_id.');
+            throw new InvalidArgumentException('No Bank/Cash deposit account configured. Provide deposit_account_id.');
         }
 
-        return $account->id;
+        return (int) $account->id;
     }
 
     public function generatePaymentNumber(int $organizationId): string

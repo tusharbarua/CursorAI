@@ -28,7 +28,8 @@ class InvoicePdfService
     public function generate(Invoice $invoice): \Barryvdh\DomPDF\PDF
     {
         $invoice->load([
-            'customer', 'template', 'project', 'lines.product',
+            'customer', 'template', 'project', 'quotation', 'lines.product', 'creator',
+            'payments' => fn ($q) => $q->whereNull('reversed_at'),
         ]);
 
         $template = $invoice->template ?? QuotationTemplate::query()
@@ -44,6 +45,14 @@ class InvoicePdfService
             $template?->bank_details
         );
 
+        $advanceApplied = (float) $invoice->payments
+            ->where('allocated_from_advance', true)
+            ->sum('amount');
+        $directPayments = (float) $invoice->payments
+            ->where('allocated_from_advance', false)
+            ->where('is_advance', false)
+            ->sum('amount');
+
         return PdfRenderer::configure(Pdf::loadView('pdf.invoice', [
             'invoice' => $invoice,
             'template' => $template,
@@ -53,7 +62,45 @@ class InvoicePdfService
             'verificationUrl' => $verificationUrl,
             'qrUrl' => $qrUrl,
             'bankDetails' => $bankDetails,
+            'advanceApplied' => $advanceApplied,
+            'directPayments' => $directPayments,
+            'creditNoteApplied' => 0.0,
+            'amountInWords' => \App\Support\AmountInWords::toTaka((float) $invoice->total_amount),
+            'generatedAt' => now()->format('d M Y H:i'),
         ]));
+    }
+
+    /**
+     * Draft invoices always regenerate from the current template.
+     * Posted invoices serve the cached PDF when present (document integrity);
+     * payment/allocation invalidation rebuilds the cache with the same revision key.
+     */
+    public function downloadWithPolicy(Invoice $invoice): Response
+    {
+        $isDraft = $invoice->status === 'draft' || empty($invoice->journal_entry_id);
+
+        if ($isDraft) {
+            self::invalidateCache($invoice);
+
+            return $this->download($invoice);
+        }
+
+        $cacheKey = self::cacheKey($invoice);
+        $cached = Cache::get($cacheKey);
+        if ($cached) {
+            $binary = base64_decode($cached, true) ?: $cached;
+            $filename = "{$invoice->invoice_number}-rev{$invoice->revision_number}.pdf";
+
+            return response($binary, 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            ]);
+        }
+
+        $output = $this->output($invoice);
+        Cache::put($cacheKey, base64_encode($output), config('security.pdf_cache_ttl', 3600));
+
+        return $this->download($invoice);
     }
 
     public function download(Invoice $invoice): Response

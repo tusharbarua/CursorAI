@@ -51,8 +51,14 @@ export interface InvoicePayment {
   is_advance: boolean;
   allocated_from_advance: boolean;
   payment_method: PaymentMethod;
+  deposit_account_id?: number | null;
   reference_no?: string | null;
   notes?: string | null;
+  reversed_at?: string | null;
+  reversed_by?: number | null;
+  reversal_reason?: string | null;
+  reversal_journal_entry_id?: number | null;
+  is_reversed?: boolean;
   created_at?: string;
 }
 
@@ -144,8 +150,10 @@ export interface RecordPaymentPayload {
   payment_date?: string;
   payment_method: PaymentMethod;
   reference_no?: string;
+  deposit_account_id?: number;
   bank_account_id?: number;
   is_advance?: boolean;
   allocated_from_advance?: boolean;
   notes?: string;
+  reversal_reason?: string;
 }

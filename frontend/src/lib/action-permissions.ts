@@ -56,6 +56,7 @@ export const ACTION_PERMISSIONS = {
     receiptCreate: { permission: "accounting.receipts.create", requireFinancial: true },
     receiptView: { permission: "accounting.receipts.view", requireFinancial: true },
     advanceAllocate: { permission: "accounting.receipts.create", requireFinancial: true },
+    receiptReverse: { permission: "accounting.receipts.approve", requireFinancial: true },
   },
   customer: {
     create: { permission: "sales.customers.create" },
