@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { formatBdtLabel } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
 import { useParams } from "next/navigation";
@@ -101,8 +104,8 @@ export default function AccountingCustomerProfilePage() {
       a.click();
       URL.revokeObjectURL(url);
       toast.success("PDF downloaded");
-    } catch {
-      toast.error("Failed to download PDF");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to download PDF"));
     }
   };
 
@@ -123,9 +126,23 @@ export default function AccountingCustomerProfilePage() {
             : "Customer accounting profile"
         }
       >
-        <Button variant="outline" asChild>
-          <Link href="/accounting/customers">Back</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <PermissionGate action={ACTION_PERMISSIONS.accounting.receiptCreate}>
+            <Button asChild className="bg-emerald-600 hover:bg-emerald-500">
+              <Link href={`/accounting/receipts/new?customer_id=${customerId}`}>
+                Record Receipt
+              </Link>
+            </Button>
+          </PermissionGate>
+          <PermissionGate action={ACTION_PERMISSIONS.accounting.advanceAllocate}>
+            <Button variant="outline" asChild>
+              <Link href={`/accounting/advances?customer_id=${customerId}`}>Apply Advance</Link>
+            </Button>
+          </PermissionGate>
+          <Button variant="outline" asChild>
+            <Link href="/accounting/customers">Back</Link>
+          </Button>
+        </div>
       </PageHeader>
 
       <div className="flex flex-wrap items-end gap-3">

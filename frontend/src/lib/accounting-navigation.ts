@@ -10,6 +10,8 @@ import {
   Wallet,
   Clock,
   Receipt,
+  Banknote,
+  HandCoins,
   type LucideIcon,
 } from "lucide-react";
 
@@ -29,9 +31,21 @@ export const accountingSubModules: AccountingSubModule[] = [
   },
   {
     title: "Receivables",
-    description: "Customer ledgers, statements, balances",
+    description: "Open balances, advances, pending billing, ledgers",
     href: "/accounting/customers",
     icon: Users,
+  },
+  {
+    title: "Record Receipt",
+    description: "Invoice payment or customer advance",
+    href: "/accounting/receipts/new",
+    icon: Banknote,
+  },
+  {
+    title: "Customer Advances",
+    description: "Unapplied receipts and allocate to invoices",
+    href: "/accounting/advances",
+    icon: HandCoins,
   },
   {
     title: "Payables",

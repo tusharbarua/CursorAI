@@ -46,7 +46,7 @@ import { ACTION_PERMISSIONS } from "@/lib/action-permissions";
 import { useCanPerformAction } from "@/hooks/use-can-action";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { ApiSuccessResponse } from "@/types/api";
-import type { Invoice, InvoiceLine, RecordPaymentPayload } from "@/types/invoices";
+import type { Invoice, InvoiceLine, InvoicePayment, RecordPaymentPayload } from "@/types/invoices";
 
 interface PostingReadiness {
   ready: boolean;
@@ -61,6 +61,8 @@ export default function InvoiceDetailPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("details");
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [reversePayment, setReversePayment] = useState<InvoicePayment | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
   const [emailOpen, setEmailOpen] = useState(false);
   const [emailTo, setEmailTo] = useState("");
   const [lines, setLines] = useState<InvoiceLine[]>([]);
@@ -137,7 +139,23 @@ export default function InvoiceDetailPage() {
       invalidate();
       toast.success("Payment recorded");
     },
-    onError: () => toast.error("Payment failed"),
+    onError: (err) => toast.error(getApiErrorMessage(err, "Payment failed")),
+  });
+
+  const reverseReceiptMutation = useMutation({
+    mutationFn: async () => {
+      if (!reversePayment) return;
+      await api.post(`/accounting/customer-receipts/${reversePayment.id}/reverse`, {
+        reason: reverseReason.trim(),
+      });
+    },
+    onSuccess: () => {
+      setReversePayment(null);
+      setReverseReason("");
+      invalidate();
+      toast.success("Receipt reversed");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to reverse receipt")),
   });
 
   const emailMutation = useMutation({
@@ -428,6 +446,7 @@ export default function InvoiceDetailPage() {
                   <TableHead>Method</TableHead>
                   <TableHead>Reference</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -446,11 +465,29 @@ export default function InvoiceDetailPage() {
                           <span className="ml-2 text-xs text-muted-foreground">(advance)</span>
                         )}
                       </TableCell>
+                      <TableCell className="text-right">
+                        {p.reversed_at ? (
+                          <span className="text-xs text-muted-foreground">Reversed</span>
+                        ) : (
+                          <PermissionGate action={ACTION_PERMISSIONS.accounting.receiptReverse}>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              onClick={() => {
+                                setReverseReason("");
+                                setReversePayment(p);
+                              }}
+                            >
+                              Reverse
+                            </Button>
+                          </PermissionGate>
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center text-muted-foreground">
+                    <TableCell colSpan={6} className="text-center text-muted-foreground">
                       No payments recorded
                     </TableCell>
                   </TableRow>
@@ -531,6 +568,58 @@ export default function InvoiceDetailPage() {
               disabled={emailMutation.isPending}
             >
               Send invoice
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(reversePayment)}
+        onOpenChange={(open) => {
+          if (!open && !reverseReceiptMutation.isPending) {
+            setReversePayment(null);
+            setReverseReason("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reverse receipt</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              This posts a reversal for receipt{" "}
+              <span className="font-mono text-foreground">
+                {reversePayment?.receipt_number ?? reversePayment?.payment_number}
+              </span>
+              . The original record remains in the audit trail.
+            </p>
+            <div className="space-y-2">
+              <Label htmlFor="receipt-reverse-reason">Reason *</Label>
+              <Textarea
+                id="receipt-reverse-reason"
+                rows={3}
+                value={reverseReason}
+                onChange={(event) => setReverseReason(event.target.value)}
+                placeholder="Explain why this receipt is being reversed"
+              />
+              <p className="text-xs text-muted-foreground">At least 5 characters.</p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setReversePayment(null)}
+              disabled={reverseReceiptMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={reverseReceiptMutation.isPending || reverseReason.trim().length < 5}
+              onClick={() => reverseReceiptMutation.mutate()}
+            >
+              {reverseReceiptMutation.isPending ? "Reversing…" : "Reverse receipt"}
             </Button>
           </DialogFooter>
         </DialogContent>

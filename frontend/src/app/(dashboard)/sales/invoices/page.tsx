@@ -2,8 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import { AgingDashboard } from "@/components/invoices/aging-dashboard";
@@ -36,10 +36,17 @@ import type { Invoice, InvoiceAgingSummary, InvoiceStatus, InvoiceType } from "@
 
 export default function InvoicesPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const statusFromUrl = searchParams.get("status") || "all";
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<string>("all");
+  const [status, setStatus] = useState<string>(statusFromUrl);
   const [invoiceType, setInvoiceType] = useState<string>("all");
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setStatus(statusFromUrl);
+    setPage(1);
+  }, [statusFromUrl]);
 
   const { data: aging } = useQuery({
     queryKey: ["invoices-aging"],
@@ -90,7 +97,18 @@ export default function InvoicesPage() {
 
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput value={search} onChange={setSearch} placeholder="Search invoices…" />
-        <Select value={status} onValueChange={(v) => { setStatus(v); setPage(1); }}>
+        <Select
+          value={status}
+          onValueChange={(v) => {
+            setStatus(v);
+            setPage(1);
+            const params = new URLSearchParams(searchParams.toString());
+            if (v === "all") params.delete("status");
+            else params.set("status", v);
+            const qs = params.toString();
+            router.replace(qs ? `/sales/invoices?${qs}` : "/sales/invoices");
+          }}
+        >
           <SelectTrigger className="w-44">
             <SelectValue placeholder="Status" />
           </SelectTrigger>

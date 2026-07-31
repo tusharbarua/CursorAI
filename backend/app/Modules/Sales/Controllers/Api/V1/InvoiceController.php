@@ -17,7 +17,6 @@ use App\Modules\Sales\Services\InvoicePostingReadinessService;
 use App\Modules\Sales\Services\InvoiceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -110,33 +109,8 @@ class InvoiceController extends ApiController
 
     public function pdf(Invoice $invoice): Response|JsonResponse
     {
-        $cacheKey = "invoice_pdf:{$invoice->organization_id}:{$invoice->id}";
-        $cached = Cache::get($cacheKey);
-
-        if ($cached) {
-            $binary = base64_decode($cached, true) ?: $cached;
-            $filename = "{$invoice->invoice_number}-rev{$invoice->revision_number}.pdf";
-
-            return response($binary, 200, [
-                'Content-Type' => 'application/pdf',
-                'Content-Disposition' => "attachment; filename=\"{$filename}\"",
-            ]);
-        }
-
-        GenerateInvoicePdfJob::dispatchSync($invoice->id, $invoice->organization_id);
-        $cached = Cache::get($cacheKey);
-
-        if ($cached) {
-            $binary = base64_decode($cached, true) ?: $cached;
-            $filename = "{$invoice->invoice_number}-rev{$invoice->revision_number}.pdf";
-
-            return response($binary, 200, [
-                'Content-Type' => 'application/pdf',
-                'Content-Disposition' => "attachment; filename=\"{$filename}\"",
-            ]);
-        }
-
-        return $this->pdf->download($invoice);
+        // Draft: always live-regenerate. Posted: prefer cached binary (integrity).
+        return $this->pdf->downloadWithPolicy($invoice);
     }
 
     public function preview(Invoice $invoice)

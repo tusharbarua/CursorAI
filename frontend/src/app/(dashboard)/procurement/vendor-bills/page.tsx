@@ -2,10 +2,18 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -15,17 +23,28 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { getVendorBillStatus } from "@/lib/accounting-query-filters";
 import { formatBdt, formatDate } from "@/lib/format";
 import type { PaginatedResponse } from "@/types/api";
 import type { VendorBill } from "@/types/procurement";
 
 export default function VendorBillsPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const status = getVendorBillStatus(searchParams.get("status"));
+
   const { data, isLoading } = useQuery({
-    queryKey: ["vendor-bills"],
+    queryKey: ["vendor-bills", status],
     queryFn: async () => {
       const { data: res } = await api.get<PaginatedResponse<VendorBill>>(
         "/procurement/vendor-bills",
-        { params: { per_page: 25, sort: "-created_at" } }
+        {
+          params: {
+            per_page: 25,
+            sort: "-created_at",
+            status: status === "all" ? undefined : status,
+          },
+        }
       );
       return res;
     },
@@ -37,6 +56,30 @@ export default function VendorBillsPage() {
         title="Vendor bills"
         description="Accounts payable from GRN with VAT input and supplier payments"
       />
+
+      <div className="flex items-center gap-3">
+        <Select
+          value={status}
+          onValueChange={(value) => {
+            const params = new URLSearchParams(searchParams.toString());
+            if (value === "all") params.delete("status");
+            else params.set("status", value);
+            const query = params.toString();
+            router.replace(query ? `/procurement/vendor-bills?${query}` : "/procurement/vendor-bills");
+          }}
+        >
+          <SelectTrigger className="w-44">
+            <SelectValue placeholder="Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="draft">Draft</SelectItem>
+            <SelectItem value="posted">Posted</SelectItem>
+            <SelectItem value="paid">Paid</SelectItem>
+            <SelectItem value="cancelled">Cancelled</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
 
       <div className="rounded-lg border">
         <Table>

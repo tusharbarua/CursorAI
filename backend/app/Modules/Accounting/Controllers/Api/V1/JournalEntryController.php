@@ -81,6 +81,9 @@ class JournalEntryController extends ApiController
             'lines.*.description' => 'nullable|string|max:255',
             'lines.*.cost_center' => 'nullable|string|max:50',
             'lines.*.project_code' => 'nullable|string|max:30',
+            'lines.*.customer_id' => 'nullable|integer|exists:customers,id',
+            'lines.*.supplier_id' => 'nullable|integer|exists:suppliers,id',
+            'lines.*.project_id' => 'nullable|integer|exists:projects,id',
         ]);
 
         $entry = $service->create(
@@ -111,6 +114,9 @@ class JournalEntryController extends ApiController
             'lines.*.debit' => 'nullable|numeric|min:0',
             'lines.*.credit' => 'nullable|numeric|min:0',
             'lines.*.description' => 'nullable|string|max:255',
+            'lines.*.customer_id' => 'nullable|integer|exists:customers,id',
+            'lines.*.supplier_id' => 'nullable|integer|exists:suppliers,id',
+            'lines.*.project_id' => 'nullable|integer|exists:projects,id',
         ]);
 
         $entry = $service->update($journalEntry, $validated);

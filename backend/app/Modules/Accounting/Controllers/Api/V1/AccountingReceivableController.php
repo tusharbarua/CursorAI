@@ -4,6 +4,7 @@ namespace App\Modules\Accounting\Controllers\Api\V1;
 
 use App\Http\Controllers\Api\V1\ApiController;
 use App\Modules\Accounting\Services\CustomerLedgerService;
+use App\Modules\Accounting\Services\ReceivablesQueryService;
 use App\Modules\Sales\Models\Customer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -12,58 +13,28 @@ use Symfony\Component\HttpFoundation\Response;
 class AccountingReceivableController extends ApiController
 {
     public function __construct(
-        protected CustomerLedgerService $ledgers
+        protected CustomerLedgerService $ledgers,
+        protected ReceivablesQueryService $receivables
     ) {}
 
     public function customers(Request $request): JsonResponse
     {
-        $orgId = $request->user()->organization_id;
+        $orgId = (int) $request->user()->organization_id;
+        $filter = (string) $request->query('filter', 'open_active');
         $search = trim((string) $request->query('search', ''));
 
-        $query = Customer::query()
-            ->where('organization_id', $orgId)
-            ->orderBy('name');
-
-        if ($search !== '') {
-            $term = '%'.mb_strtolower($search).'%';
-            $query->where(function ($q) use ($term) {
-                $q->whereRaw('LOWER(name) LIKE ?', [$term])
-                    ->orWhereRaw('LOWER(COALESCE(code, \'\')) LIKE ?', [$term])
-                    ->orWhereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$term])
-                    ->orWhereRaw('LOWER(COALESCE(email, \'\')) LIKE ?', [$term])
-                    ->orWhereRaw('LOWER(COALESCE(tin_number, \'\')) LIKE ?', [$term])
-                    ->orWhereRaw('LOWER(COALESCE(bin_number, \'\')) LIKE ?', [$term]);
-            });
+        $allowed = [
+            'open_active', 'overdue', 'credit', 'unapplied', 'zero_history',
+            'all_active', 'all_customers', 'pending_billing',
+        ];
+        if (! in_array($filter, $allowed, true)) {
+            $filter = 'open_active';
         }
 
-        $rows = $query->limit(50)->get()->map(function (Customer $customer) {
-            $ledger = $this->ledgers->build(
-                $customer,
-                now()->startOfYear()->toDateString(),
-                now()->toDateString()
-            );
-
-            return [
-                'id' => $customer->id,
-                'code' => $customer->code,
-                'name' => $customer->name,
-                'phone' => $customer->phone,
-                'email' => $customer->email,
-                'tin_number' => $customer->tin_number,
-                'bin_number' => $customer->bin_number,
-                'balance' => $ledger['closing_balance'],
-                'balance_nature' => $ledger['closing_nature'],
-                'balance_label' => $ledger['closing_label'],
-                'overdue' => array_sum([
-                    $ledger['ageing']['1_30'],
-                    $ledger['ageing']['31_60'],
-                    $ledger['ageing']['61_90'],
-                    $ledger['ageing']['90_plus'],
-                ]),
-            ];
-        });
-
-        return $this->success($rows);
+        return $this->success([
+            'filter' => $filter,
+            'rows' => $this->receivables->listCustomers($orgId, $filter, $search),
+        ]);
     }
 
     public function customerProfile(Customer $customer): JsonResponse
@@ -74,6 +45,7 @@ class AccountingReceivableController extends ApiController
             now()->startOfYear()->toDateString(),
             now()->toDateString()
         );
+        $row = $this->receivables->customerAccountingRow($customer);
 
         return $this->success([
             'customer' => $customer,
@@ -85,6 +57,10 @@ class AccountingReceivableController extends ApiController
                 'total_invoiced' => $ledger['total_debit'],
                 'total_receipts' => $ledger['total_credit'],
                 'ageing' => $ledger['ageing'],
+                'debit_balance' => $row['debit_balance'],
+                'credit_balance' => $row['credit_balance'],
+                'net_balance' => $row['net_balance'],
+                'unapplied' => $row['unapplied'],
             ],
         ]);
     }
@@ -118,53 +94,16 @@ class AccountingReceivableController extends ApiController
 
     public function dashboard(Request $request): JsonResponse
     {
-        $orgId = $request->user()->organization_id;
-        $customers = Customer::query()->where('organization_id', $orgId)->where('status', 'active')->limit(200)->get();
-
-        $arTotal = 0.0;
-        $overdue = 0.0;
-        $advances = 0.0;
-
-        foreach ($customers as $customer) {
-            $ledger = $this->ledgers->build($customer, now()->startOfYear()->toDateString(), now()->toDateString());
-            if ($ledger['closing_nature'] === 'Dr') {
-                $arTotal += $ledger['closing_balance'];
-            } elseif ($ledger['closing_nature'] === 'Cr') {
-                $advances += $ledger['closing_balance'];
-            }
-            $overdue += array_sum([
-                $ledger['ageing']['1_30'],
-                $ledger['ageing']['31_60'],
-                $ledger['ageing']['61_90'],
-                $ledger['ageing']['90_plus'],
-            ]);
-        }
-
-        return $this->success([
-            'accounts_receivable' => round($arTotal, 2),
-            'overdue_receivable' => round($overdue, 2),
-            'customer_advances' => round($advances, 2),
-            'financial_year' => now()->year,
-            'open_period' => now()->format('Y-m'),
-        ]);
+        return $this->success(
+            $this->receivables->dashboard((int) $request->user()->organization_id)
+        );
     }
 
     public function ageingReceivable(Request $request): JsonResponse
     {
-        $orgId = $request->user()->organization_id;
+        $orgId = (int) $request->user()->organization_id;
         $search = trim((string) $request->query('search', ''));
-
-        $query = Customer::query()
-            ->where('organization_id', $orgId)
-            ->orderBy('name');
-
-        if ($search !== '') {
-            $term = '%'.mb_strtolower($search).'%';
-            $query->where(function ($q) use ($term) {
-                $q->whereRaw('LOWER(name) LIKE ?', [$term])
-                    ->orWhereRaw('LOWER(COALESCE(code, \'\')) LIKE ?', [$term]);
-            });
-        }
+        $rows = $this->receivables->listCustomers($orgId, 'overdue', $search);
 
         $buckets = [
             'current' => 0.0,
@@ -174,28 +113,31 @@ class AccountingReceivableController extends ApiController
             '90_plus' => 0.0,
         ];
 
-        $rows = $query->limit(200)->get()->map(function (Customer $customer) use (&$buckets) {
+        $detailed = $rows->map(function (array $row) use (&$buckets) {
+            $customer = Customer::query()->find($row['id']);
+            if (! $customer) {
+                return null;
+            }
             $ageing = $this->ledgers->ageing($customer);
             foreach ($buckets as $key => $_) {
                 $buckets[$key] = round($buckets[$key] + ($ageing[$key] ?? 0), 4);
             }
-            $total = array_sum($ageing);
 
             return [
-                'id' => $customer->id,
-                'code' => $customer->code,
-                'name' => $customer->name,
+                'id' => $row['id'],
+                'code' => $row['code'],
+                'name' => $row['name'],
                 'current' => round($ageing['current'] ?? 0, 2),
                 '1_30' => round($ageing['1_30'] ?? 0, 2),
                 '31_60' => round($ageing['31_60'] ?? 0, 2),
                 '61_90' => round($ageing['61_90'] ?? 0, 2),
                 '90_plus' => round($ageing['90_plus'] ?? 0, 2),
-                'total' => round($total, 2),
+                'total' => round(array_sum($ageing), 2),
             ];
-        })->filter(fn (array $row) => $row['total'] > 0)->values();
+        })->filter()->values();
 
         return $this->success([
-            'rows' => $rows,
+            'rows' => $detailed,
             'totals' => array_map(fn ($v) => round($v, 2), $buckets),
             'grand_total' => round(array_sum($buckets), 2),
         ]);

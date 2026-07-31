@@ -2,6 +2,7 @@
 
 namespace App\Modules\Accounting\Services;
 
+use App\Modules\Accounting\Models\AccountMapping;
 use App\Modules\Accounting\Models\ChartOfAccount;
 use App\Modules\Accounting\Models\JournalEntry;
 use App\Modules\Accounting\Models\JournalEntryLine;
@@ -13,12 +14,18 @@ class JournalEntryService
 {
     public function __construct(
         protected GeneralLedgerService $ledger,
-        protected FiscalPeriodLockService $fiscalLock
+        protected FiscalPeriodLockService $fiscalLock,
+        protected AccountMappingService $mappings
     ) {}
 
     public function create(int $organizationId, int $userId, array $data): JournalEntry
     {
-        $this->validateLines($data['lines']);
+        $entryType = $data['entry_type'] ?? 'manual';
+        $this->validateLines(
+            $data['lines'],
+            $organizationId,
+            $entryType === 'manual'
+        );
 
         return DB::transaction(function () use ($organizationId, $userId, $data) {
             $period = $this->fiscalLock->resolvePeriod($organizationId, $data['entry_date']);
@@ -59,7 +66,11 @@ class JournalEntryService
         }
 
         if (isset($data['lines'])) {
-            $this->validateLines($data['lines']);
+            $this->validateLines(
+                $data['lines'],
+                (int) $entry->organization_id,
+                ($data['entry_type'] ?? $entry->entry_type ?? 'manual') === 'manual'
+            );
         }
 
         return DB::transaction(function () use ($entry, $data) {
@@ -98,7 +109,10 @@ class JournalEntryService
             'account_id' => $l->account_id,
             'debit' => $l->debit,
             'credit' => $l->credit,
-        ])->all());
+            'customer_id' => $l->customer_id,
+            'supplier_id' => $l->supplier_id,
+            'project_id' => $l->project_id,
+        ])->all(), (int) $entry->organization_id, $entry->entry_type === 'manual');
 
         return DB::transaction(function () use ($entry, $userId) {
             $this->ledger->postEntry($entry);
@@ -495,7 +509,7 @@ class JournalEntryService
         return $this->post($entry, $userId);
     }
 
-    protected function validateLines(array $lines): void
+    protected function validateLines(array $lines, ?int $organizationId = null, bool $enforcePartyRequirements = false): void
     {
         if (count($lines) < 2) {
             throw new InvalidArgumentException('A journal entry requires at least two lines.');
@@ -509,7 +523,16 @@ class JournalEntryService
             );
         }
 
-        foreach ($lines as $line) {
+        $arAccountId = null;
+        $apAccountId = null;
+        $advanceAccountId = null;
+        if ($organizationId && $enforcePartyRequirements) {
+            $arAccountId = $this->mappings->find($organizationId, AccountMapping::KEY_ACCOUNTS_RECEIVABLE)?->id;
+            $apAccountId = $this->mappings->find($organizationId, AccountMapping::KEY_ACCOUNTS_PAYABLE)?->id;
+            $advanceAccountId = $this->mappings->find($organizationId, AccountMapping::KEY_CUSTOMER_ADVANCES)?->id;
+        }
+
+        foreach ($lines as $index => $line) {
             $debit = (float) ($line['debit'] ?? 0);
             $credit = (float) ($line['credit'] ?? 0);
 
@@ -518,6 +541,36 @@ class JournalEntryService
             }
             if ($debit <= 0 && $credit <= 0) {
                 throw new InvalidArgumentException('Each line must have a debit or credit amount.');
+            }
+
+            if (! $organizationId || ! $enforcePartyRequirements) {
+                continue;
+            }
+
+            $accountId = (int) ($line['account_id'] ?? 0);
+            $account = ChartOfAccount::query()
+                ->where('organization_id', $organizationId)
+                ->whereKey($accountId)
+                ->first();
+            if (! $account) {
+                throw new InvalidArgumentException('Journal line '.($index + 1).' references an unknown account.');
+            }
+
+            $requiresCustomer = $account->account_type === 'receivable'
+                || ($arAccountId && $accountId === (int) $arAccountId)
+                || ($advanceAccountId && $accountId === (int) $advanceAccountId);
+            $requiresSupplier = $account->account_type === 'payable'
+                || ($apAccountId && $accountId === (int) $apAccountId);
+
+            if ($requiresCustomer && empty($line['customer_id'])) {
+                throw new InvalidArgumentException(
+                    'Customer is required on AR / Customer Advance journal lines (line '.($index + 1).').'
+                );
+            }
+            if ($requiresSupplier && empty($line['supplier_id'])) {
+                throw new InvalidArgumentException(
+                    'Supplier is required on AP journal lines (line '.($index + 1).').'
+                );
             }
         }
     }
