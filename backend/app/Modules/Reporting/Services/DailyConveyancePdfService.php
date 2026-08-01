@@ -28,8 +28,8 @@ class DailyConveyancePdfService
         }
 
         $this->conveyance->assertPeriod($year, $month);
-        $entries = $this->conveyance->entriesForPeriod($targetUserId, $year, $month);
-        if ($entries->isEmpty()) {
+        $dataset = $this->conveyance->buildPeriodDataset($targetUserId, $year, $month);
+        if ($dataset['entry_count'] < 1) {
             abort(422, 'No conveyance entries found for this month.');
         }
 
@@ -41,7 +41,7 @@ class DailyConveyancePdfService
             ->where('report_month', $month)
             ->first();
 
-        $total = $this->conveyance->monthlyTotal($targetUserId, $year, $month);
+        $monthly = $dataset['monthly'];
         $monthLabel = Carbon::create($year, $month, 1)->format('F Y');
         $org = Organization::query()->find($owner->organization_id);
 
@@ -51,21 +51,11 @@ class DailyConveyancePdfService
             ->first();
         $logoPath = PdfImage::resolvePublicStoragePath($template?->logo_path);
 
-        $rows = [];
-        $serial = 1;
-        foreach ($entries as $entry) {
-            $rows[] = [
-                'serial' => $serial++,
-                'date' => $entry->conveyance_date?->format('d M Y'),
-                'from' => $entry->started_from,
-                'departure' => $this->conveyance->formatTime12((string) $entry->departure_time),
-                'to' => $entry->destination,
-                'arrival' => $this->conveyance->formatTime12((string) $entry->arrival_time),
-                'means' => $entry->transportMeansLabel(),
-                'amount' => number_format((float) $entry->amount, 2),
-                'remarks' => $entry->remarks ?: '—',
-            ];
-        }
+        $status = (string) ($report?->status ?? 'draft');
+        $isApproved = in_array($status, [
+            DailyConveyanceMonthlyReport::STATUS_APPROVED,
+            DailyConveyanceMonthlyReport::STATUS_LOCKED,
+        ], true);
 
         $pdf = PdfRenderer::configure(Pdf::loadView('pdf.daily-conveyance-report', [
             'logoPath' => $logoPath,
@@ -76,17 +66,25 @@ class DailyConveyancePdfService
             'department' => $owner->department,
             'roles' => $owner->getRoleNames()->implode(', '),
             'monthLabel' => $monthLabel,
-            'status' => ucfirst((string) ($report?->status ?? 'draft')),
+            'status' => ucfirst($status),
             'submittedAt' => $report?->submitted_at?->timezone(config('app.timezone'))->format('d M Y h:i A'),
             'approvedAt' => $report?->approved_at?->timezone(config('app.timezone'))->format('d M Y h:i A'),
             'generatedAt' => now()->timezone(config('app.timezone'))->format('d M Y h:i A'),
-            'rows' => $rows,
-            'monthlyTotal' => number_format($total, 2),
-            'isApproved' => ($report?->status ?? '') === DailyConveyanceMonthlyReport::STATUS_APPROVED
-                || ($report?->status ?? '') === DailyConveyanceMonthlyReport::STATUS_LOCKED,
+            'groups' => $dataset['groups'],
+            'monthly' => $monthly,
+            'monthlyConveyance' => number_format($monthly['conveyance_total'], 2),
+            'monthlyFood' => number_format($monthly['food_cost'], 2),
+            'monthlyMisc' => number_format($monthly['miscellaneous_cost'], 2),
+            'monthlyGross' => number_format($monthly['gross_cost'], 2),
+            'monthlyAdvance' => number_format($monthly['advance_received'], 2),
+            'monthlyDue' => number_format($monthly['due_to_employee'], 2),
+            'monthlyExcess' => number_format($monthly['excess_advance'], 2),
+            'netLabel' => $monthly['net_label'],
+            'isApproved' => $isApproved,
             'submitterName' => $report?->submitter?->name ?? $owner->name,
             'approverName' => $report?->approver?->name,
-        ]));
+            'independenceNote' => 'No amount has been carried forward from any previous month or into any subsequent month.',
+        ]))->setPaper('a4', 'landscape');
 
         $binary = $pdf->output();
         $safeName = Str::slug($owner->name) ?: 'employee';
@@ -97,7 +95,13 @@ class DailyConveyancePdfService
                 event: 'daily_conveyance.pdf_downloaded',
                 module: 'reporting',
                 model: $report,
-                newValues: ['year' => $year, 'month' => $month, 'total' => $total],
+                newValues: [
+                    'year' => $year,
+                    'month' => $month,
+                    'conveyance_total' => $monthly['conveyance_total'],
+                    'gross_total' => $monthly['gross_cost'],
+                    'net_position' => $monthly['net_position'],
+                ],
             );
         }
 

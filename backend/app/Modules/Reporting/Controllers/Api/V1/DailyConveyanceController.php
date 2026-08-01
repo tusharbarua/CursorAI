@@ -9,6 +9,7 @@ use App\Modules\Reporting\Requests\RejectDailyConveyanceReportRequest;
 use App\Modules\Reporting\Requests\StoreDailyConveyanceEntriesRequest;
 use App\Modules\Reporting\Requests\SubmitDailyConveyanceReportRequest;
 use App\Modules\Reporting\Requests\UpdateDailyConveyanceEntryRequest;
+use App\Modules\Reporting\Requests\UpsertDailyConveyanceDaySummaryRequest;
 use App\Modules\Reporting\Services\DailyConveyancePdfService;
 use App\Modules\Reporting\Services\DailyConveyanceService;
 use App\Support\DailyConveyanceAuthorization;
@@ -49,6 +50,27 @@ class DailyConveyanceController extends ApiController
         }
     }
 
+    public function employeeSummaries(Request $request): JsonResponse
+    {
+        $this->assertFeature($request);
+        $year = (int) ($request->integer('year') ?: now()->year);
+        $month = (int) ($request->integer('month') ?: now()->month);
+
+        try {
+            return $this->success($this->conveyance->employeeMonthlySummaries(
+                $request->user(),
+                $year,
+                $month,
+                $request->filled('user_id') ? (int) $request->integer('user_id') : null,
+                $request->string('status')->toString() ?: null,
+                $request->string('due_filter')->toString() ?: null,
+                $request->string('search')->toString() ?: null,
+            ));
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
     public function employees(Request $request): JsonResponse
     {
         $this->assertFeature($request);
@@ -66,7 +88,8 @@ class DailyConveyanceController extends ApiController
             $created = $this->conveyance->createEntries(
                 $request->user(),
                 $targetUserId,
-                $request->validated('entries')
+                $request->validated('entries'),
+                $request->validated('day_summaries') ?? [],
             );
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
@@ -84,8 +107,17 @@ class DailyConveyanceController extends ApiController
 
     public function updateEntry(UpdateDailyConveyanceEntryRequest $request, DailyConveyanceEntry $entry): JsonResponse
     {
+        $validated = $request->validated();
+        $daySummary = $validated['day_summary'] ?? null;
+        unset($validated['day_summary']);
+
         try {
-            $updated = $this->conveyance->updateEntry($request->user(), $entry, $request->validated());
+            $updated = $this->conveyance->updateEntry(
+                $request->user(),
+                $entry,
+                $validated,
+                is_array($daySummary) ? $daySummary : null,
+            );
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         }
@@ -95,6 +127,29 @@ class DailyConveyanceController extends ApiController
             'conveyance_date' => $updated->conveyance_date?->format('Y-m-d'),
             'amount' => (float) $updated->amount,
         ], 'Entry updated');
+    }
+
+    public function upsertDaySummary(UpsertDailyConveyanceDaySummaryRequest $request): JsonResponse
+    {
+        $targetUserId = (int) ($request->validated('user_id') ?: $request->user()->id);
+
+        try {
+            $summary = $this->conveyance->upsertDaySummary(
+                $request->user(),
+                $targetUserId,
+                $request->validated(),
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success([
+            'id' => $summary->id,
+            'conveyance_date' => $summary->conveyance_date?->format('Y-m-d'),
+            'food_cost' => (float) $summary->food_cost,
+            'miscellaneous_cost' => (float) $summary->miscellaneous_cost,
+            'advance_received' => (float) $summary->advance_received,
+        ], 'Day summary saved');
     }
 
     public function destroyEntry(Request $request, DailyConveyanceEntry $entry): JsonResponse

@@ -512,10 +512,12 @@ Route::prefix('v1')->group(function () {
         Route::prefix('reporting/daily-conveyance')->name('reporting.daily-conveyance.')->group(function () {
             Route::get('dashboard', [DailyConveyanceController::class, 'dashboard'])->name('dashboard');
             Route::get('entries', [DailyConveyanceController::class, 'entries'])->name('entries');
+            Route::get('employee-summaries', [DailyConveyanceController::class, 'employeeSummaries'])->name('employee-summaries');
             Route::get('employees', [DailyConveyanceController::class, 'employees'])->name('employees');
             Route::post('entries', [DailyConveyanceController::class, 'storeEntries'])->name('entries.store');
             Route::match(['put', 'patch'], 'entries/{entry}', [DailyConveyanceController::class, 'updateEntry'])->name('entries.update');
             Route::delete('entries/{entry}', [DailyConveyanceController::class, 'destroyEntry'])->name('entries.destroy');
+            Route::post('day-summaries', [DailyConveyanceController::class, 'upsertDaySummary'])->name('day-summaries.upsert');
             Route::post('submit', [DailyConveyanceController::class, 'submit'])->name('submit');
             Route::post('reports/{report}/approve', [DailyConveyanceController::class, 'approve'])->name('approve');
             Route::post('reports/{report}/reject', [DailyConveyanceController::class, 'reject'])->name('reject');
