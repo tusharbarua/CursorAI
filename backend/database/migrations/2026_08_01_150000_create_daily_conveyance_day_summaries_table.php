@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -28,13 +29,17 @@ return new class extends Migration
             $table->timestamps();
             $table->softDeletes();
 
-            $table->unique(
-                ['organization_id', 'user_id', 'conveyance_date'],
-                'daily_conveyance_day_summaries_org_user_date_unique'
-            );
+            // Non-unique helper indexes only. Active uniqueness is a partial index below
+            // so soft-deleted rows do not block recreation on PostgreSQL.
             $table->index(['user_id', 'conveyance_date'], 'daily_conveyance_day_summaries_user_date_idx');
             $table->index(['organization_id', 'conveyance_date'], 'daily_conveyance_day_summaries_org_date_idx');
         });
+
+        DB::statement(
+            'CREATE UNIQUE INDEX daily_conveyance_day_summaries_org_user_date_active_unique
+             ON daily_conveyance_day_summaries (organization_id, user_id, conveyance_date)
+             WHERE deleted_at IS NULL'
+        );
     }
 
     public function down(): void

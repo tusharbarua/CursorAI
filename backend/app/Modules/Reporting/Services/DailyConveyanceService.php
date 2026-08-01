@@ -312,20 +312,8 @@ class DailyConveyanceService
                 }
             }
 
-            // Allow saving day summaries for dates present only in the day_summaries payload
-            // when the monthly report for that date is editable (e.g. updating costs alone).
-            foreach ($summariesByDate as $dateKey => $payload) {
-                if (isset($touchedDates[$dateKey])) {
-                    continue;
-                }
-                $date = Carbon::parse($dateKey)->startOfDay();
-                $report = $this->findOrCreateMonthlyReport($owner, (int) $date->year, (int) $date->month);
-                if (! DailyConveyanceAuthorization::canEditReport($actor, $report)) {
-                    throw new InvalidArgumentException('This monthly report is not editable.');
-                }
-                DailyConveyanceMonthlyReport::query()->whereKey($report->id)->lockForUpdate()->first();
-                $this->upsertDaySummaryLocked($actor, $owner, $dateKey, $payload);
-            }
+            // Day summaries for dates not present in this trip batch are ignored —
+            // day costs must attach to trip dates to avoid orphan-only summaries.
 
             return $created;
         });
@@ -413,6 +401,18 @@ class DailyConveyanceService
         return DB::transaction(function () use ($actor, $owner, $date, $payload, $report) {
             DailyConveyanceMonthlyReport::query()->whereKey($report->id)->lockForUpdate()->first();
 
+            $hasTrip = DailyConveyanceEntry::query()
+                ->where('organization_id', $owner->organization_id)
+                ->where('user_id', $owner->id)
+                ->whereDate('conveyance_date', $date->toDateString())
+                ->exists();
+
+            if (! $hasTrip) {
+                throw new InvalidArgumentException(
+                    'Day costs can only be saved for a date that already has at least one conveyance trip.'
+                );
+            }
+
             return $this->upsertDaySummaryLocked($actor, $owner, $date->toDateString(), $payload);
         });
     }
@@ -427,6 +427,10 @@ class DailyConveyanceService
             abort(403);
         }
 
+        $date = $entry->conveyance_date?->format('Y-m-d');
+        $userId = (int) $entry->user_id;
+        $orgId = (int) $entry->organization_id;
+
         AuditService::logSensitiveAction(
             event: 'daily_conveyance.entry_deleted',
             module: 'reporting',
@@ -434,7 +438,52 @@ class DailyConveyanceService
             oldValues: $entry->only(['id', 'conveyance_date', 'amount']),
         );
 
-        $entry->delete();
+        DB::transaction(function () use ($entry, $date, $userId, $orgId, $actor) {
+            $entry->delete();
+
+            // Orphan policy: when the last active trip for a date is removed, soft-delete
+            // the day summary so food/misc/advance do not inflate totals without trips.
+            // Soft-deleted summaries are restored on the next upsert for that date.
+            if ($date === null) {
+                return;
+            }
+
+            $remaining = DailyConveyanceEntry::query()
+                ->where('organization_id', $orgId)
+                ->where('user_id', $userId)
+                ->whereDate('conveyance_date', $date)
+                ->count();
+
+            if ($remaining > 0) {
+                return;
+            }
+
+            $summary = DailyConveyanceDaySummary::query()
+                ->where('organization_id', $orgId)
+                ->where('user_id', $userId)
+                ->whereDate('conveyance_date', $date)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $summary) {
+                return;
+            }
+
+            AuditService::logSensitiveAction(
+                event: 'daily_conveyance.day_summary_deleted',
+                module: 'reporting',
+                model: $summary,
+                oldValues: $summary->only([
+                    'conveyance_date',
+                    'food_cost',
+                    'miscellaneous_cost',
+                    'advance_received',
+                ]),
+                newValues: ['reason' => 'last_trip_deleted', 'deleted_by' => $actor->id],
+            );
+
+            $summary->delete();
+        });
     }
 
     public function submit(User $actor, int $year, int $month): DailyConveyanceMonthlyReport
@@ -990,7 +1039,7 @@ class DailyConveyanceService
         }
 
         /** @var DailyConveyanceDaySummary|null $existing */
-        $existing = DailyConveyanceDaySummary::query()
+        $existing = DailyConveyanceDaySummary::withTrashed()
             ->where('organization_id', $owner->organization_id)
             ->where('user_id', $owner->id)
             ->whereDate('conveyance_date', $date)
@@ -1015,7 +1064,13 @@ class DailyConveyanceService
                 'advance_received',
                 'advance_reference',
                 'remarks',
+                'deleted_at',
             ]);
+
+            if ($existing->trashed()) {
+                $existing->restore();
+            }
+
             $existing->fill($attributes)->save();
 
             AuditService::logSensitiveAction(
@@ -1031,6 +1086,7 @@ class DailyConveyanceService
                     'advance_received',
                     'advance_reference',
                     'remarks',
+                    'deleted_at',
                 ]),
             );
 
