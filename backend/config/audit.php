@@ -17,6 +17,7 @@ use App\Modules\Projects\Models\ProjectExpenseNote;
 use App\Modules\Projects\Models\ProjectExpenseReport;
 use App\Modules\Projects\Models\ProjectProgressEntry;
 use App\Modules\Projects\Models\ProjectReceivedEntry;
+use App\Modules\Reporting\Models\DailyConveyanceDaySummary;
 use App\Modules\Reporting\Models\DailyConveyanceEntry;
 use App\Modules\Reporting\Models\DailyConveyanceMonthlyReport;
 use App\Modules\Sales\Models\Invoice;
@@ -37,6 +38,7 @@ return [
         ProjectExpenseNote::class,
         ProjectExpenseReport::class,
         DailyConveyanceEntry::class,
+        DailyConveyanceDaySummary::class,
         DailyConveyanceMonthlyReport::class,
         Employee::class,
         EmployeeDocument::class,
@@ -61,6 +63,7 @@ return [
         ProjectExpenseNote::class => 'projects',
         ProjectExpenseReport::class => 'projects',
         DailyConveyanceEntry::class => 'reporting',
+        DailyConveyanceDaySummary::class => 'reporting',
         DailyConveyanceMonthlyReport::class => 'reporting',
         Employee::class => 'hr',
         EmployeeDocument::class => 'hr',

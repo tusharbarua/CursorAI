@@ -5,6 +5,7 @@ const base = "/reporting/daily-conveyance";
 
 export type TransportMeans = "cng" | "uber" | "bus" | "train" | "other";
 export type ConveyanceStatus = "draft" | "submitted" | "approved" | "rejected" | "locked";
+export type NetLabel = "due_to_employee" | "excess_advance" | "balanced";
 
 export interface DailyConveyanceEmployee {
   id: number;
@@ -31,7 +32,18 @@ export interface DailyConveyanceDashboard {
   month_label: string;
   status: ConveyanceStatus;
   monthly_total: number;
+  monthly_conveyance_total: number;
+  monthly_food_total: number;
+  monthly_miscellaneous_total: number;
+  monthly_gross_total: number;
+  monthly_advance_total: number;
+  monthly_net_position: number;
+  monthly_due_to_employee: number;
+  monthly_excess_advance: number;
+  monthly_net_label: NetLabel;
   entry_count: number;
+  day_summary_count?: number;
+  independence_note?: string;
   can_edit: boolean;
   can_submit: boolean;
   can_approve: boolean;
@@ -69,13 +81,46 @@ export interface DailyConveyanceGroup {
   date: string;
   date_label: string;
   daily_total: number;
+  daily_conveyance_total: number;
+  daily_food_cost: number;
+  daily_miscellaneous_cost: number;
+  daily_gross_cost: number;
+  daily_advance_received: number;
+  daily_net_position: number;
+  daily_due_to_employee: number;
+  daily_excess_advance: number;
+  daily_net_label: NetLabel;
+  miscellaneous_description?: string | null;
+  advance_reference?: string | null;
+  day_remarks?: string | null;
+  day_summary_id?: number | null;
   entries: DailyConveyanceEntry[];
 }
 
 export interface DailyConveyanceEntriesResponse {
   groups: DailyConveyanceGroup[];
   monthly_total: number;
+  monthly_conveyance_total: number;
+  monthly_food_total: number;
+  monthly_miscellaneous_total: number;
+  monthly_gross_total: number;
+  monthly_advance_total: number;
+  monthly_net_position: number;
+  monthly_due_to_employee: number;
+  monthly_excess_advance: number;
+  monthly_net_label: NetLabel;
   entry_count: number;
+  independence_note?: string;
+}
+
+export interface DaySummaryInput {
+  conveyance_date: string;
+  food_cost: number;
+  miscellaneous_cost: number;
+  miscellaneous_description?: string | null;
+  advance_received: number;
+  advance_reference?: string | null;
+  remarks?: string | null;
 }
 
 export interface ConveyanceEntryInput {
@@ -88,6 +133,35 @@ export interface ConveyanceEntryInput {
   other_transport_means?: string | null;
   amount: number;
   remarks?: string | null;
+}
+
+export interface EmployeeMonthlySummaryRow {
+  user_id: number;
+  name: string;
+  employee_code?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  roles?: string[];
+  conveyance_total: number;
+  food_total: number;
+  miscellaneous_total: number;
+  gross_total: number;
+  advance_total: number;
+  due_to_employee: number;
+  excess_advance: number;
+  net_position: number;
+  net_label: NetLabel;
+  entry_count: number;
+  status: ConveyanceStatus | string;
+  report_id?: number | null;
+  submitted_at?: string | null;
+}
+
+export interface EmployeeMonthlySummariesResponse {
+  rows: EmployeeMonthlySummaryRow[];
+  year: number;
+  month: number;
+  independence_note: string;
 }
 
 export interface PeriodParams {
@@ -167,6 +241,46 @@ export function normalizeEntryPayload(row: ConveyanceEntryInput): ConveyanceEntr
   };
 }
 
+export function normalizeDaySummaryPayload(row: DaySummaryInput): DaySummaryInput {
+  return {
+    conveyance_date: row.conveyance_date,
+    food_cost: Number(row.food_cost) || 0,
+    miscellaneous_cost: Number(row.miscellaneous_cost) || 0,
+    miscellaneous_description: row.miscellaneous_description?.trim()
+      ? row.miscellaneous_description.trim()
+      : null,
+    advance_received: Number(row.advance_received) || 0,
+    advance_reference: row.advance_reference?.trim() ? row.advance_reference.trim() : null,
+    remarks: row.remarks?.trim() ? row.remarks.trim() : null,
+  };
+}
+
+/** Client-side live preview only — backend recalculates authoritative totals. */
+export function previewDayTotals(
+  conveyance: number,
+  food: number,
+  misc: number,
+  advance: number
+) {
+  const conveyanceTotal = Math.round((conveyance + Number.EPSILON) * 100) / 100;
+  const foodCost = Math.round((food + Number.EPSILON) * 100) / 100;
+  const miscCost = Math.round((misc + Number.EPSILON) * 100) / 100;
+  const advanceReceived = Math.round((advance + Number.EPSILON) * 100) / 100;
+  const gross = Math.round((conveyanceTotal + foodCost + miscCost + Number.EPSILON) * 100) / 100;
+  const net = Math.round((gross - advanceReceived + Number.EPSILON) * 100) / 100;
+  return {
+    conveyance_total: conveyanceTotal,
+    food_cost: foodCost,
+    miscellaneous_cost: miscCost,
+    gross_cost: gross,
+    advance_received: advanceReceived,
+    net_position: net,
+    due_to_employee: net > 0 ? net : 0,
+    excess_advance: net < 0 ? Math.abs(net) : 0,
+    net_label: (net > 0 ? "due_to_employee" : net < 0 ? "excess_advance" : "balanced") as NetLabel,
+  };
+}
+
 export async function fetchDailyConveyanceDashboard(params: PeriodParams) {
   const { data } = await api.get<ApiSuccessResponse<DailyConveyanceDashboard>>(
     `${base}/dashboard`,
@@ -191,23 +305,50 @@ export async function fetchDailyConveyanceEmployees(search?: string) {
   return data.data;
 }
 
+export async function fetchEmployeeMonthlySummaries(params: {
+  year: number;
+  month: number;
+  user_id?: number;
+  status?: string;
+  due_filter?: string;
+  search?: string;
+}) {
+  const { data } = await api.get<ApiSuccessResponse<EmployeeMonthlySummariesResponse>>(
+    `${base}/employee-summaries`,
+    { params }
+  );
+  return data.data;
+}
+
 export async function createDailyConveyanceEntries(payload: {
   user_id?: number;
   entries: ConveyanceEntryInput[];
+  day_summaries?: DaySummaryInput[];
 }) {
   const { data } = await api.post<
     ApiSuccessResponse<{ entries: Array<{ id: number }>; count: number }>
   >(`${base}/entries`, {
     user_id: payload.user_id,
     entries: payload.entries.map(normalizeEntryPayload),
+    day_summaries: (payload.day_summaries ?? []).map(normalizeDaySummaryPayload),
   });
   return data;
 }
 
-export async function updateDailyConveyanceEntry(id: number, payload: ConveyanceEntryInput) {
+export async function updateDailyConveyanceEntry(
+  id: number,
+  payload: ConveyanceEntryInput & { day_summary?: DaySummaryInput | null }
+) {
+  const { day_summary, ...entry } = payload;
+  const body: Record<string, unknown> = {
+    ...normalizeEntryPayload(entry),
+  };
+  if (day_summary) {
+    body.day_summary = normalizeDaySummaryPayload(day_summary);
+  }
   const { data } = await api.put<ApiSuccessResponse<{ id: number }>>(
     `${base}/entries/${id}`,
-    normalizeEntryPayload(payload)
+    body
   );
   return data;
 }

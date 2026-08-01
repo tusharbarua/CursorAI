@@ -3,9 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Download,
+  Info,
   LockOpen,
   Pencil,
   Plus,
@@ -13,7 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { SearchInput } from "@/components/shared/search-input";
@@ -56,6 +59,8 @@ import {
   fetchDailyConveyanceDashboard,
   fetchDailyConveyanceEmployees,
   fetchDailyConveyanceEntries,
+  fetchEmployeeMonthlySummaries,
+  previewDayTotals,
   rejectDailyConveyanceReport,
   submitDailyConveyanceReport,
   unlockDailyConveyanceReport,
@@ -64,6 +69,9 @@ import {
   type ConveyanceEntryInput,
   type ConveyanceStatus,
   type DailyConveyanceEntry,
+  type DailyConveyanceGroup,
+  type DaySummaryInput,
+  type NetLabel,
   type TransportMeans,
 } from "@/lib/daily-conveyance-api";
 import { formatBdtLabel } from "@/lib/format";
@@ -95,6 +103,19 @@ const MONTH_OPTIONS = [
   { value: 12, label: "December" },
 ];
 
+const DEFAULT_INDEPENDENCE_NOTE =
+  "This report is calculated independently for the selected month. No prior-month balance is carried forward.";
+
+const TOOLTIPS = {
+  gross:
+    "Gross Cost = Total Conveyance + Food + Miscellaneous for the period. It is the full expense before advance.",
+  advance:
+    "Advance Received is money given to the employee for that day’s expenses. Report-only — it does not post to Accounting.",
+  due: "Due to Employee = Gross Cost − Advance when Gross exceeds Advance. Amount still owed to the employee.",
+  excess:
+    "Excess Advance = Advance − Gross when Advance exceeds Gross. Amount already paid beyond expenses (not an accounting receivable).",
+};
+
 function emptyEntry(year: number, month: number): ConveyanceEntryInput {
   const today = new Date();
   const inMonth = today.getFullYear() === year && today.getMonth() + 1 === month;
@@ -110,6 +131,30 @@ function emptyEntry(year: number, month: number): ConveyanceEntryInput {
     other_transport_means: "",
     amount: 0,
     remarks: "",
+  };
+}
+
+function emptyDaySummary(date: string): DaySummaryInput {
+  return {
+    conveyance_date: date,
+    food_cost: 0,
+    miscellaneous_cost: 0,
+    miscellaneous_description: "",
+    advance_received: 0,
+    advance_reference: "",
+    remarks: "",
+  };
+}
+
+function daySummaryFromGroup(group: DailyConveyanceGroup): DaySummaryInput {
+  return {
+    conveyance_date: group.date,
+    food_cost: group.daily_food_cost ?? 0,
+    miscellaneous_cost: group.daily_miscellaneous_cost ?? 0,
+    miscellaneous_description: group.miscellaneous_description ?? "",
+    advance_received: group.daily_advance_received ?? 0,
+    advance_reference: group.advance_reference ?? "",
+    remarks: group.day_remarks ?? "",
   };
 }
 
@@ -160,6 +205,19 @@ function shiftPeriod(year: number, month: number, delta: number) {
   return { year: date.getFullYear(), month: date.getMonth() + 1 };
 }
 
+function validateMoneyField(value: number, label: string, prefix: string): string | null {
+  if (!Number.isFinite(Number(value)) || Number(value) < 0) {
+    return `${prefix} ${label} must be zero or greater`;
+  }
+  if (!/^\d+(\.\d{1,2})?$/.test(String(value))) {
+    return `${prefix} ${label} may have at most two decimal places`;
+  }
+  if (Number(value) > 9999999.99) {
+    return `${prefix} ${label} exceeds the maximum allowed`;
+  }
+  return null;
+}
+
 function validateEntry(
   row: ConveyanceEntryInput,
   index: number,
@@ -197,6 +255,46 @@ function validateEntry(
   return null;
 }
 
+function validateDaySummary(row: DaySummaryInput, index: number): string | null {
+  const prefix = `Day summary (${row.conveyance_date || `#${index + 1}`}):`;
+  if (!row.conveyance_date) return `${prefix} date is required`;
+
+  const foodErr = validateMoneyField(Number(row.food_cost) || 0, "Food cost", prefix);
+  if (foodErr) return foodErr;
+  const miscErr = validateMoneyField(Number(row.miscellaneous_cost) || 0, "Miscellaneous cost", prefix);
+  if (miscErr) return miscErr;
+  const advErr = validateMoneyField(Number(row.advance_received) || 0, "Advance received", prefix);
+  if (advErr) return advErr;
+
+  if (Number(row.miscellaneous_cost) > 0 && !row.miscellaneous_description?.trim()) {
+    return `${prefix} Miscellaneous description is required when misc cost is greater than zero`;
+  }
+  if (Number(row.advance_received) > 0 && !row.advance_reference?.trim()) {
+    return `${prefix} Advance reference is required when advance is greater than zero`;
+  }
+  return null;
+}
+
+function syncDaySummaries(
+  rows: ConveyanceEntryInput[],
+  previous: DaySummaryInput[],
+  groups?: DailyConveyanceGroup[]
+): DaySummaryInput[] {
+  const dates = Array.from(
+    new Set(rows.map((r) => r.conveyance_date).filter(Boolean))
+  ).sort();
+  const prevByDate = new Map(previous.map((s) => [s.conveyance_date, s]));
+  const groupByDate = new Map((groups ?? []).map((g) => [g.date, g]));
+
+  return dates.map((date) => {
+    const existing = prevByDate.get(date);
+    if (existing) return { ...existing, conveyance_date: date };
+    const group = groupByDate.get(date);
+    if (group) return daySummaryFromGroup(group);
+    return emptyDaySummary(date);
+  });
+}
+
 function apiErrorMessage(error: unknown, fallback: string) {
   const maybe = error as { response?: { data?: { message?: string } }; message?: string };
   return maybe.response?.data?.message || maybe.message || fallback;
@@ -208,6 +306,36 @@ function confirmIfDirty(
 ): boolean {
   if (!dirty) return true;
   return window.confirm(message);
+}
+
+function netLabelText(label: NetLabel | string | undefined, netPosition: number): string {
+  if (label === "due_to_employee" || (!label && netPosition > 0)) {
+    return "Due to Employee";
+  }
+  if (label === "excess_advance" || (!label && netPosition < 0)) {
+    return "Excess Advance";
+  }
+  return "Balance";
+}
+
+function netDisplayAmount(label: NetLabel | string | undefined, netPosition: number): number {
+  if (label === "excess_advance" || (!label && netPosition < 0)) {
+    return Math.abs(netPosition);
+  }
+  if (label === "due_to_employee" || (!label && netPosition > 0)) {
+    return netPosition;
+  }
+  return 0;
+}
+
+function TipLabel({ children, tip }: { children: ReactNode; tip: string }) {
+  return (
+    <span className="inline-flex items-center gap-1" title={tip}>
+      {children}
+      <Info className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="sr-only">{tip}</span>
+    </span>
+  );
 }
 
 export default function DailyConveyancePage() {
@@ -234,11 +362,19 @@ export default function DailyConveyancePage() {
   const [entryDialogOpen, setEntryDialogOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<DailyConveyanceEntry | null>(null);
   const [formRows, setFormRows] = useState<ConveyanceEntryInput[]>([emptyEntry(year, month)]);
+  const [daySummaries, setDaySummaries] = useState<DaySummaryInput[]>([]);
   const [formDirty, setFormDirty] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<DailyConveyanceEntry | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+
+  const [summaryOpen, setSummaryOpen] = useState(true);
+  const [summaryStatus, setSummaryStatus] = useState<string>("all");
+  const [summaryDueFilter, setSummaryDueFilter] = useState<string>("all");
+  const [summarySearch, setSummarySearch] = useState("");
+  const [debouncedSummarySearch, setDebouncedSummarySearch] = useState("");
+  const [viewMode, setViewMode] = useState<"detail" | "summary">("detail");
 
   const canCreate = useCanPerformAction(ACTION_PERMISSIONS.dailyConveyance.create);
   const canUpdate = useCanPerformAction(ACTION_PERMISSIONS.dailyConveyance.update);
@@ -251,6 +387,11 @@ export default function DailyConveyancePage() {
     const t = window.setTimeout(() => setDebouncedSearch(employeeSearch), 300);
     return () => window.clearTimeout(t);
   }, [employeeSearch]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSummarySearch(summarySearch), 300);
+    return () => window.clearTimeout(t);
+  }, [summarySearch]);
 
   useEffect(() => {
     if (!formDirty) return;
@@ -294,9 +435,35 @@ export default function DailyConveyancePage() {
     enabled: Boolean(dashboard?.can_view_all),
   });
 
+  const {
+    data: employeeSummaries,
+    isLoading: loadingSummaries,
+    isError: summariesError,
+    refetch: refetchSummaries,
+  } = useQuery({
+    queryKey: [
+      "daily-conveyance-employee-summaries",
+      year,
+      month,
+      summaryStatus,
+      summaryDueFilter,
+      debouncedSummarySearch,
+    ],
+    queryFn: () =>
+      fetchEmployeeMonthlySummaries({
+        year,
+        month,
+        status: summaryStatus === "all" ? undefined : summaryStatus,
+        due_filter: summaryDueFilter === "all" ? undefined : summaryDueFilter,
+        search: debouncedSummarySearch || undefined,
+      }),
+    enabled: Boolean(dashboard?.can_view_all),
+  });
+
   const invalidateAll = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ["daily-conveyance-dashboard"] });
     queryClient.invalidateQueries({ queryKey: ["daily-conveyance-entries"] });
+    queryClient.invalidateQueries({ queryKey: ["daily-conveyance-employee-summaries"] });
   }, [queryClient]);
 
   const createMutation = useMutation({
@@ -312,8 +479,13 @@ export default function DailyConveyancePage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: number; payload: ConveyanceEntryInput }) =>
-      updateDailyConveyanceEntry(id, payload),
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: number;
+      payload: ConveyanceEntryInput & { day_summary?: DaySummaryInput | null };
+    }) => updateDailyConveyanceEntry(id, payload),
     onSuccess: (res) => {
       toast.success(res.message || "Entry updated");
       setEntryDialogOpen(false);
@@ -409,15 +581,21 @@ export default function DailyConveyancePage() {
   };
 
   const openCreate = () => {
+    const first = emptyEntry(year, month);
     setEditingEntry(null);
-    setFormRows([emptyEntry(year, month)]);
+    setFormRows([first]);
+    setDaySummaries([emptyDaySummary(first.conveyance_date)]);
     setFormDirty(false);
     setEntryDialogOpen(true);
   };
 
   const openEdit = (entry: DailyConveyanceEntry) => {
+    const group = (entriesData?.groups ?? []).find((g) => g.date === entry.conveyance_date);
     setEditingEntry(entry);
     setFormRows([entryFromApi(entry)]);
+    setDaySummaries([
+      group ? daySummaryFromGroup(group) : emptyDaySummary(entry.conveyance_date),
+    ]);
     setFormDirty(false);
     setEntryDialogOpen(true);
   };
@@ -430,7 +608,20 @@ export default function DailyConveyancePage() {
   };
 
   const updateFormRow = (index: number, patch: Partial<ConveyanceEntryInput>) => {
-    setFormRows((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+    setFormRows((rows) => {
+      const next = rows.map((row, i) => (i === index ? { ...row, ...patch } : row));
+      if ("conveyance_date" in patch) {
+        setDaySummaries((prev) => syncDaySummaries(next, prev, entriesData?.groups));
+      }
+      return next;
+    });
+    setFormDirty(true);
+  };
+
+  const updateDaySummary = (date: string, patch: Partial<DaySummaryInput>) => {
+    setDaySummaries((rows) =>
+      rows.map((row) => (row.conveyance_date === date ? { ...row, ...patch } : row))
+    );
     setFormDirty(true);
   };
 
@@ -443,14 +634,30 @@ export default function DailyConveyancePage() {
       }
     }
 
+    const synced = syncDaySummaries(formRows, daySummaries, entriesData?.groups);
+    for (let i = 0; i < synced.length; i++) {
+      const error = validateDaySummary(synced[i], i);
+      if (error) {
+        toast.error(error);
+        return;
+      }
+    }
+
     if (editingEntry) {
-      updateMutation.mutate({ id: editingEntry.id, payload: formRows[0] });
+      updateMutation.mutate({
+        id: editingEntry.id,
+        payload: {
+          ...formRows[0],
+          day_summary: synced[0] ?? null,
+        },
+      });
       return;
     }
 
     createMutation.mutate({
       user_id: selectedUserId ?? authUser?.id,
       entries: formRows,
+      day_summaries: synced,
     });
   };
 
@@ -463,9 +670,41 @@ export default function DailyConveyancePage() {
     }
   };
 
+  const selectEmployeeFromSummary = (userId: number) => {
+    if (!confirmIfDirty(formDirty)) return;
+    if (formDirty) {
+      setEntryDialogOpen(false);
+      setFormDirty(false);
+      setEditingEntry(null);
+    }
+    setSelectedUserId(userId);
+    setViewMode("detail");
+    setSummaryOpen(false);
+  };
+
   const reportId = dashboard?.report?.id ?? null;
   const groups = entriesData?.groups ?? [];
-  const monthlyTotal = entriesData?.monthly_total ?? dashboard?.monthly_total ?? 0;
+  const monthlyConveyance =
+    entriesData?.monthly_conveyance_total ??
+    dashboard?.monthly_conveyance_total ??
+    entriesData?.monthly_total ??
+    dashboard?.monthly_total ??
+    0;
+  const monthlyFood = entriesData?.monthly_food_total ?? dashboard?.monthly_food_total ?? 0;
+  const monthlyMisc =
+    entriesData?.monthly_miscellaneous_total ?? dashboard?.monthly_miscellaneous_total ?? 0;
+  const monthlyGross = entriesData?.monthly_gross_total ?? dashboard?.monthly_gross_total ?? 0;
+  const monthlyAdvance =
+    entriesData?.monthly_advance_total ?? dashboard?.monthly_advance_total ?? 0;
+  const monthlyNet =
+    entriesData?.monthly_net_position ?? dashboard?.monthly_net_position ?? 0;
+  const monthlyNetLabel =
+    entriesData?.monthly_net_label ?? dashboard?.monthly_net_label ?? "balanced";
+  const independenceNote =
+    entriesData?.independence_note ??
+    dashboard?.independence_note ??
+    employeeSummaries?.independence_note ??
+    DEFAULT_INDEPENDENCE_NOTE;
   const isEmpty = !loadingEntries && groups.length === 0;
   const saving = createMutation.isPending || updateMutation.isPending;
 
@@ -475,6 +714,23 @@ export default function DailyConveyancePage() {
     for (let y = EARLIEST_YEAR; y <= current + 1; y++) years.push(y);
     return years;
   }, []);
+
+  const formDayPreviews = useMemo(() => {
+    return daySummaries.map((summary) => {
+      const tripSum = formRows
+        .filter((r) => r.conveyance_date === summary.conveyance_date)
+        .reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
+      return {
+        date: summary.conveyance_date,
+        preview: previewDayTotals(
+          tripSum,
+          Number(summary.food_cost) || 0,
+          Number(summary.miscellaneous_cost) || 0,
+          Number(summary.advance_received) || 0
+        ),
+      };
+    });
+  }, [daySummaries, formRows]);
 
   if (loadingDashboard && !dashboard) {
     return <div className="p-6 text-muted-foreground">Loading daily conveyance…</div>;
@@ -551,248 +807,565 @@ export default function DailyConveyancePage() {
           </Button>
           {dashboard?.status && statusBadge(dashboard.status)}
         </div>
+      </div>
 
-        <div className="text-right">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div className="rounded-lg border bg-card p-3">
           <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Conveyance</p>
-          <p className="text-xl font-semibold tabular-nums">{formatBdtLabel(monthlyTotal)}</p>
+          <p className="mt-1 text-lg font-semibold tabular-nums">{formatBdtLabel(monthlyConveyance)}</p>
+        </div>
+        <div className="rounded-lg border bg-card p-3">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Food</p>
+          <p className="mt-1 text-lg font-semibold tabular-nums">{formatBdtLabel(monthlyFood)}</p>
+        </div>
+        <div className="rounded-lg border bg-card p-3">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Misc</p>
+          <p className="mt-1 text-lg font-semibold tabular-nums">{formatBdtLabel(monthlyMisc)}</p>
+        </div>
+        <div className="rounded-lg border bg-card p-3">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">
+            <TipLabel tip={TOOLTIPS.gross}>Gross</TipLabel>
+          </p>
+          <p className="mt-1 text-lg font-semibold tabular-nums">{formatBdtLabel(monthlyGross)}</p>
+        </div>
+        <div className="rounded-lg border bg-card p-3">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">
+            <TipLabel tip={TOOLTIPS.advance}>Advance Received</TipLabel>
+          </p>
+          <p className="mt-1 text-lg font-semibold tabular-nums">{formatBdtLabel(monthlyAdvance)}</p>
+        </div>
+        <div className="rounded-lg border bg-card p-3">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">
+            <TipLabel
+              tip={
+                monthlyNetLabel === "excess_advance" || monthlyNet < 0
+                  ? TOOLTIPS.excess
+                  : TOOLTIPS.due
+              }
+            >
+              {netLabelText(monthlyNetLabel, monthlyNet)}
+            </TipLabel>
+          </p>
+          <p className="mt-1 text-lg font-semibold tabular-nums">
+            {formatBdtLabel(netDisplayAmount(monthlyNetLabel, monthlyNet))}
+          </p>
         </div>
       </div>
+
+      <p className="text-xs text-muted-foreground">{independenceNote}</p>
 
       {dashboard?.can_view_all && (
-        <div className="flex flex-col gap-2 sm:max-w-md">
-          <Label>Employee</Label>
-          <SearchInput
-            value={employeeSearch}
-            onChange={setEmployeeSearch}
-            placeholder="Search employees…"
-          />
-          <Select
-            value={String(selectedUserId ?? dashboard.employee.id)}
-            onValueChange={(value) => {
-              if (!confirmIfDirty(formDirty)) return;
-              if (formDirty) {
-                setEntryDialogOpen(false);
-                setFormDirty(false);
-                setEditingEntry(null);
-              }
-              setSelectedUserId(Number(value));
+        <div className="rounded-lg border bg-card">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
+            onClick={() => {
+              setSummaryOpen((open) => !open);
+              if (!summaryOpen) setViewMode("summary");
             }}
           >
-            <SelectTrigger>
-              <SelectValue placeholder="Select employee" />
-            </SelectTrigger>
-            <SelectContent>
-              {(employees.length > 0
-                ? employees
-                : [dashboard.employee]
-              ).map((emp) => (
-                <SelectItem key={emp.id} value={String(emp.id)}>
-                  {emp.name}
-                  {emp.employee_code ? ` (${emp.employee_code})` : ""}
-                  {emp.designation
-                    ? ` · ${emp.designation}`
-                    : emp.roles?.length
-                      ? ` · ${emp.roles[0]}`
-                      : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
+            <div>
+              <p className="text-sm font-semibold">Employee Monthly Summary</p>
+              <p className="text-xs text-muted-foreground">
+                Filter by status and due position, then open an employee detail view.
+              </p>
+            </div>
+            {summaryOpen ? (
+              <ChevronUp className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            )}
+          </button>
 
-      {dashboard?.status === "rejected" && dashboard.rejection_reason && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          Rejection reason: {dashboard.rejection_reason}
-        </div>
-      )}
+          {summaryOpen && (
+            <div className="space-y-3 border-t p-4">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={viewMode === "summary" ? "default" : "outline"}
+                  onClick={() => setViewMode("summary")}
+                >
+                  Summary table
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={viewMode === "detail" ? "default" : "outline"}
+                  onClick={() => setViewMode("detail")}
+                >
+                  Employee detail
+                </Button>
+              </div>
 
-      <div className="flex flex-wrap gap-2">
-        {canCreate && dashboard?.can_edit && (
-          <Button type="button" onClick={openCreate}>
-            <Plus className="mr-2 h-4 w-4" />
-            Create Entry
-          </Button>
-        )}
-        {dashboard?.can_submit && (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={submitMutation.isPending}
-            onClick={() => {
-              if (
-                window.confirm(
-                  `Submit this conveyance report for ${dashboard?.month_label ?? "the selected month"}? You will not be able to edit the entries after submission unless the report is rejected or reopened.`
-                )
-              ) {
-                submitMutation.mutate();
-              }
-            }}
-          >
-            {submitMutation.isPending ? "Submitting…" : "Submit Monthly Report"}
-          </Button>
-        )}
-        {canExport && dashboard?.can_download && (
-          <Button type="button" variant="outline" onClick={handleDownloadPdf}>
-            <Download className="mr-2 h-4 w-4" />
-            Download PDF
-          </Button>
-        )}
-        {canApprove && dashboard?.can_approve && reportId && (
-          <Button
-            type="button"
-            className="bg-emerald-600 hover:bg-emerald-500"
-            disabled={approveMutation.isPending}
-            onClick={() => {
-              if (window.confirm("Approve this monthly conveyance report?")) {
-                approveMutation.mutate(reportId);
-              }
-            }}
-          >
-            {approveMutation.isPending ? "Approving…" : "Approve"}
-          </Button>
-        )}
-        {canReject && dashboard?.can_reject && reportId && (
-          <Button type="button" variant="destructive" onClick={() => setRejectOpen(true)}>
-            Reject
-          </Button>
-        )}
-        {dashboard?.can_lock && reportId && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={lockMutation.isPending}
-            onClick={() => {
-              if (window.confirm("Lock this approved report to prevent further changes?")) {
-                lockMutation.mutate(reportId);
-              }
-            }}
-          >
-            {lockMutation.isPending ? "Locking…" : "Lock"}
-          </Button>
-        )}
-        {dashboard?.can_unlock && reportId && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={unlockMutation.isPending}
-            onClick={() => {
-              if (window.confirm("Unlock this report and return it to draft?")) {
-                unlockMutation.mutate(reportId);
-              }
-            }}
-          >
-            <LockOpen className="mr-2 h-4 w-4" />
-            {unlockMutation.isPending ? "Unlocking…" : "Unlock"}
-          </Button>
-        )}
-      </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="space-y-2">
+                  <Label>Status</Label>
+                  <Select value={summaryStatus} onValueChange={setSummaryStatus}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All statuses</SelectItem>
+                      <SelectItem value="draft">Draft</SelectItem>
+                      <SelectItem value="submitted">Submitted</SelectItem>
+                      <SelectItem value="approved">Approved</SelectItem>
+                      <SelectItem value="rejected">Rejected</SelectItem>
+                      <SelectItem value="locked">Locked</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Due filter</Label>
+                  <Select value={summaryDueFilter} onValueChange={setSummaryDueFilter}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All</SelectItem>
+                      <SelectItem value="due">Due to employee</SelectItem>
+                      <SelectItem value="excess">Excess advance</SelectItem>
+                      <SelectItem value="settled">Settled (balance)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label>Search</Label>
+                  <SearchInput
+                    value={summarySearch}
+                    onChange={setSummarySearch}
+                    placeholder="Search employees…"
+                  />
+                </div>
+              </div>
 
-      {loadingEntries ? (
-        <p className="text-sm text-muted-foreground">Loading entries…</p>
-      ) : entriesError ? (
-        <div className="flex flex-col items-start gap-2">
-          <p className="text-sm text-destructive">Could not load entries.</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => refetchEntries()}>
-            Retry
-          </Button>
-        </div>
-      ) : isEmpty ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed py-16 text-center">
-          <p className="text-sm text-muted-foreground">No conveyance entries found for this month.</p>
-          {canCreate && dashboard?.can_edit && (
-            <Button type="button" onClick={openCreate}>
-              <Plus className="mr-2 h-4 w-4" />
-              Create Entry
-            </Button>
+              {viewMode === "summary" && (
+                <>
+                  {loadingSummaries ? (
+                    <p className="text-sm text-muted-foreground">Loading employee summaries…</p>
+                  ) : summariesError ? (
+                    <div className="flex flex-col items-start gap-2">
+                      <p className="text-sm text-destructive">Could not load employee summaries.</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => refetchSummaries()}
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  ) : (employeeSummaries?.rows?.length ?? 0) === 0 ? (
+                    <p className="py-6 text-center text-sm text-muted-foreground">
+                      No employee summaries for this month.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-md border">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Employee</TableHead>
+                            <TableHead>Code</TableHead>
+                            <TableHead>Role / Designation</TableHead>
+                            <TableHead className="text-right">Conveyance</TableHead>
+                            <TableHead className="text-right">Food</TableHead>
+                            <TableHead className="text-right">Misc</TableHead>
+                            <TableHead className="text-right" title={TOOLTIPS.gross}>
+                              Gross
+                            </TableHead>
+                            <TableHead className="text-right" title={TOOLTIPS.advance}>
+                              Advance
+                            </TableHead>
+                            <TableHead className="text-right" title={TOOLTIPS.due}>
+                              Due
+                            </TableHead>
+                            <TableHead className="text-right" title={TOOLTIPS.excess}>
+                              Excess
+                            </TableHead>
+                            <TableHead>Status</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {employeeSummaries?.rows.map((row) => (
+                            <TableRow
+                              key={row.user_id}
+                              className="cursor-pointer"
+                              onClick={() => selectEmployeeFromSummary(row.user_id)}
+                            >
+                              <TableCell className="font-medium">{row.name}</TableCell>
+                              <TableCell>{row.employee_code || "—"}</TableCell>
+                              <TableCell className="max-w-[10rem] truncate">
+                                {row.designation || row.roles?.[0] || "—"}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {formatBdtLabel(row.conveyance_total)}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {formatBdtLabel(row.food_total)}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {formatBdtLabel(row.miscellaneous_total)}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {formatBdtLabel(row.gross_total)}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {formatBdtLabel(row.advance_total)}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {formatBdtLabel(row.due_to_employee)}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {formatBdtLabel(row.excess_advance)}
+                              </TableCell>
+                              <TableCell>{statusBadge(row.status)}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           )}
         </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-14">S/N</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>From</TableHead>
-                <TableHead>Departure</TableHead>
-                <TableHead>To</TableHead>
-                <TableHead>Arrival</TableHead>
-                <TableHead>Means</TableHead>
-                <TableHead className="text-right">Amount (BDT)</TableHead>
-                <TableHead>Remarks</TableHead>
-                <TableHead className="w-24 text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {groups.map((group) => (
-                <Fragment key={group.date}>
-                  {group.entries.map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell className="tabular-nums text-muted-foreground">{entry.serial}</TableCell>
-                      <TableCell className="whitespace-nowrap">{entry.date_label}</TableCell>
-                      <TableCell>{entry.started_from}</TableCell>
-                      <TableCell className="whitespace-nowrap">{entry.departure_time_label}</TableCell>
-                      <TableCell>{entry.destination}</TableCell>
-                      <TableCell className="whitespace-nowrap">{entry.arrival_time_label}</TableCell>
-                      <TableCell>{entry.means_label}</TableCell>
-                      <TableCell className="text-right tabular-nums">{formatBdtLabel(entry.amount)}</TableCell>
-                      <TableCell className="max-w-[12rem] truncate text-muted-foreground">
-                        {entry.remarks || "—"}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          {canUpdate && dashboard?.can_edit && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => openEdit(entry)}
-                              aria-label="Edit entry"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                          )}
-                          {canDelete && dashboard?.can_edit && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setDeleteTarget(entry)}
-                              aria-label="Delete entry"
-                            >
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
+      )}
+
+      {(viewMode === "detail" || !dashboard?.can_view_all) && (
+        <>
+          {dashboard?.can_view_all && (
+            <div className="flex flex-col gap-2 sm:max-w-md">
+              <Label>Employee</Label>
+              <SearchInput
+                value={employeeSearch}
+                onChange={setEmployeeSearch}
+                placeholder="Search employees…"
+              />
+              <Select
+                value={String(selectedUserId ?? dashboard.employee.id)}
+                onValueChange={(value) => {
+                  if (!confirmIfDirty(formDirty)) return;
+                  if (formDirty) {
+                    setEntryDialogOpen(false);
+                    setFormDirty(false);
+                    setEditingEntry(null);
+                  }
+                  setSelectedUserId(Number(value));
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select employee" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(employees.length > 0 ? employees : [dashboard.employee]).map((emp) => (
+                    <SelectItem key={emp.id} value={String(emp.id)}>
+                      {emp.name}
+                      {emp.employee_code ? ` (${emp.employee_code})` : ""}
+                      {emp.designation
+                        ? ` · ${emp.designation}`
+                        : emp.roles?.length
+                          ? ` · ${emp.roles[0]}`
+                          : ""}
+                    </SelectItem>
                   ))}
-                  <TableRow className="bg-muted/40 hover:bg-muted/40">
-                    <TableCell colSpan={7} className="text-right text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Daily total · {group.date_label}
-                    </TableCell>
-                    <TableCell className="text-right text-sm font-semibold tabular-nums">
-                      {formatBdtLabel(group.daily_total)}
-                    </TableCell>
-                    <TableCell colSpan={2} />
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          {dashboard?.status === "rejected" && dashboard.rejection_reason && (
+            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              Rejection reason: {dashboard.rejection_reason}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {canCreate && dashboard?.can_edit && (
+              <Button type="button" onClick={openCreate}>
+                <Plus className="mr-2 h-4 w-4" />
+                Create Entry
+              </Button>
+            )}
+            {dashboard?.can_submit && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submitMutation.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Submit this conveyance report for ${dashboard?.month_label ?? "the selected month"}? You will not be able to edit the entries after submission unless the report is rejected or reopened.`
+                    )
+                  ) {
+                    submitMutation.mutate();
+                  }
+                }}
+              >
+                {submitMutation.isPending ? "Submitting…" : "Submit Monthly Report"}
+              </Button>
+            )}
+            {canExport && dashboard?.can_download && (
+              <Button type="button" variant="outline" onClick={handleDownloadPdf}>
+                <Download className="mr-2 h-4 w-4" />
+                Download PDF
+              </Button>
+            )}
+            {canApprove && dashboard?.can_approve && reportId && (
+              <Button
+                type="button"
+                className="bg-emerald-600 hover:bg-emerald-500"
+                disabled={approveMutation.isPending}
+                onClick={() => {
+                  if (window.confirm("Approve this monthly conveyance report?")) {
+                    approveMutation.mutate(reportId);
+                  }
+                }}
+              >
+                {approveMutation.isPending ? "Approving…" : "Approve"}
+              </Button>
+            )}
+            {canReject && dashboard?.can_reject && reportId && (
+              <Button type="button" variant="destructive" onClick={() => setRejectOpen(true)}>
+                Reject
+              </Button>
+            )}
+            {dashboard?.can_lock && reportId && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={lockMutation.isPending}
+                onClick={() => {
+                  if (window.confirm("Lock this approved report to prevent further changes?")) {
+                    lockMutation.mutate(reportId);
+                  }
+                }}
+              >
+                {lockMutation.isPending ? "Locking…" : "Lock"}
+              </Button>
+            )}
+            {dashboard?.can_unlock && reportId && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={unlockMutation.isPending}
+                onClick={() => {
+                  if (window.confirm("Unlock this report and return it to draft?")) {
+                    unlockMutation.mutate(reportId);
+                  }
+                }}
+              >
+                <LockOpen className="mr-2 h-4 w-4" />
+                {unlockMutation.isPending ? "Unlocking…" : "Unlock"}
+              </Button>
+            )}
+          </div>
+
+          {loadingEntries ? (
+            <p className="text-sm text-muted-foreground">Loading entries…</p>
+          ) : entriesError ? (
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-sm text-destructive">Could not load entries.</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => refetchEntries()}>
+                Retry
+              </Button>
+            </div>
+          ) : isEmpty ? (
+            <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed py-16 text-center">
+              <p className="text-sm text-muted-foreground">
+                No conveyance entries found for this month.
+              </p>
+              {canCreate && dashboard?.can_edit && (
+                <Button type="button" onClick={openCreate}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Create Entry
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-14">S/N</TableHead>
+                    <TableHead>Date</TableHead>
+                    <TableHead>From</TableHead>
+                    <TableHead>Departure</TableHead>
+                    <TableHead>To</TableHead>
+                    <TableHead>Arrival</TableHead>
+                    <TableHead>Means</TableHead>
+                    <TableHead className="text-right">Conveyance Cost</TableHead>
+                    <TableHead>Remarks</TableHead>
+                    <TableHead className="w-24 text-right">Actions</TableHead>
                   </TableRow>
-                </Fragment>
-              ))}
-            </TableBody>
-            <TableFooter>
-              <TableRow>
-                <TableCell colSpan={7} className="text-right font-semibold">
-                  Monthly total
-                </TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">
-                  {formatBdtLabel(monthlyTotal)}
-                </TableCell>
-                <TableCell colSpan={2} />
-              </TableRow>
-            </TableFooter>
-          </Table>
-        </div>
+                </TableHeader>
+                <TableBody>
+                  {groups.map((group) => {
+                    const conveyanceTotal =
+                      group.daily_conveyance_total ?? group.daily_total ?? 0;
+                    const food = group.daily_food_cost ?? 0;
+                    const misc = group.daily_miscellaneous_cost ?? 0;
+                    const gross = group.daily_gross_cost ?? conveyanceTotal + food + misc;
+                    const advance = group.daily_advance_received ?? 0;
+                    const net = group.daily_net_position ?? gross - advance;
+                    const netLbl = group.daily_net_label;
+                    const isExcess = netLbl === "excess_advance" || net < 0;
+
+                    return (
+                      <Fragment key={group.date}>
+                        {group.entries.map((entry) => (
+                          <TableRow key={entry.id}>
+                            <TableCell className="tabular-nums text-muted-foreground">
+                              {entry.serial}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">{entry.date_label}</TableCell>
+                            <TableCell>{entry.started_from}</TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              {entry.departure_time_label}
+                            </TableCell>
+                            <TableCell>{entry.destination}</TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              {entry.arrival_time_label}
+                            </TableCell>
+                            <TableCell>{entry.means_label}</TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatBdtLabel(entry.amount)}
+                            </TableCell>
+                            <TableCell className="max-w-[12rem] truncate text-muted-foreground">
+                              {entry.remarks || "—"}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex justify-end gap-1">
+                                {canUpdate && dashboard?.can_edit && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => openEdit(entry)}
+                                    aria-label="Edit entry"
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                )}
+                                {canDelete && dashboard?.can_edit && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => setDeleteTarget(entry)}
+                                    aria-label="Delete entry"
+                                  >
+                                    <Trash2 className="h-4 w-4 text-destructive" />
+                                  </Button>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        <TableRow className="bg-muted/40 hover:bg-muted/40">
+                          <TableCell colSpan={10} className="px-3 py-3">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                Daily summary · {group.date_label}
+                              </p>
+                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                                <span>
+                                  <span className="text-muted-foreground">Conveyance: </span>
+                                  <span className="font-semibold tabular-nums">
+                                    {formatBdtLabel(conveyanceTotal)}
+                                  </span>
+                                </span>
+                                <span>
+                                  <span className="text-muted-foreground">Food: </span>
+                                  <span className="font-semibold tabular-nums">
+                                    {formatBdtLabel(food)}
+                                  </span>
+                                </span>
+                                <span>
+                                  <span className="text-muted-foreground">Misc: </span>
+                                  <span className="font-semibold tabular-nums">
+                                    {formatBdtLabel(misc)}
+                                  </span>
+                                </span>
+                                <span title={TOOLTIPS.gross}>
+                                  <span className="text-muted-foreground">Gross: </span>
+                                  <span className="font-semibold tabular-nums">
+                                    {formatBdtLabel(gross)}
+                                  </span>
+                                </span>
+                                <span title={TOOLTIPS.advance}>
+                                  <span className="text-muted-foreground">Advance: </span>
+                                  <span className="font-semibold tabular-nums">
+                                    {formatBdtLabel(advance)}
+                                  </span>
+                                </span>
+                                <span title={isExcess ? TOOLTIPS.excess : TOOLTIPS.due}>
+                                  <span className="text-muted-foreground">
+                                    {isExcess ? "Excess Advance: " : "Net Due: "}
+                                  </span>
+                                  <span className="font-semibold tabular-nums">
+                                    {formatBdtLabel(netDisplayAmount(netLbl, net))}
+                                  </span>
+                                </span>
+                              </div>
+                            </div>
+                            {(group.miscellaneous_description || group.advance_reference) && (
+                              <div className="mt-2 flex flex-col gap-0.5 text-xs text-muted-foreground">
+                                {group.miscellaneous_description && (
+                                  <span>Misc note: {group.miscellaneous_description}</span>
+                                )}
+                                {group.advance_reference && (
+                                  <span>Advance ref: {group.advance_reference}</span>
+                                )}
+                              </div>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      </Fragment>
+                    );
+                  })}
+                </TableBody>
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={10} className="px-3 py-3">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                        <p className="font-semibold">Monthly totals</p>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                          <span className="font-semibold tabular-nums">
+                            Conveyance {formatBdtLabel(monthlyConveyance)}
+                          </span>
+                          <span className="font-semibold tabular-nums">
+                            Food {formatBdtLabel(monthlyFood)}
+                          </span>
+                          <span className="font-semibold tabular-nums">
+                            Misc {formatBdtLabel(monthlyMisc)}
+                          </span>
+                          <span className="font-semibold tabular-nums" title={TOOLTIPS.gross}>
+                            Gross {formatBdtLabel(monthlyGross)}
+                          </span>
+                          <span className="font-semibold tabular-nums" title={TOOLTIPS.advance}>
+                            Advance {formatBdtLabel(monthlyAdvance)}
+                          </span>
+                          <span
+                            className="font-semibold tabular-nums"
+                            title={
+                              monthlyNetLabel === "excess_advance" || monthlyNet < 0
+                                ? TOOLTIPS.excess
+                                : TOOLTIPS.due
+                            }
+                          >
+                            {netLabelText(monthlyNetLabel, monthlyNet)}{" "}
+                            {formatBdtLabel(netDisplayAmount(monthlyNetLabel, monthlyNet))}
+                          </span>
+                        </div>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                </TableFooter>
+              </Table>
+            </div>
+          )}
+        </>
       )}
 
       {/* Month picker */}
@@ -861,165 +1434,342 @@ export default function DailyConveyancePage() {
           else setEntryDialogOpen(true);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{editingEntry ? "Edit conveyance entry" : "Create conveyance entries"}</DialogTitle>
+            <DialogTitle>
+              {editingEntry ? "Edit conveyance entry" : "Create conveyance entries"}
+            </DialogTitle>
             <DialogDescription>
-              Reporting month: {MONTH_OPTIONS[month - 1]?.label} {year}. Times use 12-hour AM/PM display in
-              reports; values are stored as H:i.
+              Reporting month: {MONTH_OPTIONS[month - 1]?.label} {year}. Times use 12-hour AM/PM
+              display in reports; values are stored as H:i.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-6">
-            {formRows.map((row, index) => {
-              const crossesMidnight =
-                Boolean(row.departure_time) &&
-                Boolean(row.arrival_time) &&
-                row.arrival_time < row.departure_time;
-              return (
-              <div key={index} className="space-y-3 rounded-lg border p-3">
-                {!editingEntry && formRows.length > 1 && (
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium">Entry {index + 1}</p>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setFormRows((rows) => (rows.length <= 1 ? rows : rows.filter((_, i) => i !== index)));
-                        setFormDirty(true);
-                      }}
-                      disabled={formRows.length <= 1}
-                    >
-                      Remove
-                    </Button>
+          <div className={editingEntry ? "grid gap-4 lg:grid-cols-2" : "space-y-6"}>
+            <div className="space-y-6">
+              {formRows.map((row, index) => {
+                const crossesMidnight =
+                  Boolean(row.departure_time) &&
+                  Boolean(row.arrival_time) &&
+                  row.arrival_time < row.departure_time;
+                return (
+                  <div key={index} className="space-y-3 rounded-lg border p-3">
+                    {!editingEntry && formRows.length > 1 && (
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-medium">Entry {index + 1}</p>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setFormRows((rows) => {
+                              const next =
+                                rows.length <= 1 ? rows : rows.filter((_, i) => i !== index);
+                              setDaySummaries((prev) =>
+                                syncDaySummaries(next, prev, entriesData?.groups)
+                              );
+                              return next;
+                            });
+                            setFormDirty(true);
+                          }}
+                          disabled={formRows.length <= 1}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    )}
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label>Date</Label>
+                        <Input
+                          type="date"
+                          value={row.conveyance_date}
+                          min={`${year}-${String(month).padStart(2, "0")}-01`}
+                          max={`${year}-${String(month).padStart(2, "0")}-${String(
+                            new Date(year, month, 0).getDate()
+                          ).padStart(2, "0")}`}
+                          onChange={(e) =>
+                            updateFormRow(index, { conveyance_date: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Conveyance Cost (BDT)</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={row.amount || ""}
+                          onChange={(e) =>
+                            updateFormRow(index, {
+                              amount: e.target.value === "" ? 0 : Number(e.target.value),
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Started From</Label>
+                        <Input
+                          value={row.started_from}
+                          onChange={(e) => updateFormRow(index, { started_from: e.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Departure Time</Label>
+                        <Input
+                          type="time"
+                          value={row.departure_time}
+                          onChange={(e) =>
+                            updateFormRow(index, { departure_time: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Destination</Label>
+                        <Input
+                          value={row.destination}
+                          onChange={(e) => updateFormRow(index, { destination: e.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Arrival Time</Label>
+                        <Input
+                          type="time"
+                          value={row.arrival_time}
+                          onChange={(e) => updateFormRow(index, { arrival_time: e.target.value })}
+                        />
+                        {crossesMidnight && (
+                          <p className="text-xs text-amber-700">
+                            Arrival is earlier than departure (allowed for overnight trips).
+                          </p>
+                        )}
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Transport Means</Label>
+                        <Select
+                          value={row.transport_means}
+                          onValueChange={(value) =>
+                            updateFormRow(index, { transport_means: value as TransportMeans })
+                          }
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {TRANSPORT_OPTIONS.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {row.transport_means === "other" && (
+                        <div className="space-y-2">
+                          <Label>Other Transport Means</Label>
+                          <Input
+                            value={row.other_transport_means ?? ""}
+                            onChange={(e) =>
+                              updateFormRow(index, { other_transport_means: e.target.value })
+                            }
+                          />
+                        </div>
+                      )}
+                      <div className="space-y-2 sm:col-span-2">
+                        <Label>Remarks</Label>
+                        <Textarea
+                          value={row.remarks ?? ""}
+                          onChange={(e) => updateFormRow(index, { remarks: e.target.value })}
+                          rows={2}
+                        />
+                      </div>
+                    </div>
                   </div>
-                )}
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Date</Label>
-                    <Input
-                      type="date"
-                      value={row.conveyance_date}
-                      min={`${year}-${String(month).padStart(2, "0")}-01`}
-                      max={`${year}-${String(month).padStart(2, "0")}-${String(
-                        new Date(year, month, 0).getDate()
-                      ).padStart(2, "0")}`}
-                      onChange={(e) => updateFormRow(index, { conveyance_date: e.target.value })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Amount (BDT)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={row.amount || ""}
-                      onChange={(e) =>
-                        updateFormRow(index, { amount: e.target.value === "" ? 0 : Number(e.target.value) })
+                );
+              })}
+
+              {!editingEntry && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setFormRows((rows) => {
+                      const last = rows[rows.length - 1];
+                      const next = emptyEntry(year, month);
+                      if (last?.conveyance_date) {
+                        next.conveyance_date = last.conveyance_date;
                       }
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Started From</Label>
-                    <Input
-                      value={row.started_from}
-                      onChange={(e) => updateFormRow(index, { started_from: e.target.value })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Departure Time</Label>
-                    <Input
-                      type="time"
-                      value={row.departure_time}
-                      onChange={(e) => updateFormRow(index, { departure_time: e.target.value })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Destination</Label>
-                    <Input
-                      value={row.destination}
-                      onChange={(e) => updateFormRow(index, { destination: e.target.value })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Arrival Time</Label>
-                    <Input
-                      type="time"
-                      value={row.arrival_time}
-                      onChange={(e) => updateFormRow(index, { arrival_time: e.target.value })}
-                    />
-                    {crossesMidnight && (
-                      <p className="text-xs text-amber-700">
-                        Arrival is earlier than departure (allowed for overnight trips).
+                      const nextRows = [...rows, next];
+                      setDaySummaries((prev) =>
+                        syncDaySummaries(nextRows, prev, entriesData?.groups)
+                      );
+                      return nextRows;
+                    });
+                    setFormDirty(true);
+                  }}
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Another Entry
+                </Button>
+              )}
+            </div>
+
+            <div className="space-y-4">
+              {daySummaries.map((summary) => {
+                const preview = formDayPreviews.find((p) => p.date === summary.conveyance_date)
+                  ?.preview;
+                const dateLabel = summary.conveyance_date
+                  ? new Date(`${summary.conveyance_date}T00:00:00`).toLocaleDateString("en-GB", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                    })
+                  : "—";
+                return (
+                  <div
+                    key={summary.conveyance_date}
+                    className="space-y-3 rounded-lg border border-dashed bg-muted/20 p-3"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold">Daily Additional Costs and Advance</p>
+                      <p className="text-xs text-muted-foreground">{dateLabel}</p>
+                      <p className="mt-1 text-xs text-amber-800">
+                        These values apply once to all trips on this date.
                       </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label>Food Cost (BDT)</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={summary.food_cost || ""}
+                          onChange={(e) =>
+                            updateDaySummary(summary.conveyance_date, {
+                              food_cost: e.target.value === "" ? 0 : Number(e.target.value),
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Miscellaneous Cost (BDT)</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={summary.miscellaneous_cost || ""}
+                          onChange={(e) =>
+                            updateDaySummary(summary.conveyance_date, {
+                              miscellaneous_cost:
+                                e.target.value === "" ? 0 : Number(e.target.value),
+                            })
+                          }
+                        />
+                      </div>
+                      {Number(summary.miscellaneous_cost) > 0 && (
+                        <div className="space-y-2 sm:col-span-2">
+                          <Label>Miscellaneous Description</Label>
+                          <Input
+                            value={summary.miscellaneous_description ?? ""}
+                            onChange={(e) =>
+                              updateDaySummary(summary.conveyance_date, {
+                                miscellaneous_description: e.target.value,
+                              })
+                            }
+                            placeholder="e.g. Parking fee, toll, ferry charge"
+                          />
+                        </div>
+                      )}
+                      <div className="space-y-2">
+                        <Label title={TOOLTIPS.advance}>Advance Received (BDT)</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={summary.advance_received || ""}
+                          onChange={(e) =>
+                            updateDaySummary(summary.conveyance_date, {
+                              advance_received: e.target.value === "" ? 0 : Number(e.target.value),
+                            })
+                          }
+                        />
+                      </div>
+                      {Number(summary.advance_received) > 0 && (
+                        <div className="space-y-2">
+                          <Label>Advance Reference / Note</Label>
+                          <Input
+                            value={summary.advance_reference ?? ""}
+                            onChange={(e) =>
+                              updateDaySummary(summary.conveyance_date, {
+                                advance_reference: e.target.value,
+                              })
+                            }
+                            placeholder="e.g. Cash advance from office"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {preview && (
+                      <div className="rounded-md border bg-background px-3 py-2 text-sm">
+                        <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          Live preview
+                        </p>
+                        <div className="grid gap-1 sm:grid-cols-2">
+                          <span>
+                            Conveyance:{" "}
+                            <span className="tabular-nums">
+                              {formatBdtLabel(preview.conveyance_total)}
+                            </span>
+                          </span>
+                          <span>
+                            Food:{" "}
+                            <span className="tabular-nums">
+                              {formatBdtLabel(preview.food_cost)}
+                            </span>
+                          </span>
+                          <span>
+                            Misc:{" "}
+                            <span className="tabular-nums">
+                              {formatBdtLabel(preview.miscellaneous_cost)}
+                            </span>
+                          </span>
+                          <span title={TOOLTIPS.gross}>
+                            Gross:{" "}
+                            <span className="font-medium tabular-nums">
+                              {formatBdtLabel(preview.gross_cost)}
+                            </span>
+                          </span>
+                          <span title={TOOLTIPS.advance}>
+                            Advance:{" "}
+                            <span className="tabular-nums">
+                              {formatBdtLabel(preview.advance_received)}
+                            </span>
+                          </span>
+                          <span
+                            title={
+                              preview.net_label === "excess_advance" ? TOOLTIPS.excess : TOOLTIPS.due
+                            }
+                          >
+                            {preview.net_label === "excess_advance"
+                              ? "Excess Advance"
+                              : preview.net_label === "due_to_employee"
+                                ? "Net Due"
+                                : "Balance"}
+                            :{" "}
+                            <span className="font-semibold tabular-nums">
+                              {formatBdtLabel(netDisplayAmount(preview.net_label, preview.net_position))}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
                     )}
                   </div>
-                  <div className="space-y-2">
-                    <Label>Transport Means</Label>
-                    <Select
-                      value={row.transport_means}
-                      onValueChange={(value) =>
-                        updateFormRow(index, { transport_means: value as TransportMeans })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {TRANSPORT_OPTIONS.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {row.transport_means === "other" && (
-                    <div className="space-y-2">
-                      <Label>Other Transport Means</Label>
-                      <Input
-                        value={row.other_transport_means ?? ""}
-                        onChange={(e) =>
-                          updateFormRow(index, { other_transport_means: e.target.value })
-                        }
-                      />
-                    </div>
-                  )}
-                  <div className="space-y-2 sm:col-span-2">
-                    <Label>Remarks</Label>
-                    <Textarea
-                      value={row.remarks ?? ""}
-                      onChange={(e) => updateFormRow(index, { remarks: e.target.value })}
-                      rows={2}
-                    />
-                  </div>
-                </div>
-              </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-
-          {!editingEntry && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setFormRows((rows) => {
-                  const last = rows[rows.length - 1];
-                  const next = emptyEntry(year, month);
-                  if (last?.conveyance_date) {
-                    next.conveyance_date = last.conveyance_date;
-                  }
-                  return [...rows, next];
-                });
-                setFormDirty(true);
-              }}
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              Add Another Entry
-            </Button>
-          )}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={closeEntryDialog} disabled={saving}>
@@ -1069,7 +1819,9 @@ export default function DailyConveyancePage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Reject monthly report</DialogTitle>
-            <DialogDescription>Provide a reason for rejection. The employee will see this note.</DialogDescription>
+            <DialogDescription>
+              Provide a reason for rejection. The employee will see this note.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label>Reason</Label>

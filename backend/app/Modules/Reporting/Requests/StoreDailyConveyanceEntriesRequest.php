@@ -29,6 +29,14 @@ class StoreDailyConveyanceEntriesRequest extends BaseFormRequest
             'entries.*.other_transport_means' => ['nullable', 'string', 'max:255'],
             'entries.*.amount' => ['required', 'numeric', 'gt:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
             'entries.*.remarks' => ['nullable', 'string', 'max:2000'],
+            'day_summaries' => ['nullable', 'array', 'max:50'],
+            'day_summaries.*.conveyance_date' => ['required', 'date', 'after_or_equal:2026-01-01'],
+            'day_summaries.*.food_cost' => ['nullable', 'numeric', 'gte:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'day_summaries.*.miscellaneous_cost' => ['nullable', 'numeric', 'gte:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'day_summaries.*.miscellaneous_description' => ['nullable', 'string', 'max:500'],
+            'day_summaries.*.advance_received' => ['nullable', 'numeric', 'gte:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'day_summaries.*.advance_reference' => ['nullable', 'string', 'max:500'],
+            'day_summaries.*.remarks' => ['nullable', 'string', 'max:2000'],
         ];
     }
 
@@ -49,6 +57,23 @@ class StoreDailyConveyanceEntriesRequest extends BaseFormRequest
                     $validator->errors()->add(
                         "entries.$index.other_transport_means",
                         'Please specify the transport means.'
+                    );
+                }
+            }
+
+            foreach ($this->input('day_summaries', []) as $index => $summary) {
+                $misc = (float) ($summary['miscellaneous_cost'] ?? 0);
+                $advance = (float) ($summary['advance_received'] ?? 0);
+                if ($misc > 0 && trim((string) ($summary['miscellaneous_description'] ?? '')) === '') {
+                    $validator->errors()->add(
+                        "day_summaries.$index.miscellaneous_description",
+                        'Miscellaneous description is required when miscellaneous cost is greater than zero.'
+                    );
+                }
+                if ($advance > 0 && trim((string) ($summary['advance_reference'] ?? '')) === '') {
+                    $validator->errors()->add(
+                        "day_summaries.$index.advance_reference",
+                        'Advance reference is required when advance received is greater than zero.'
                     );
                 }
             }
