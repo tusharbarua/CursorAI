@@ -93,7 +93,7 @@ class DailyConveyanceZeroCostTest extends TestCase
                 'transport_means' => 'other',
                 'other_transport_means' => 'Walking',
                 'amount' => 0,
-                'remarks' => 'Zero-cost: Walking / nearby',
+                'remarks' => 'Zero-cost: Travelled on foot',
             ]],
             'day_summaries' => [[
                 'conveyance_date' => '2026-08-12',
@@ -118,7 +118,7 @@ class DailyConveyanceZeroCostTest extends TestCase
         $this->assertSame(0, $group['daily_excess_advance']);
         $this->assertCount(1, $group['entries']);
         $this->assertSame(0, $group['entries'][0]['amount']);
-        $this->assertSame('Zero-cost: Walking / nearby', $group['entries'][0]['remarks']);
+        $this->assertSame('Zero-cost: Travelled on foot', $group['entries'][0]['remarks']);
 
         $dashboard = $this->getJson('/api/v1/reporting/daily-conveyance/dashboard?year=2026&month=8');
         $dashboard->assertOk()
@@ -141,7 +141,7 @@ class DailyConveyanceZeroCostTest extends TestCase
                     'transport_means' => 'other',
                     'other_transport_means' => 'Walk',
                     'amount' => 0,
-                    'remarks' => 'Zero-cost: Walking / nearby',
+                    'remarks' => 'Zero-cost: Travelled on foot',
                 ],
                 [
                     'conveyance_date' => '2026-08-14',
