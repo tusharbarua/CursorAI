@@ -1,4 +1,5 @@
 import api from "@/lib/api";
+import { composeZeroCostRemarks } from "@/lib/daily-conveyance-zero-cost";
 import type { ApiSuccessResponse } from "@/types/api";
 
 const base = "/reporting/daily-conveyance";
@@ -131,8 +132,12 @@ export interface ConveyanceEntryInput {
   arrival_time: string;
   transport_means: TransportMeans;
   other_transport_means?: string | null;
-  amount: number;
+  amount: number | "";
   remarks?: string | null;
+  /** UI-only preferred zero-cost reason; composed into remarks on submit. */
+  zero_cost_reason?: string | null;
+  /** UI-only free text when zero_cost_reason is "other". */
+  zero_cost_other?: string | null;
 }
 
 export interface EmployeeMonthlySummaryRow {
@@ -225,19 +230,31 @@ function toHi(time: string): string {
   return trimmed;
 }
 
-export function normalizeEntryPayload(row: ConveyanceEntryInput): ConveyanceEntryInput {
+export function normalizeEntryPayload(row: ConveyanceEntryInput): Omit<
+  ConveyanceEntryInput,
+  "zero_cost_reason" | "zero_cost_other" | "amount"
+> & { amount: number } {
+  const amount = Number(row.amount);
+  const remarks = composeZeroCostRemarks({
+    amount,
+    remarks: row.remarks,
+    zero_cost_reason: row.zero_cost_reason,
+    zero_cost_other: row.zero_cost_other,
+  });
+
   return {
-    ...row,
+    conveyance_date: row.conveyance_date,
     started_from: row.started_from.trim(),
     destination: row.destination.trim(),
     departure_time: toHi(row.departure_time),
     arrival_time: toHi(row.arrival_time),
+    transport_means: row.transport_means,
     other_transport_means:
       row.transport_means === "other"
         ? (row.other_transport_means?.trim() || null)
         : null,
-    remarks: row.remarks?.trim() ? row.remarks.trim() : null,
-    amount: Number(row.amount),
+    remarks,
+    amount,
   };
 }
 

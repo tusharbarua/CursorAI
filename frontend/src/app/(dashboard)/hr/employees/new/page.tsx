@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -20,6 +21,8 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
+import { getApiFieldErrors } from "@/lib/api-error";
+import { appendEmployeeFormFields } from "@/lib/employee-form-payload";
 import { formatBdt } from "@/lib/format";
 import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
 import type { CreateEmployeePayload, Department, Designation, Employee } from "@/types/hr";
@@ -52,6 +55,7 @@ export default function NewEmployeePage() {
   const [draftDocs, setDraftDocs] = useState<Array<{ type: string; file: File; notes?: string }>>([]);
   const [docType, setDocType] = useState("nid");
   const [docNotes, setDocNotes] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const { data: departments } = useQuery({
     queryKey: ["hr-departments-all"],
@@ -86,9 +90,11 @@ export default function NewEmployeePage() {
   const createMutation = useMutation({
     mutationFn: async (payload: CreateEmployeePayload) => {
       const formData = new FormData();
-      Object.entries(payload).forEach(([key, value]) => {
-        if (value === undefined || value === null || key === "photo") return;
-        formData.append(key, String(value));
+      // Explicit "1"/"0" for booleans (including unchecked = false). Never String(true) → "true".
+      appendEmployeeFormFields(formData, {
+        ...payload,
+        is_active: payload.is_active ?? true,
+        onboard: payload.onboard ?? false,
       });
 
       if (payload.photo) {
@@ -107,14 +113,34 @@ export default function NewEmployeePage() {
       return res.data;
     },
     onSuccess: (employee) => {
+      setFieldErrors({});
       toast.success("Employee created");
       router.push(`/hr/employees/${employee.id}`);
     },
-    onError: () => toast.error("Failed to create employee"),
+    onError: (error) => {
+      const errors = getApiFieldErrors(error);
+      setFieldErrors(errors);
+      if (errors.is_active || errors.onboard) {
+        toast.error("Please correct the highlighted employee fields.");
+        setStep(1);
+        return;
+      }
+      if (Object.keys(errors).length > 0) {
+        toast.error("Please correct the highlighted employee fields.");
+        return;
+      }
+      toast.error("Failed to create employee");
+    },
   });
 
   const setField = <K extends keyof CreateEmployeePayload>(key: K, value: CreateEmployeePayload[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+    setFieldErrors((prev) => {
+      if (!prev[key as string]) return prev;
+      const next = { ...prev };
+      delete next[key as string];
+      return next;
+    });
   };
 
   const numField = (key: keyof CreateEmployeePayload, value: string) => {
@@ -423,6 +449,40 @@ export default function NewEmployeePage() {
                   onChange={(e) => setField("branch_office", e.target.value)}
                 />
               </div>
+              <div className="space-y-3 sm:col-span-2">
+                <div className="flex items-start gap-3 rounded-md border p-3">
+                  <Checkbox
+                    id="is_active"
+                    checked={form.is_active !== false}
+                    onCheckedChange={(checked) => setField("is_active", checked === true)}
+                  />
+                  <div className="space-y-1">
+                    <Label htmlFor="is_active">Active</Label>
+                    <p className="text-xs text-muted-foreground">
+                      New employees are active by default. Uncheck to create as inactive.
+                    </p>
+                    {fieldErrors.is_active && (
+                      <p className="text-xs text-destructive">{fieldErrors.is_active}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 rounded-md border p-3">
+                  <Checkbox
+                    id="onboard"
+                    checked={form.onboard === true}
+                    onCheckedChange={(checked) => setField("onboard", checked === true)}
+                  />
+                  <div className="space-y-1">
+                    <Label htmlFor="onboard">Onboard</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Record onboarding lifecycle event and notify when checked. Not forced when unchecked.
+                    </p>
+                    {fieldErrors.onboard && (
+                      <p className="text-xs text-destructive">{fieldErrors.onboard}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -535,6 +595,14 @@ export default function NewEmployeePage() {
               <div>
                 <dt className="text-sm text-muted-foreground">Employment type</dt>
                 <dd className="capitalize">{form.employment_type}</dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted-foreground">Active / Onboard</dt>
+                <dd>
+                  {form.is_active !== false ? "Active" : "Inactive"}
+                  {" / "}
+                  {form.onboard ? "Onboard" : "Skip onboard"}
+                </dd>
               </div>
               <div>
                 <dt className="text-sm text-muted-foreground">Gross salary</dt>

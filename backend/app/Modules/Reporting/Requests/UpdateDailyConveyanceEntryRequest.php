@@ -25,7 +25,7 @@ class UpdateDailyConveyanceEntryRequest extends BaseFormRequest
             'arrival_time' => ['required', 'date_format:H:i'],
             'transport_means' => ['required', Rule::in(DailyConveyanceEntry::TRANSPORT_MEANS)],
             'other_transport_means' => ['nullable', 'string', 'max:255'],
-            'amount' => ['required', 'numeric', 'gt:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'amount' => ['required', 'numeric', 'gte:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
             'remarks' => ['nullable', 'string', 'max:2000'],
             'day_summary' => ['nullable', 'array'],
             'day_summary.food_cost' => ['nullable', 'numeric', 'gte:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
@@ -49,6 +49,14 @@ class UpdateDailyConveyanceEntryRequest extends BaseFormRequest
             if ($this->input('transport_means') === 'other'
                 && trim((string) $this->input('other_transport_means')) === '') {
                 $validator->errors()->add('other_transport_means', 'Please specify the transport means.');
+            }
+
+            $amount = (float) $this->input('amount', -1);
+            if (abs($amount) < 0.00001 && trim((string) $this->input('remarks')) === '') {
+                $validator->errors()->add(
+                    'remarks',
+                    'A zero-cost reason is required when conveyance amount is 0.00.'
+                );
             }
 
             $summary = $this->input('day_summary');
