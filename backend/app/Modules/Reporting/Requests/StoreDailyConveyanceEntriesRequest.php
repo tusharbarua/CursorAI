@@ -27,7 +27,7 @@ class StoreDailyConveyanceEntriesRequest extends BaseFormRequest
             'entries.*.arrival_time' => ['required', 'date_format:H:i'],
             'entries.*.transport_means' => ['required', Rule::in(DailyConveyanceEntry::TRANSPORT_MEANS)],
             'entries.*.other_transport_means' => ['nullable', 'string', 'max:255'],
-            'entries.*.amount' => ['required', 'numeric', 'gt:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'entries.*.amount' => ['required', 'numeric', 'gte:0', 'lte:9999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
             'entries.*.remarks' => ['nullable', 'string', 'max:2000'],
             'day_summaries' => ['nullable', 'array', 'max:50'],
             'day_summaries.*.conveyance_date' => ['required', 'date', 'after_or_equal:2026-01-01'],
@@ -57,6 +57,14 @@ class StoreDailyConveyanceEntriesRequest extends BaseFormRequest
                     $validator->errors()->add(
                         "entries.$index.other_transport_means",
                         'Please specify the transport means.'
+                    );
+                }
+
+                $amount = (float) ($entry['amount'] ?? -1);
+                if (abs($amount) < 0.00001 && trim((string) ($entry['remarks'] ?? '')) === '') {
+                    $validator->errors()->add(
+                        "entries.$index.remarks",
+                        'A zero-cost reason is required when conveyance amount is 0.00.'
                     );
                 }
             }

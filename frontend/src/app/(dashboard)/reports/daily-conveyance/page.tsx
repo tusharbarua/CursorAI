@@ -74,6 +74,10 @@ import {
   type NetLabel,
   type TransportMeans,
 } from "@/lib/daily-conveyance-api";
+import {
+  ZERO_COST_REASON_OPTIONS,
+  parseZeroCostRemarks,
+} from "@/lib/daily-conveyance-zero-cost";
 import { formatBdtLabel } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -129,8 +133,10 @@ function emptyEntry(year: number, month: number): ConveyanceEntryInput {
     arrival_time: "",
     transport_means: "cng",
     other_transport_means: "",
-    amount: 0,
+    amount: "",
     remarks: "",
+    zero_cost_reason: "",
+    zero_cost_other: "",
   };
 }
 
@@ -164,6 +170,8 @@ function toTimeInput(value?: string | null): string {
 }
 
 function entryFromApi(row: DailyConveyanceEntry): ConveyanceEntryInput {
+  const zeroCost =
+    Number(row.amount) === 0 ? parseZeroCostRemarks(row.remarks) : { reason: "", other: "" };
   return {
     conveyance_date: row.conveyance_date,
     started_from: row.started_from,
@@ -174,6 +182,8 @@ function entryFromApi(row: DailyConveyanceEntry): ConveyanceEntryInput {
     other_transport_means: row.other_transport_means ?? "",
     amount: row.amount,
     remarks: row.remarks ?? "",
+    zero_cost_reason: zeroCost.reason,
+    zero_cost_other: zeroCost.other,
   };
 }
 
@@ -243,14 +253,27 @@ function validateEntry(
   if (row.transport_means === "other" && !row.other_transport_means?.trim()) {
     return `${prefix} Other transport means is required`;
   }
-  if (!Number.isFinite(Number(row.amount)) || Number(row.amount) <= 0) {
-    return `${prefix} Amount must be greater than zero`;
+  if (row.amount === "" || row.amount === null || row.amount === undefined) {
+    return `${prefix} Amount is required`;
+  }
+  if (!Number.isFinite(Number(row.amount)) || Number(row.amount) < 0) {
+    return `${prefix} Amount must be zero or greater`;
   }
   if (!/^\d+(\.\d{1,2})?$/.test(String(row.amount))) {
     return `${prefix} Amount may have at most two decimal places`;
   }
   if (Number(row.amount) > 9999999.99) {
     return `${prefix} Amount exceeds the maximum allowed`;
+  }
+  if (Number(row.amount) === 0) {
+    const reason = row.zero_cost_reason?.trim() ?? "";
+    const remarks = row.remarks?.trim() ?? "";
+    if (!reason && !remarks) {
+      return `${prefix} Zero-cost reason is required when amount is 0.00`;
+    }
+    if (reason === "other" && !(row.zero_cost_other?.trim() || remarks)) {
+      return `${prefix} Please describe the zero-cost reason (Other)`;
+    }
   }
   return null;
 }
@@ -1499,13 +1522,19 @@ export default function DailyConveyancePage() {
                           type="number"
                           min={0}
                           step="0.01"
-                          value={row.amount || ""}
+                          value={row.amount === "" || row.amount === undefined ? "" : String(row.amount)}
                           onChange={(e) =>
                             updateFormRow(index, {
-                              amount: e.target.value === "" ? 0 : Number(e.target.value),
+                              amount: e.target.value === "" ? "" : Number(e.target.value),
+                              ...(e.target.value !== "" && Number(e.target.value) !== 0
+                                ? { zero_cost_reason: "", zero_cost_other: "" }
+                                : {}),
                             })
                           }
                         />
+                        <p className="text-xs text-muted-foreground">
+                          BDT 0.00 is allowed when a zero-cost reason is provided.
+                        </p>
                       </div>
                       <div className="space-y-2">
                         <Label>Started From</Label>
@@ -1575,12 +1604,61 @@ export default function DailyConveyancePage() {
                           />
                         </div>
                       )}
+                      {Number(row.amount) === 0 && row.amount !== "" && (
+                        <>
+                          <div className="space-y-2 sm:col-span-2">
+                            <Label>Zero-cost reason *</Label>
+                            <Select
+                              value={row.zero_cost_reason || ""}
+                              onValueChange={(value) =>
+                                updateFormRow(index, {
+                                  zero_cost_reason: value,
+                                  zero_cost_other:
+                                    value === "other" ? row.zero_cost_other ?? "" : "",
+                                })
+                              }
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select reason for BDT 0.00" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {ZERO_COST_REASON_OPTIONS.map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          {row.zero_cost_reason === "other" && (
+                            <div className="space-y-2 sm:col-span-2">
+                              <Label>Other zero-cost details *</Label>
+                              <Input
+                                value={row.zero_cost_other ?? ""}
+                                onChange={(e) =>
+                                  updateFormRow(index, { zero_cost_other: e.target.value })
+                                }
+                                placeholder="Describe why this trip has no conveyance cost"
+                              />
+                            </div>
+                          )}
+                        </>
+                      )}
                       <div className="space-y-2 sm:col-span-2">
-                        <Label>Remarks</Label>
+                        <Label>
+                          {Number(row.amount) === 0 && row.amount !== ""
+                            ? "Additional remarks"
+                            : "Remarks"}
+                        </Label>
                         <Textarea
                           value={row.remarks ?? ""}
                           onChange={(e) => updateFormRow(index, { remarks: e.target.value })}
                           rows={2}
+                          placeholder={
+                            Number(row.amount) === 0 && row.amount !== ""
+                              ? "Optional notes (reason is selected above)"
+                              : undefined
+                          }
                         />
                       </div>
                     </div>

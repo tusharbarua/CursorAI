@@ -4,10 +4,19 @@ namespace App\Modules\HR\Requests;
 
 use App\Http\Requests\BaseFormRequest;
 use App\Modules\HR\Models\Designation;
+use App\Support\BooleanInput;
 use Illuminate\Validation\Validator;
 
 class StoreEmployeeRequest extends BaseFormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        $normalized = BooleanInput::normalizeFields($this->all(), ['is_active', 'onboard']);
+        if ($normalized !== []) {
+            $this->merge($normalized);
+        }
+    }
+
     public function rules(): array
     {
         return [

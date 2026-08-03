@@ -27,12 +27,20 @@ class EmployeeService
 
     public function create(int $organizationId, array $data, ?int $createdBy = null, ?UploadedFile $photo = null): Employee
     {
-        return DB::transaction(function () use ($organizationId, $data, $createdBy) {
+        return DB::transaction(function () use ($organizationId, $data, $createdBy, $photo) {
             if (empty($data['employee_code'])) {
                 $data['employee_code'] = $this->generateCode($organizationId);
             }
 
             $data['organization_id'] = $organizationId;
+            // Never silently force onboard; only act when the client sent true.
+            $shouldOnboard = ($data['onboard'] ?? false) === true;
+            unset($data['onboard']);
+
+            if (! array_key_exists('is_active', $data)) {
+                $data['is_active'] = true;
+            }
+
             $this->syncSalaryTotals($data);
 
             $employee = Employee::create($data);
@@ -41,7 +49,7 @@ class EmployeeService
                 $employee->update($this->files->storePhoto($employee, $photo));
             }
 
-            if (! empty($data['onboard'])) {
+            if ($shouldOnboard) {
                 $this->recordLifecycleEvent($employee, 'onboarded', $employee->join_date?->format('Y-m-d') ?? now()->toDateString(), 'Employee onboarded', $createdBy);
                 $this->notifications->notifyEmployeeOnboarded($organizationId, [
                     'employee_id' => $employee->id,
