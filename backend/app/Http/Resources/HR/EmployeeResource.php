@@ -40,6 +40,21 @@ class EmployeeResource extends BaseApiResource
             'designation_id' => $this->designation_id,
             'designation' => new DesignationResource($this->whenLoaded('designationRelation')),
             'user_id' => $this->user_id,
+            'user' => $this->whenLoaded('user', function () {
+                if (! $this->user) {
+                    return null;
+                }
+
+                return [
+                    'id' => $this->user->id,
+                    'name' => $this->user->name,
+                    'email' => $this->user->email,
+                    'is_active' => $this->user->is_active,
+                    'roles' => $this->user->relationLoaded('roles')
+                        ? $this->user->roles->pluck('name')->values()->all()
+                        : null,
+                ];
+            }),
             'reporting_manager_id' => $this->reporting_manager_id,
             'reporting_manager' => new self($this->whenLoaded('reportingManager')),
             'join_date' => $this->join_date?->format('Y-m-d'),

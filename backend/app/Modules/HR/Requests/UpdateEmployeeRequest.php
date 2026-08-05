@@ -4,6 +4,7 @@ namespace App\Modules\HR\Requests;
 
 use App\Http\Requests\BaseFormRequest;
 use App\Modules\HR\Models\Designation;
+use App\Modules\HR\Models\Employee;
 use App\Support\BooleanInput;
 use Illuminate\Validation\Validator;
 
@@ -24,7 +25,7 @@ class UpdateEmployeeRequest extends BaseFormRequest
             'user_id' => ['sometimes', 'nullable', 'exists:users,id'],
             'department_id' => ['sometimes', 'nullable', 'exists:departments,id'],
             'designation_id' => ['sometimes', 'nullable', 'exists:designations,id'],
-            'reporting_manager_id' => ['sometimes', 'nullable', 'exists:employees,id'],
+            'reporting_manager_id' => ['sometimes', 'nullable', 'integer', 'exists:employees,id'],
             'first_name' => ['sometimes', 'string', 'max:255'],
             'last_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'email' => ['sometimes', 'nullable', 'email', 'max:255'],
@@ -73,20 +74,77 @@ class UpdateEmployeeRequest extends BaseFormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            $departmentId = $this->input('department_id');
+            $departmentId = $this->input('department_id') ?? $this->route('employee')?->department_id;
             $designationId = $this->input('designation_id');
-            if (! $departmentId || ! $designationId) {
+            if ($departmentId && $designationId) {
+                $validDesignation = Designation::query()
+                    ->where('id', $designationId)
+                    ->where('department_id', $departmentId)
+                    ->exists();
+
+                if (! $validDesignation) {
+                    $validator->errors()->add('designation_id', 'Selected designation does not belong to the selected department.');
+                }
+            }
+
+            if (! $this->exists('reporting_manager_id')) {
                 return;
             }
 
-            $validDesignation = Designation::query()
-                ->where('id', $designationId)
-                ->where('department_id', $departmentId)
-                ->exists();
+            $managerId = $this->input('reporting_manager_id');
+            if ($managerId === null || $managerId === '') {
+                return;
+            }
 
-            if (! $validDesignation) {
-                $validator->errors()->add('designation_id', 'Selected designation does not belong to the selected department.');
+            /** @var Employee|null $employee */
+            $employee = $this->route('employee');
+            $orgId = (int) $this->user()->organization_id;
+            $managerId = (int) $managerId;
+
+            if ($employee && $managerId === (int) $employee->id) {
+                $validator->errors()->add('reporting_manager_id', 'An employee cannot be their own reporting manager.');
+
+                return;
+            }
+
+            $manager = Employee::query()
+                ->where('organization_id', $orgId)
+                ->whereKey($managerId)
+                ->first();
+
+            if (! $manager) {
+                $validator->errors()->add('reporting_manager_id', 'Reporting manager must be an employee in this organization.');
+
+                return;
+            }
+
+            if (! $manager->is_active) {
+                $validator->errors()->add('reporting_manager_id', 'Reporting manager must be active.');
+
+                return;
+            }
+
+            if ($employee && $this->wouldCreateManagerCycle($employee, $managerId)) {
+                $validator->errors()->add('reporting_manager_id', 'Selected reporting manager would create a circular reporting chain.');
             }
         });
+    }
+
+    protected function wouldCreateManagerCycle(Employee $employee, int $managerId): bool
+    {
+        $seen = [(int) $employee->id];
+        $currentId = $managerId;
+        $guard = 0;
+
+        while ($currentId && $guard < 50) {
+            if (in_array($currentId, $seen, true)) {
+                return true;
+            }
+            $seen[] = $currentId;
+            $currentId = (int) (Employee::query()->whereKey($currentId)->value('reporting_manager_id') ?? 0);
+            $guard++;
+        }
+
+        return false;
     }
 }

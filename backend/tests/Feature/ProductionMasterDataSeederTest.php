@@ -98,15 +98,21 @@ class ProductionMasterDataSeederTest extends TestCase
         $admin->assignRole('super-admin');
 
         $response = $this->actingAs($admin)->postJson('/api/v1/core/users', [
-            'name' => 'Sales User',
-            'email' => 'sales-user@example.com',
+            'name' => 'Integration Bot',
+            'email' => 'integration-bot@example.com',
             'password' => 'password123',
-            'roles' => ['sales'],
+            'roles' => ['viewer'],
+            'is_system_account' => true,
+            'system_account_reason' => 'Automated integration account for ERP sync',
         ]);
 
         $response->assertCreated();
         $this->assertDatabaseHas('model_has_roles', [
-            'role_id' => Role::findByName('sales', 'web')->id,
+            'role_id' => Role::findByName('viewer', 'web')->id,
+        ]);
+        $this->assertDatabaseHas('users', [
+            'email' => 'integration-bot@example.com',
+            'is_system_account' => true,
         ]);
     }
 }

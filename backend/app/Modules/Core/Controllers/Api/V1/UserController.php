@@ -39,14 +39,26 @@ class UserController extends ApiController
         ]);
     }
 
+    /**
+     * Super-Admin-only: create a system / non-employee account with audited reason.
+     * Employee identity/logins must be created via HR employee onboarding.
+     */
     public function store(Request $request): JsonResponse
     {
         $this->users->ensureSuperAdmin($request->user());
 
+        if (! $request->boolean('is_system_account')) {
+            return $this->error(
+                'Employee logins must be created from HR → Employees. Use “Create System / Non-Employee Account” only for non-employee accounts.',
+                422,
+                ['is_system_account' => ['Set is_system_account=true and provide system_account_reason for non-employee accounts.']]
+            );
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8', 'max:255'],
+            'password' => ['nullable', 'string', 'min:8', 'max:255'],
             'phone' => ['nullable', 'string', 'max:20'],
             'designation' => ['nullable', 'string', 'max:120'],
             'department' => ['nullable', 'string', 'max:120'],
@@ -55,22 +67,24 @@ class UserController extends ApiController
             'roles.*' => ['string', 'in:'.implode(',', UserManagementService::ASSIGNABLE_ROLES)],
             'has_financial_access' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
+            'is_system_account' => ['required', 'accepted'],
+            'system_account_reason' => ['required', 'string', 'min:8', 'max:500'],
         ]);
 
         try {
-            $user = $this->users->create($request->user()->organization_id, $validated, $request->user());
+            $user = $this->users->createSystemAccount($request->user()->organization_id, $validated, $request->user());
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         } catch (RoleDoesNotExist) {
             return $this->error('Selected role is not configured for this organization. Run production master-data seeder.', 422);
         }
 
-        return $this->success(new UserResource($user), 'User created', 201);
+        return $this->success(new UserResource($user), 'System account created', 201);
     }
 
     public function show(User $user): JsonResponse
     {
-        return $this->success(new UserResource($user->load('roles', 'permissions')));
+        return $this->success(new UserResource($user->load(['roles', 'permissions', 'employee'])));
     }
 
     public function update(Request $request, User $user): JsonResponse

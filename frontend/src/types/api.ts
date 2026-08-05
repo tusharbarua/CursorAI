@@ -25,6 +25,13 @@ export interface PaginationLinks {
   next: string | null;
 }
 
+export interface LinkedEmployeeSummary {
+  id: number;
+  employee_code: string;
+  full_name?: string;
+  is_active?: boolean;
+}
+
 export interface User {
   id: number;
   name: string;
@@ -34,6 +41,11 @@ export interface User {
   department?: string | null;
   employee_code?: string | null;
   is_active?: boolean;
+  is_system_account?: boolean;
+  must_change_password?: boolean;
+  password_set_at?: string | null;
+  system_account_reason?: string | null;
+  linked_employee?: LinkedEmployeeSummary | null;
   avatar_url?: string | null;
   role?: Role;
   roles?: string[];
