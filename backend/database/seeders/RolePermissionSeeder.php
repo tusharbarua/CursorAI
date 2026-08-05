@@ -78,6 +78,11 @@ class RolePermissionSeeder extends Seeder
             ['module' => 'inventory']
         );
 
+        Permission::firstOrCreate(
+            ['name' => 'core.users.create-system-account', 'guard_name' => 'web'],
+            ['module' => 'core']
+        );
+
         $all = Permission::all();
 
         $rolePermissions = [

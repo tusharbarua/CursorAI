@@ -28,6 +28,14 @@ export function appendEmployeeFormFields(
       return;
     }
 
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => {
+        if (item === undefined || item === null) return;
+        formData.append(`${key}[${index}]`, String(item));
+      });
+      return;
+    }
+
     formData.append(key, String(value));
   });
 }

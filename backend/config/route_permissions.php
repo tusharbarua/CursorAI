@@ -378,6 +378,7 @@ return [
         'core.users.reactivate' => 'core.users.update',
         'core.users.reset-password' => 'core.users.update',
         'hr.dashboard' => 'hr.employees.view',
+        'hr.employees.linkable-users' => 'hr.employees.create',
         'hr.attendances.check-in' => 'hr.attendances.create',
         'hr.attendances.check-out' => 'hr.attendances.update',
         'hr.attendances.corrections' => 'hr.attendances.create',

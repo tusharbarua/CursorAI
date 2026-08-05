@@ -5,8 +5,10 @@ namespace App\Modules\Core\Services;
 use App\Models\Role;
 use App\Modules\Core\Models\User;
 use App\Modules\Core\Models\UserSession;
+use App\Modules\HR\Models\Employee;
 use App\Services\AuditService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class UserManagementService
@@ -24,11 +26,13 @@ class UserManagementService
         'viewer',
     ];
 
+    public const PERMISSION_CREATE_SYSTEM_ACCOUNT = 'core.users.create-system-account';
+
     public function paginate(int $organizationId, array $filters = [], int $perPage = 25): LengthAwarePaginator
     {
         $query = User::query()
             ->where('organization_id', $organizationId)
-            ->with('roles');
+            ->with(['roles', 'employee']);
 
         if ($search = $filters['search'] ?? null) {
             $query->where(function ($q) use ($search) {
@@ -51,35 +55,89 @@ class UserManagementService
         return $query->orderBy('name')->paginate($perPage);
     }
 
-    public function create(int $organizationId, array $data, User $actor): User
+    /**
+     * Super-Admin-only path for system / non-employee accounts.
+     * Employee logins must be created via HR employee onboarding.
+     */
+    public function createSystemAccount(int $organizationId, array $data, User $actor): User
     {
+        $this->ensureSuperAdmin($actor);
+
+        // Require Super Admin role AND explicit permission (additive seed via RolePermissionMaster).
+        if (! $actor->hasRole('super-admin') || ! $actor->can(self::PERMISSION_CREATE_SYSTEM_ACCOUNT)) {
+            abort(403, 'Super Admin with core.users.create-system-account permission is required to create system accounts.');
+        }
+
+        $reason = trim((string) ($data['system_account_reason'] ?? ''));
+        if (strlen($reason) < 8) {
+            throw new InvalidArgumentException('A reason (at least 8 characters) is required when creating a system / non-employee account.');
+        }
+
+        $email = trim((string) ($data['email'] ?? ''));
+        if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new InvalidArgumentException('Exact email is required. Emails are never auto-renamed or numbered.');
+        }
+
+        if (User::withTrashed()->whereRaw('LOWER(email) = ?', [strtolower($email)])->exists()) {
+            throw new InvalidArgumentException('A user with this exact email already exists. Emails are never auto-suffixed.');
+        }
+
         $roles = $this->normalizeRoles($data['roles'] ?? []);
         $this->assertRoleAssignmentAllowed($actor, $roles);
+
+        // Plain password only — User model casts password to hashed (never Hash::make / never log plaintext).
+        $hasPassword = isset($data['password']) && is_string($data['password']) && strlen($data['password']) >= 8;
+        $plainPassword = $hasPassword ? $data['password'] : Str::password(48);
+        $correlationId = (string) Str::uuid();
 
         $user = User::create([
             'organization_id' => $organizationId,
             'name' => $data['name'],
-            'email' => $data['email'],
-            'password' => $data['password'],
+            'email' => $email,
+            'password' => $plainPassword,
             'phone' => $data['phone'] ?? null,
             'designation' => $data['designation'] ?? null,
             'department' => $data['department'] ?? null,
             'employee_code' => $data['employee_code'] ?? null,
             'has_financial_access' => $data['has_financial_access'] ?? $this->financialAccessForRoles($roles),
-            'is_active' => $data['is_active'] ?? true,
+            'is_active' => $hasPassword ? ($data['is_active'] ?? true) : false,
+            'is_system_account' => true,
+            'system_account_reason' => $reason,
+            'must_change_password' => true,
+            'password_set_at' => $hasPassword ? now() : null,
+            'created_by' => $actor->id,
+            'creation_source' => 'core.system_account',
+            'creation_correlation_id' => $correlationId,
         ]);
 
         $user->syncRoles($roles);
 
         AuditService::logSensitiveAction(
-            event: 'core.user.created',
+            event: 'core.user.system_account_created',
             module: 'core',
             model: $user,
-            newValues: $this->auditSnapshot($user->fresh('roles')),
-            description: "User {$user->email} created by {$actor->email}"
+            newValues: array_merge($this->auditSnapshot($user->fresh('roles')), [
+                'system_account_reason' => $reason,
+                'password_set' => $hasPassword,
+                'creation_source' => 'core.system_account',
+                'correlation_id' => $correlationId,
+                'created_by' => $actor->id,
+            ]),
+            description: "System account {$user->email} created by {$actor->email}: {$reason}"
         );
 
-        return $user->fresh('roles');
+        return $user->fresh(['roles', 'employee']);
+    }
+
+    /**
+     * @deprecated Employee logins must be created via HR. Kept only for internal/test callers that explicitly opt in.
+     */
+    public function create(int $organizationId, array $data, User $actor): User
+    {
+        return $this->createSystemAccount($organizationId, array_merge($data, [
+            'system_account_reason' => $data['system_account_reason'] ?? 'Legacy create path',
+            'is_system_account' => true,
+        ]), $actor);
     }
 
     public function update(User $user, array $data, User $actor): User
@@ -102,14 +160,14 @@ class UserManagementService
             $payload['has_financial_access'] = $this->financialAccessForRoles($roles);
         }
 
-        $before = $this->auditSnapshot($user->load('roles'));
+        $before = $this->auditSnapshot($user->load(['roles', 'employee']));
         $user->update($payload);
 
         if ($roles !== null) {
             $user->syncRoles($roles);
         }
 
-        $after = $this->auditSnapshot($user->fresh('roles'));
+        $after = $this->auditSnapshot($user->fresh(['roles', 'employee']));
 
         AuditService::logSensitiveAction(
             event: 'core.user.updated',
@@ -120,7 +178,7 @@ class UserManagementService
             description: "User {$user->email} updated by {$actor->email}"
         );
 
-        return $user->fresh('roles');
+        return $user->fresh(['roles', 'employee']);
     }
 
     public function deactivate(User $user, User $actor): User
@@ -131,7 +189,7 @@ class UserManagementService
 
         $this->assertCanManageTarget($actor, $user);
 
-        $before = $this->auditSnapshot($user->load('roles'));
+        $before = $this->auditSnapshot($user->load(['roles', 'employee']));
         $user->update(['is_active' => false]);
         $this->revokeSessions($user);
 
@@ -140,18 +198,22 @@ class UserManagementService
             module: 'core',
             model: $user,
             oldValues: $before,
-            newValues: $this->auditSnapshot($user->fresh('roles')),
+            newValues: $this->auditSnapshot($user->fresh(['roles', 'employee'])),
             description: "User {$user->email} deactivated by {$actor->email}"
         );
 
-        return $user->fresh('roles');
+        return $user->fresh(['roles', 'employee']);
     }
 
     public function reactivate(User $user, User $actor): User
     {
         $this->assertCanManageTarget($actor, $user);
 
-        $before = $this->auditSnapshot($user->load('roles'));
+        if (! $user->password_set_at && ! $user->is_system_account) {
+            // Allow reactivate but keep must_change_password if never set via admin reset.
+        }
+
+        $before = $this->auditSnapshot($user->load(['roles', 'employee']));
         $user->update(['is_active' => true]);
 
         AuditService::logSensitiveAction(
@@ -159,11 +221,11 @@ class UserManagementService
             module: 'core',
             model: $user,
             oldValues: $before,
-            newValues: $this->auditSnapshot($user->fresh('roles')),
+            newValues: $this->auditSnapshot($user->fresh(['roles', 'employee'])),
             description: "User {$user->email} reactivated by {$actor->email}"
         );
 
-        return $user->fresh('roles');
+        return $user->fresh(['roles', 'employee']);
     }
 
     public function resetPassword(User $user, string $password, User $actor): void
@@ -171,6 +233,11 @@ class UserManagementService
         $this->assertCanManageTarget($actor, $user);
 
         $user->password = $password;
+        $user->must_change_password = true;
+        $user->password_set_at = now();
+        if (! $user->is_active) {
+            $user->is_active = true;
+        }
         $user->save();
         $this->revokeSessions($user);
         $user->tokens()->delete();
@@ -179,6 +246,11 @@ class UserManagementService
             event: 'core.user.password_reset',
             module: 'core',
             model: $user,
+            newValues: [
+                'email' => $user->email,
+                'must_change_password' => true,
+                'password_set' => true,
+            ],
             description: "Password reset for {$user->email} by {$actor->email}"
         );
     }
@@ -188,6 +260,24 @@ class UserManagementService
         if (! $actor->hasRole('super-admin')) {
             abort(403, 'Only super administrators can manage users.');
         }
+    }
+
+    public function linkedEmployeeSummary(User $user): ?array
+    {
+        $employee = $user->relationLoaded('employee')
+            ? $user->employee
+            : Employee::query()->where('user_id', $user->id)->first();
+
+        if (! $employee) {
+            return null;
+        }
+
+        return [
+            'id' => $employee->id,
+            'employee_code' => $employee->employee_code,
+            'full_name' => $employee->full_name,
+            'is_active' => $employee->is_active,
+        ];
     }
 
     /**
@@ -265,6 +355,9 @@ class UserManagementService
             'department' => $user->department,
             'is_active' => $user->is_active,
             'has_financial_access' => $user->has_financial_access,
+            'is_system_account' => (bool) $user->is_system_account,
+            'must_change_password' => (bool) $user->must_change_password,
+            'linked_employee_id' => $user->employee?->id,
             'roles' => $user->roles->pluck('name')->values()->all(),
         ];
     }

@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { type ReactNode, Suspense, useState } from "react";
+import { type ReactNode, Suspense, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PermissionGate } from "@/components/auth/permission-gate";
 import { EntityFormDialog } from "@/components/shared/entity-form-dialog";
@@ -29,13 +29,6 @@ import type { Department, Designation, LeaveType, Shift } from "@/types/hr";
 const DEPARTMENT_FIELDS: FormFieldDef[] = [
   { name: "code", label: "Code", type: "text" },
   { name: "name", label: "Name", type: "text", required: true },
-  { name: "description", label: "Description", type: "textarea", colSpan: 2 },
-  { name: "is_active", label: "Active", type: "checkbox" },
-];
-
-const DESIGNATION_FIELDS: FormFieldDef[] = [
-  { name: "name", label: "Name", type: "text", required: true },
-  { name: "department_id", label: "Department ID", type: "number" },
   { name: "description", label: "Description", type: "textarea", colSpan: 2 },
   { name: "is_active", label: "Active", type: "checkbox" },
 ];
@@ -81,6 +74,17 @@ function HrSettingsContent() {
     enabled: tab === "departments",
   });
 
+  const { data: departmentOptions } = useQuery({
+    queryKey: ["hr-departments-options"],
+    queryFn: async () => {
+      const { data: res } = await api.get<PaginatedResponse<Department>>("/hr/departments", {
+        params: { per_page: 100, is_active: true },
+      });
+      return res.data;
+    },
+    enabled: tab === "designations",
+  });
+
   const { data: designations, isLoading: loadingDesigs } = useQuery({
     queryKey: ["hr-designations", page],
     queryFn: async () => {
@@ -91,6 +95,28 @@ function HrSettingsContent() {
     },
     enabled: tab === "designations",
   });
+
+  const designationFields: FormFieldDef[] = useMemo(
+    () => [
+      { name: "name", label: "Name", type: "text", required: true },
+      {
+        name: "department_id",
+        label: "Department",
+        type: "select",
+        required: true,
+        options:
+          (departmentOptions ?? []).length > 0
+            ? (departmentOptions ?? []).map((d) => ({
+                value: String(d.id),
+                label: d.name,
+              }))
+            : [{ value: "__none__", label: "No departments — add a department first" }],
+      },
+      { name: "description", label: "Description", type: "textarea", colSpan: 2 },
+      { name: "is_active", label: "Active", type: "checkbox" },
+    ],
+    [departmentOptions]
+  );
 
   const { data: shifts, isLoading: loadingShifts } = useQuery({
     queryKey: ["hr-shifts", page],
@@ -183,7 +209,7 @@ function HrSettingsContent() {
 
   const fieldsForTab = (): FormFieldDef[] => {
     if (tab === "departments") return DEPARTMENT_FIELDS;
-    if (tab === "designations") return DESIGNATION_FIELDS;
+    if (tab === "designations") return designationFields;
     return SHIFT_FIELDS;
   };
 
@@ -259,11 +285,30 @@ function HrSettingsContent() {
           />
         </TabsContent>
 
-        <TabsContent value="designations" className="mt-6">
+        <TabsContent value="designations" className="mt-6 space-y-3">
+          {(departmentOptions?.length ?? 0) === 0 && !loadingDesigs && (
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              No departments found.{" "}
+              <button
+                type="button"
+                className="font-medium underline"
+                onClick={() => {
+                  setTab("departments");
+                  setPage(1);
+                }}
+              >
+                Add a department
+              </button>{" "}
+              before creating designations. (Department is selected by name — not raw IDs.)
+            </div>
+          )}
           <ResourceTable
             isLoading={isLoading}
             emptyMessage="No designations"
-            rows={(designations?.data ?? []) as unknown as Array<Record<string, unknown>>}
+            rows={(designations?.data ?? []).map((row) => ({
+              ...row,
+              department_id: row.department_id != null ? String(row.department_id) : "",
+            })) as unknown as Array<Record<string, unknown>>}
             columns={[
               { key: "name", label: "Name" },
               {

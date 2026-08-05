@@ -200,9 +200,15 @@ export interface AppraisalCycle {
   updated_at?: string;
 }
 
+export type EmployeeAccountMode = "none" | "create_login" | "link_existing";
+
 export interface CreateEmployeePayload {
   employee_code?: string;
+  account_mode?: EmployeeAccountMode;
   user_id?: number | null;
+  roles?: string[];
+  password?: string;
+  password_confirmation?: string;
   department_id?: number | null;
   designation_id?: number | null;
   reporting_manager_id?: number | null;

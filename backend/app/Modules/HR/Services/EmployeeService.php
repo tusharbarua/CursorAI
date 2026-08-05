@@ -18,11 +18,28 @@ class EmployeeService
 
     public function generateCode(int $organizationId): string
     {
-        $count = Employee::withTrashed()
+        // Prefer max numeric suffix so soft-deleted gaps do not collide under concurrency.
+        $codes = Employee::withTrashed()
             ->where('organization_id', $organizationId)
-            ->count() + 1;
+            ->where('employee_code', 'like', 'EMP-%')
+            ->pluck('employee_code');
 
-        return 'EMP-' . str_pad((string) $count, 5, '0', STR_PAD_LEFT);
+        $max = 0;
+        foreach ($codes as $code) {
+            if (preg_match('/^EMP-(\d+)$/', (string) $code, $m)) {
+                $max = max($max, (int) $m[1]);
+            }
+        }
+
+        return 'EMP-'.str_pad((string) ($max + 1), 5, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function syncSalaryTotalsPublic(array &$data): void
+    {
+        $this->syncSalaryTotals($data);
     }
 
     public function create(int $organizationId, array $data, ?int $createdBy = null, ?UploadedFile $photo = null): Employee

@@ -21,20 +21,23 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/api";
-import { getApiFieldErrors } from "@/lib/api-error";
+import { getApiErrorMessage, getApiErrorMeta, getApiFieldErrors } from "@/lib/api-error";
 import { appendEmployeeFormFields } from "@/lib/employee-form-payload";
 import { formatBdt } from "@/lib/format";
-import type { ApiSuccessResponse, PaginatedResponse } from "@/types/api";
+import type { ApiSuccessResponse, PaginatedResponse, User } from "@/types/api";
 import type { CreateEmployeePayload, Department, Designation, Employee } from "@/types/hr";
+import { TEAM_ROLE_OPTIONS } from "@/types/users";
 
 const STEPS = [
   "Personal",
   "Official",
   "Salary",
   "Documents",
-  "User link",
+  "Account",
   "Review",
 ] as const;
+
+const LOGIN_ROLE_OPTIONS = TEAM_ROLE_OPTIONS.filter((r) => r.value !== "super-admin");
 
 const EMPTY_FORM: CreateEmployeePayload = {
   first_name: "",
@@ -45,6 +48,8 @@ const EMPTY_FORM: CreateEmployeePayload = {
   employment_status: "active",
   is_active: true,
   onboard: true,
+  account_mode: "create_login",
+  roles: ["engineer"],
 };
 
 export default function NewEmployeePage() {
@@ -56,6 +61,12 @@ export default function NewEmployeePage() {
   const [docType, setDocType] = useState("nid");
   const [docNotes, setDocNotes] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [linkGuidance, setLinkGuidance] = useState<string | null>(null);
+  const [idempotencyKey] = useState(() =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `emp-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 
   const { data: departments } = useQuery({
     queryKey: ["hr-departments-all"],
@@ -87,15 +98,34 @@ export default function NewEmployeePage() {
     },
   });
 
+  const { data: linkableUsers } = useQuery({
+    queryKey: ["hr-linkable-users"],
+    queryFn: async () => {
+      const { data: res } = await api.get<ApiSuccessResponse<User[]>>("/hr/employees/linkable-users");
+      return res.data;
+    },
+    enabled: form.account_mode === "link_existing",
+  });
+
   const createMutation = useMutation({
     mutationFn: async (payload: CreateEmployeePayload) => {
       const formData = new FormData();
       // Explicit "1"/"0" for booleans (including unchecked = false). Never String(true) → "true".
-      appendEmployeeFormFields(formData, {
-        ...payload,
-        is_active: payload.is_active ?? true,
-        onboard: payload.onboard ?? false,
-      });
+      appendEmployeeFormFields(
+        formData,
+        {
+          ...payload,
+          is_active: payload.is_active ?? true,
+          onboard: payload.onboard ?? false,
+          account_mode: payload.account_mode ?? "none",
+        },
+        { skipKeys: ["photo", "password", "password_confirmation"] }
+      );
+
+      if (payload.password) {
+        formData.append("password", payload.password);
+        formData.append("password_confirmation", payload.password_confirmation ?? payload.password);
+      }
 
       if (payload.photo) {
         formData.append("photo", payload.photo);
@@ -108,28 +138,66 @@ export default function NewEmployeePage() {
       });
 
       const { data: res } = await api.post<ApiSuccessResponse<Employee>>("/hr/employees", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
+        headers: {
+          "Content-Type": "multipart/form-data",
+          "Idempotency-Key": idempotencyKey,
+        },
       });
       return res.data;
     },
     onSuccess: (employee) => {
       setFieldErrors({});
+      setLinkGuidance(null);
       toast.success("Employee created");
       router.push(`/hr/employees/${employee.id}`);
     },
     onError: (error) => {
       const errors = getApiFieldErrors(error);
+      const meta = getApiErrorMeta(error);
       setFieldErrors(errors);
+
+      if (meta.action === "link_existing") {
+        setLinkGuidance(
+          `A login already exists for this exact email. Switch to “Link Existing User” (user #${meta.user_id ?? ""}). Emails are never auto-suffixed.`
+        );
+        setField("account_mode", "link_existing");
+        if (typeof meta.user_id === "number") {
+          setField("user_id", meta.user_id);
+        }
+        setStep(4);
+        toast.error("Use Link Existing User — email was not changed.");
+        return;
+      }
+      if (meta.action === "open_employee" && typeof meta.employee_id === "number") {
+        setLinkGuidance(
+          `An employee already exists (${String(meta.employee_code ?? "")}). Open that record instead of creating a duplicate.`
+        );
+        setStep(4);
+        toast.error("Employee already exists for this email.");
+        return;
+      }
+
       if (errors.is_active || errors.onboard) {
         toast.error("Please correct the highlighted employee fields.");
         setStep(1);
         return;
       }
+      if (errors.email || errors.user_id || errors.roles || errors.account_mode || errors.password) {
+        setStep(4);
+      }
+      const correlationId =
+        typeof meta.correlation_id === "string" && meta.correlation_id
+          ? meta.correlation_id
+          : null;
+      const failureMessage = correlationId
+        ? `Employee creation failed. No new User or Employee record was created. Reference: ${correlationId}`
+        : "Employee creation failed. No new User or Employee record was created.";
+
       if (Object.keys(errors).length > 0) {
-        toast.error("Please correct the highlighted employee fields.");
+        toast.error(getApiErrorMessage(error, failureMessage));
         return;
       }
-      toast.error("Failed to create employee");
+      toast.error(getApiErrorMessage(error, failureMessage));
     },
   });
 
@@ -159,12 +227,20 @@ export default function NewEmployeePage() {
     step === 0 ? Boolean(form.first_name?.trim() && form.photo) : true;
 
   const submit = () => {
+    if (createMutation.isPending) return;
     const payload: CreateEmployeePayload = {
       ...form,
       department_id: form.department_id || undefined,
       designation_id: form.designation_id || undefined,
       reporting_manager_id: form.reporting_manager_id || undefined,
-      user_id: form.user_id || undefined,
+      user_id: form.account_mode === "link_existing" ? form.user_id || undefined : undefined,
+      roles:
+        form.account_mode === "create_login" || form.account_mode === "link_existing"
+          ? form.roles
+          : undefined,
+      password: form.account_mode === "create_login" ? form.password : undefined,
+      password_confirmation:
+        form.account_mode === "create_login" ? form.password_confirmation : undefined,
     };
     createMutation.mutate(payload);
   };
@@ -400,22 +476,36 @@ export default function NewEmployeePage() {
               <div className="space-y-2">
                 <Label>Reporting manager</Label>
                 <Select
-                  value={form.reporting_manager_id ? String(form.reporting_manager_id) : ""}
+                  value={form.reporting_manager_id ? String(form.reporting_manager_id) : "__none__"}
                   onValueChange={(v) =>
-                    setField("reporting_manager_id", v ? Number(v) : undefined)
+                    setField(
+                      "reporting_manager_id",
+                      !v || v === "__none__" ? undefined : Number(v)
+                    )
                   }
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Optional" />
+                    <SelectValue placeholder="Optional — select by name" />
                   </SelectTrigger>
                   <SelectContent>
-                    {managers?.map((m) => (
-                      <SelectItem key={m.id} value={String(m.id)}>
-                        {m.full_name ?? m.first_name}
+                    <SelectItem value="__none__">No reporting manager</SelectItem>
+                    {(managers ?? []).length === 0 ? (
+                      <SelectItem value="__empty__" disabled>
+                        No active employees available as managers
                       </SelectItem>
-                    ))}
+                    ) : (
+                      managers?.map((m) => (
+                        <SelectItem key={m.id} value={String(m.id)}>
+                          {m.full_name ?? `${m.first_name} ${m.last_name ?? ""}`.trim()}
+                          {m.employee_code ? ` (${m.employee_code})` : ""}
+                        </SelectItem>
+                      ))
+                    )}
                   </SelectContent>
                 </Select>
+                {fieldErrors.reporting_manager_id && (
+                  <p className="text-xs text-destructive">{fieldErrors.reporting_manager_id}</p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>Employment type</Label>
@@ -556,21 +646,159 @@ export default function NewEmployeePage() {
           )}
 
           {step === 4 && (
-            <div className="max-w-sm space-y-2">
-              <Label htmlFor="user_id">Link system user ID (optional)</Label>
-              <Input
-                id="user_id"
-                type="number"
-                min={1}
-                value={form.user_id ?? ""}
-                onChange={(e) =>
-                  setField("user_id", e.target.value ? Number(e.target.value) : undefined)
-                }
-                placeholder="User account ID"
-              />
-              <p className="text-xs text-muted-foreground">
-                Connect this employee to an existing ERP user for self-service access.
-              </p>
+            <div className="max-w-xl space-y-4">
+              <div className="space-y-2">
+                <Label>Account option</Label>
+                <Select
+                  value={form.account_mode ?? "create_login"}
+                  onValueChange={(v) => {
+                    setField("account_mode", v as CreateEmployeePayload["account_mode"]);
+                    setLinkGuidance(null);
+                    if (v !== "link_existing") setField("user_id", undefined);
+                    if (v !== "create_login") {
+                      setField("password", undefined);
+                      setField("password_confirmation", undefined);
+                    }
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="create_login">Create New Login (exact email)</SelectItem>
+                    <SelectItem value="link_existing">Link Existing User</SelectItem>
+                    <SelectItem value="none">No login (HR record only)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {linkGuidance && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  {linkGuidance}
+                </div>
+              )}
+
+              {form.account_mode === "create_login" && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label>Login email *</Label>
+                    <Input
+                      type="email"
+                      value={form.email ?? ""}
+                      onChange={(e) => setField("email", e.target.value)}
+                      placeholder="exact.email@alektraepc.com"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Exact email only. If it already exists, you will be guided to link — never
+                      auto-renamed (no ctg1/ctg2).
+                    </p>
+                    {fieldErrors.email && (
+                      <p className="text-xs text-destructive">{fieldErrors.email}</p>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Role *</Label>
+                    <Select
+                      value={form.roles?.[0] ?? "engineer"}
+                      onValueChange={(role) => setField("roles", [role])}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {LOGIN_ROLE_OPTIONS.map((role) => (
+                          <SelectItem key={role.value} value={role.value}>
+                            {role.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {fieldErrors.roles && (
+                      <p className="text-xs text-destructive">{fieldErrors.roles}</p>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Temporary password (optional)</Label>
+                    <Input
+                      type="password"
+                      value={form.password ?? ""}
+                      onChange={(e) => {
+                        setField("password", e.target.value);
+                        setField("password_confirmation", e.target.value);
+                      }}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      If omitted, the login stays inactive until User Management sets a password.
+                    </p>
+                    {fieldErrors.password && (
+                      <p className="text-xs text-destructive">{fieldErrors.password}</p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {form.account_mode === "link_existing" && (
+                <div className="space-y-2">
+                  <Label>Existing unlinked user *</Label>
+                  <Select
+                    value={form.user_id ? String(form.user_id) : ""}
+                    onValueChange={(v) => setField("user_id", v ? Number(v) : undefined)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue
+                        placeholder={
+                          linkableUsers
+                            ? linkableUsers.length
+                              ? "Select user by name / email"
+                              : "No unlinked users in this organization"
+                            : "Loading…"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(linkableUsers ?? []).map((u) => (
+                        <SelectItem key={u.id} value={String(u.id)}>
+                          {u.name} · {u.email}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldErrors.user_id && (
+                    <p className="text-xs text-destructive">{fieldErrors.user_id}</p>
+                  )}
+                  <div className="space-y-2 pt-2">
+                    <Label>Role after link (optional)</Label>
+                    <Select
+                      value={form.roles?.[0] ?? "__keep__"}
+                      onValueChange={(role) =>
+                        setField("roles", role === "__keep__" ? undefined : [role])
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__keep__">Keep current roles</SelectItem>
+                        {LOGIN_ROLE_OPTIONS.map((role) => (
+                          <SelectItem key={role.value} value={role.value}>
+                            {role.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              )}
+
+              {form.account_mode === "none" && (
+                <p className="text-sm text-muted-foreground">
+                  HR record only — no login will be created. You can link a user later.
+                </p>
+              )}
+
+              {fieldErrors.employee && (
+                <p className="text-sm text-destructive">{fieldErrors.employee}</p>
+              )}
             </div>
           )}
 
@@ -602,6 +830,16 @@ export default function NewEmployeePage() {
                   {form.is_active !== false ? "Active" : "Inactive"}
                   {" / "}
                   {form.onboard ? "Onboard" : "Skip onboard"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted-foreground">Account</dt>
+                <dd>
+                  {form.account_mode === "create_login"
+                    ? `Create login · ${form.email ?? "—"} · ${form.roles?.[0] ?? "role?"}`
+                    : form.account_mode === "link_existing"
+                      ? `Link existing user #${form.user_id ?? "—"}`
+                      : "No login"}
                 </dd>
               </div>
               <div>

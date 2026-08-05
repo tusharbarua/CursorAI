@@ -2,6 +2,7 @@
 
 use App\Exceptions\Handler;
 use App\Http\Middleware\EnsureOrganizationContext;
+use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\EnforceFinancialRoutes;
 use App\Http\Middleware\EnforceRoutePermission;
 use Illuminate\Foundation\Application;
@@ -42,6 +43,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'financial' => \App\Http\Middleware\RequireFinancialAccess::class,
             'rbac' => EnforceRoutePermission::class,
             'financial.routes' => EnforceFinancialRoutes::class,
+            'password.changed' => EnsurePasswordChanged::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

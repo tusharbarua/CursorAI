@@ -83,6 +83,14 @@ export function getApiFieldErrors(error: unknown): Record<string, string> {
   return out;
 }
 
+/** Optional structured meta from API error responses (e.g. link_existing guidance). */
+export function getApiErrorMeta(error: unknown): Record<string, unknown> {
+  if (!isAxiosError(error)) return {};
+  const data = error.response?.data as { meta?: Record<string, unknown> } | undefined;
+  if (!data?.meta || typeof data.meta !== "object") return {};
+  return data.meta;
+}
+
 /** Parse deleted-product SKU conflict (HTTP 409). */
 export function getDeletedProductSkuConflict(error: unknown): ProductSkuConflictError | null {
   if (!isAxiosError(error) || error.response?.status !== 409) {

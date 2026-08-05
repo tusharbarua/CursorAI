@@ -4,7 +4,10 @@ namespace App\Modules\HR\Requests;
 
 use App\Http\Requests\BaseFormRequest;
 use App\Modules\HR\Models\Designation;
+use App\Modules\HR\Models\Employee;
+use App\Modules\HR\Services\EmployeeOnboardingService;
 use App\Support\BooleanInput;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class StoreEmployeeRequest extends BaseFormRequest
@@ -15,19 +18,53 @@ class StoreEmployeeRequest extends BaseFormRequest
         if ($normalized !== []) {
             $this->merge($normalized);
         }
+
+        if (! $this->filled('account_mode')) {
+            $this->merge(['account_mode' => EmployeeOnboardingService::ACCOUNT_NONE]);
+        }
+
+        // FormData may send roles as roles[0] or a single roles string.
+        if ($this->has('roles') && is_string($this->input('roles'))) {
+            $this->merge(['roles' => array_filter([$this->input('roles')])]);
+        }
     }
 
     public function rules(): array
     {
+        $accountMode = (string) $this->input('account_mode', EmployeeOnboardingService::ACCOUNT_NONE);
+
         return [
             'employee_code' => ['nullable', 'string', 'max:30'],
-            'user_id' => ['nullable', 'exists:users,id'],
+            'account_mode' => ['required', Rule::in([
+                EmployeeOnboardingService::ACCOUNT_NONE,
+                EmployeeOnboardingService::ACCOUNT_CREATE_LOGIN,
+                EmployeeOnboardingService::ACCOUNT_LINK_EXISTING,
+            ])],
+            'user_id' => [
+                Rule::requiredIf($accountMode === EmployeeOnboardingService::ACCOUNT_LINK_EXISTING),
+                'nullable',
+                'integer',
+                'exists:users,id',
+            ],
+            'roles' => [
+                Rule::requiredIf($accountMode === EmployeeOnboardingService::ACCOUNT_CREATE_LOGIN),
+                'nullable',
+                'array',
+                'min:1',
+            ],
+            'roles.*' => ['string', Rule::in(EmployeeOnboardingService::ASSIGNABLE_ROLES)],
+            'password' => ['nullable', 'string', 'min:8', 'max:255', 'confirmed'],
             'department_id' => ['nullable', 'exists:departments,id'],
             'designation_id' => ['nullable', 'exists:designations,id'],
-            'reporting_manager_id' => ['nullable', 'exists:employees,id'],
+            'reporting_manager_id' => ['nullable', 'integer', 'exists:employees,id'],
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['nullable', 'string', 'max:255'],
-            'email' => ['nullable', 'email', 'max:255'],
+            'email' => [
+                Rule::requiredIf($accountMode === EmployeeOnboardingService::ACCOUNT_CREATE_LOGIN),
+                'nullable',
+                'email',
+                'max:255',
+            ],
             'phone' => ['nullable', 'string', 'max:20'],
             'photo' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'date_of_birth' => ['nullable', 'date'],
@@ -79,17 +116,30 @@ class StoreEmployeeRequest extends BaseFormRequest
         $validator->after(function (Validator $validator): void {
             $departmentId = $this->input('department_id');
             $designationId = $this->input('designation_id');
-            if (! $departmentId || ! $designationId) {
-                return;
+            if ($departmentId && $designationId) {
+                $validDesignation = Designation::query()
+                    ->where('id', $designationId)
+                    ->where('department_id', $departmentId)
+                    ->exists();
+
+                if (! $validDesignation) {
+                    $validator->errors()->add('designation_id', 'Selected designation does not belong to the selected department.');
+                }
             }
 
-            $validDesignation = Designation::query()
-                ->where('id', $designationId)
-                ->where('department_id', $departmentId)
-                ->exists();
+            $managerId = $this->input('reporting_manager_id');
+            if ($managerId) {
+                $orgId = (int) $this->user()->organization_id;
+                $manager = Employee::query()
+                    ->where('organization_id', $orgId)
+                    ->whereKey((int) $managerId)
+                    ->first();
 
-            if (! $validDesignation) {
-                $validator->errors()->add('designation_id', 'Selected designation does not belong to the selected department.');
+                if (! $manager) {
+                    $validator->errors()->add('reporting_manager_id', 'Reporting manager must be an employee in this organization.');
+                } elseif (! $manager->is_active) {
+                    $validator->errors()->add('reporting_manager_id', 'Reporting manager must be active.');
+                }
             }
         });
     }

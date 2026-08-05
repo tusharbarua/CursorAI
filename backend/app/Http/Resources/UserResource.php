@@ -10,6 +10,16 @@ class UserResource extends BaseApiResource
 {
     public function toArray(Request $request): array
     {
+        $linked = null;
+        if ($this->relationLoaded('employee') && $this->employee) {
+            $linked = [
+                'id' => $this->employee->id,
+                'employee_code' => $this->employee->employee_code,
+                'full_name' => $this->employee->full_name,
+                'is_active' => $this->employee->is_active,
+            ];
+        }
+
         return [
             'id' => $this->id,
             'organization_id' => $this->organization_id,
@@ -21,6 +31,11 @@ class UserResource extends BaseApiResource
             'department' => $this->department,
             'is_active' => $this->is_active,
             'has_financial_access' => $this->has_financial_access,
+            'is_system_account' => (bool) $this->is_system_account,
+            'must_change_password' => (bool) $this->must_change_password,
+            'password_set_at' => $this->password_set_at?->toIso8601String(),
+            'system_account_reason' => $this->system_account_reason,
+            'linked_employee' => $linked,
             'can_view_product_cost' => FinancialDataPolicy::canViewProductCost($this->resource),
             'can_manage_products' => FinancialDataPolicy::canManageProducts($this->resource),
             'can_view_quotation_costing' => QuotationCostingAuthorization::canView($this->resource),

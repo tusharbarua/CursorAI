@@ -28,7 +28,7 @@ class Employee extends Model
         'basic_salary', 'house_rent', 'medical_allowance', 'transport_allowance',
         'mobile_allowance', 'other_allowance', 'gross_salary',
         'provident_fund', 'tax_deduction', 'other_deduction', 'net_salary',
-        'is_active', 'deleted_by',
+        'is_active', 'deleted_by', 'onboarding_idempotency_key',
     ];
 
     protected function casts(): array

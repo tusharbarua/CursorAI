@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Pencil, Plus, UserCheck, UserX } from "lucide-react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { ResetPasswordDialog } from "@/components/settings/reset-password-dialog";
 import { UserFormDialog, type UserFormValues } from "@/components/settings/user-form-dialog";
@@ -89,7 +90,9 @@ export default function UsersSettingsPage() {
         await api.post("/core/users", {
           ...payload,
           email: values.email.trim(),
-          password: values.password,
+          password: values.password || undefined,
+          is_system_account: true,
+          system_account_reason: values.system_account_reason?.trim(),
         });
       } else if (editingUser) {
         await api.put(`/core/users/${editingUser.id}`, payload);
@@ -97,7 +100,7 @@ export default function UsersSettingsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
-      toast.success(formMode === "create" ? "User created" : "User updated");
+      toast.success(formMode === "create" ? "System account created" : "Login updated");
       setFormOpen(false);
       setEditingUser(null);
     },
@@ -190,15 +193,23 @@ export default function UsersSettingsPage() {
     <div className="flex flex-1 flex-col gap-6 p-6">
       <PageHeader
         title="User Management"
-        description="Create team members, assign roles, and manage access across the ERP."
+        description="Manage logins for employee-linked users: roles, activate/deactivate, and password reset. Employee identity is created in HR."
       >
         {canManageUsers && (
-          <Button onClick={openCreate} className="bg-emerald-600 hover:bg-emerald-500">
+          <Button onClick={openCreate} variant="outline">
             <Plus className="mr-2 h-4 w-4" />
-            Create user
+            Create system / non-employee account
           </Button>
         )}
       </PageHeader>
+
+      <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
+        Employee logins are created from{" "}
+        <Link href="/hr/employees/new" className="font-medium underline">
+          HR → New employee
+        </Link>{" "}
+        (Create New Login or Link Existing User). Normal “Create user” is disabled here.
+      </div>
 
       {readOnlyBanner}
 
@@ -255,10 +266,9 @@ export default function UsersSettingsPage() {
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Email</TableHead>
-              <TableHead>Designation</TableHead>
-              <TableHead>Department</TableHead>
+              <TableHead>Linked employee</TableHead>
               <TableHead>Roles</TableHead>
-              <TableHead>Financial</TableHead>
+              <TableHead>Type</TableHead>
               <TableHead>Status</TableHead>
               {canManageUsers && <TableHead className="text-right">Actions</TableHead>}
             </TableRow>
@@ -266,21 +276,21 @@ export default function UsersSettingsPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={canManageUsers ? 8 : 7} className="text-center text-muted-foreground">
+                <TableCell colSpan={canManageUsers ? 7 : 6} className="text-center text-muted-foreground">
                   Loading users…
                 </TableCell>
               </TableRow>
             )}
             {isError && (
               <TableRow>
-                <TableCell colSpan={canManageUsers ? 8 : 7} className="text-center text-red-600">
+                <TableCell colSpan={canManageUsers ? 7 : 6} className="text-center text-red-600">
                   {getApiErrorMessage(error, "Failed to load users")}
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && !isError && users.length === 0 && (
               <TableRow>
-                <TableCell colSpan={canManageUsers ? 8 : 7} className="text-center text-muted-foreground">
+                <TableCell colSpan={canManageUsers ? 7 : 6} className="text-center text-muted-foreground">
                   No users found.
                 </TableCell>
               </TableRow>
@@ -289,8 +299,21 @@ export default function UsersSettingsPage() {
               <TableRow key={user.id}>
                 <TableCell className="font-medium">{user.name}</TableCell>
                 <TableCell>{user.email}</TableCell>
-                <TableCell>{user.designation ?? "—"}</TableCell>
-                <TableCell>{user.department ?? "—"}</TableCell>
+                <TableCell>
+                  {user.linked_employee ? (
+                    <Link
+                      href={`/hr/employees/${user.linked_employee.id}`}
+                      className="text-emerald-700 underline"
+                    >
+                      {user.linked_employee.employee_code}
+                      {user.linked_employee.full_name
+                        ? ` · ${user.linked_employee.full_name}`
+                        : ""}
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">
                     {user.roles?.map((role) => (
@@ -300,7 +323,11 @@ export default function UsersSettingsPage() {
                     ))}
                   </div>
                 </TableCell>
-                <TableCell>{user.has_financial_access ? "Yes" : "No"}</TableCell>
+                <TableCell>
+                  <Badge variant={user.is_system_account ? "secondary" : "outline"}>
+                    {user.is_system_account ? "System" : "Employee login"}
+                  </Badge>
+                </TableCell>
                 <TableCell>
                   <Badge variant={user.is_active ? "default" : "secondary"}>
                     {user.is_active ? "Active" : "Inactive"}
@@ -356,6 +383,7 @@ export default function UsersSettingsPage() {
         onOpenChange={setFormOpen}
         mode={formMode}
         user={editingUser}
+        systemAccountOnly={formMode === "create"}
         onSubmit={(values) => saveMutation.mutate(values)}
         isSubmitting={saveMutation.isPending}
       />

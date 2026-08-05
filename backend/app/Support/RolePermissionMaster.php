@@ -137,6 +137,7 @@ class RolePermissionMaster
             self::ensureExpenseTrackingAdditiveGrants($stats);
             self::ensureDailyConveyanceAdditiveGrants($stats);
             self::ensureAccountingAdditiveGrants($stats);
+            self::ensureSystemAccountPermissionAdditiveGrant($stats);
         });
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
@@ -297,6 +298,27 @@ class RolePermissionMaster
         ];
 
         self::givePermissionsAdditively($grants, 'accounting', $stats);
+    }
+
+    /**
+     * Grant Super Admin permission to create system / non-employee accounts (additive; never sync-wipe).
+     *
+     * @param  array{permissions_created: int, roles_created: int, roles_synced: int}  $stats
+     */
+    private static function ensureSystemAccountPermissionAdditiveGrant(array &$stats): void
+    {
+        $permission = Permission::firstOrCreate(
+            ['name' => 'core.users.create-system-account', 'guard_name' => 'web'],
+            ['module' => 'core']
+        );
+        if ($permission->wasRecentlyCreated) {
+            $stats['permissions_created']++;
+        }
+
+        $role = Role::where('name', 'super-admin')->where('guard_name', 'web')->first();
+        if ($role && ! $role->hasPermissionTo($permission)) {
+            $role->givePermissionTo($permission);
+        }
     }
 
     /**

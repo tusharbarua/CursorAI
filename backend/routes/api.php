@@ -112,7 +112,7 @@ Route::prefix('v1')->group(function () {
         ->middleware('signed')
         ->name('hr.employee-photo.signed');
 
-    Route::middleware(['auth:sanctum', 'org', 'rbac', 'financial.routes', 'throttle:60,1'])->group(function () {
+    Route::middleware(['auth:sanctum', 'org', 'password.changed', 'rbac', 'financial.routes', 'throttle:60,1'])->group(function () {
         Route::get('health/queue', [HealthController::class, 'queueStatus'])->name('system.health.detailed');
         Route::get('system/storage', [SystemController::class, 'storageUsage'])->name('system.storage');
 
@@ -464,6 +464,7 @@ Route::prefix('v1')->group(function () {
         Route::prefix('hr')->name('hr.')->group(function () {
             Route::get('dashboard', [HrDashboardController::class, 'index'])->name('dashboard');
 
+            Route::get('employees/linkable-users', [EmployeeController::class, 'linkableUsers'])->name('employees.linkable-users');
             Route::apiResource('employees', EmployeeController::class);
             Route::get('employees/{employee}/documents', [EmployeeDocumentController::class, 'index'])->name('employee-documents.index');
             Route::post('employees/{employee}/documents', [EmployeeDocumentController::class, 'store'])->name('employee-documents.store');
