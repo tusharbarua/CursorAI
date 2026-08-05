@@ -112,7 +112,7 @@ Route::prefix('v1')->group(function () {
         ->middleware('signed')
         ->name('hr.employee-photo.signed');
 
-    Route::middleware(['auth:sanctum', 'org', 'rbac', 'financial.routes', 'throttle:60,1'])->group(function () {
+    Route::middleware(['auth:sanctum', 'org', 'password.changed', 'rbac', 'financial.routes', 'throttle:60,1'])->group(function () {
         Route::get('health/queue', [HealthController::class, 'queueStatus'])->name('system.health.detailed');
         Route::get('system/storage', [SystemController::class, 'storageUsage'])->name('system.storage');
 

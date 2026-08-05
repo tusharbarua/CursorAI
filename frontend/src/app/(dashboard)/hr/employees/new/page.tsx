@@ -185,13 +185,19 @@ export default function NewEmployeePage() {
       if (errors.email || errors.user_id || errors.roles || errors.account_mode || errors.password) {
         setStep(4);
       }
+      const correlationId =
+        typeof meta.correlation_id === "string" && meta.correlation_id
+          ? meta.correlation_id
+          : null;
+      const failureMessage = correlationId
+        ? `Employee creation failed. No new User or Employee record was created. Reference: ${correlationId}`
+        : "Employee creation failed. No new User or Employee record was created.";
+
       if (Object.keys(errors).length > 0) {
-        toast.error(getApiErrorMessage(error, "Please correct the highlighted employee fields."));
+        toast.error(getApiErrorMessage(error, failureMessage));
         return;
       }
-      toast.error(
-        getApiErrorMessage(error, "No User or Employee was created. Please correct the form and try again.")
-      );
+      toast.error(getApiErrorMessage(error, failureMessage));
     },
   });
 

@@ -13,7 +13,7 @@ use App\Modules\HR\Models\EmployeeLifecycleEvent;
 use App\Services\AuditService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -64,6 +64,8 @@ class EmployeeOnboardingService
         ?string $idempotencyKey = null,
     ): Employee {
         $uploadedPaths = [];
+        $correlationId = (string) Str::uuid();
+        $stage = 'start';
 
         try {
             return DB::transaction(function () use (
@@ -73,7 +75,9 @@ class EmployeeOnboardingService
                 $photo,
                 $documentUploads,
                 $idempotencyKey,
-                &$uploadedPaths
+                $correlationId,
+                &$uploadedPaths,
+                &$stage
             ) {
                 // Serialize code generation + onboarding for this org (PostgreSQL).
                 if (DB::getDriverName() === 'pgsql') {
@@ -81,6 +85,7 @@ class EmployeeOnboardingService
                 }
 
                 if ($idempotencyKey) {
+                    $stage = 'idempotency_lookup';
                     $existing = $this->findIdempotentEmployee($organizationId, $idempotencyKey);
                     if ($existing) {
                         return $existing->load(['department', 'designationRelation', 'reportingManager', 'user']);
@@ -99,13 +104,15 @@ class EmployeeOnboardingService
                     $data['idempotency_key'],
                 );
 
+                $stage = 'account_'.$accountMode;
                 $user = match ($accountMode) {
                     self::ACCOUNT_CREATE_LOGIN => $this->createLoginUser(
                         $organizationId,
                         $data,
                         $roles,
                         is_string($loginPassword) ? $loginPassword : null,
-                        $actor
+                        $actor,
+                        $correlationId
                     ),
                     self::ACCOUNT_LINK_EXISTING => $this->resolveLinkableUser(
                         $organizationId,
@@ -115,12 +122,15 @@ class EmployeeOnboardingService
                     self::ACCOUNT_NONE => null,
                     default => throw EmployeeOnboardingException::validation(
                         'Invalid account option.',
-                        ['account_mode' => ['Choose Create New Login, Link Existing User, or None.']]
+                        ['account_mode' => ['Choose Create New Login, Link Existing User, or None.']],
+                        ['correlation_id' => $correlationId]
                     ),
                 };
 
                 // Org FK / manager checks after login create so failures roll back the user row too.
+                $stage = 'org_fk_validation';
                 $this->assertOrgScopedFks($organizationId, $data);
+                $stage = 'reporting_manager_validation';
                 $this->assertReportingManager($organizationId, $data['reporting_manager_id'] ?? null);
 
                 if ($user) {
@@ -132,6 +142,7 @@ class EmployeeOnboardingService
                     unset($data['user_id']);
                 }
 
+                $stage = 'employee_code';
                 if (empty($data['employee_code'])) {
                     $data['employee_code'] = $this->employees->generateCode($organizationId);
                 } else {
@@ -152,9 +163,11 @@ class EmployeeOnboardingService
                     $data['onboarding_idempotency_key'] = $idempotencyKey;
                 }
 
+                $stage = 'employee_create';
                 $employee = Employee::create($this->onlyFillable($data));
 
                 if ($photo) {
+                    $stage = 'photo_upload';
                     $photoMeta = $this->files->storePhoto($employee, $photo);
                     $uploadedPaths[] = $photoMeta['photo_path'];
                     $employee->update($photoMeta);
@@ -164,6 +177,7 @@ class EmployeeOnboardingService
                     if (! ($doc['file'] ?? null) instanceof UploadedFile) {
                         continue;
                     }
+                    $stage = 'document_upload';
                     $document = $this->documents->upload(
                         $employee,
                         [
@@ -180,10 +194,12 @@ class EmployeeOnboardingService
 
                 if ($user && $roles !== [] && $accountMode === self::ACCOUNT_CREATE_LOGIN) {
                     // Roles already assigned in createLoginUser; keep in sync if needed.
+                    $stage = 'role_sync';
                     $user->syncRoles($roles);
                 }
 
                 if ($user) {
+                    $stage = 'user_employee_code_sync';
                     $user->employee_code = $employee->employee_code;
                     if (! empty($data['phone']) && empty($user->phone)) {
                         $user->phone = $data['phone'];
@@ -192,13 +208,14 @@ class EmployeeOnboardingService
                 }
 
                 if ($shouldOnboard) {
+                    $stage = 'lifecycle_onboard';
                     EmployeeLifecycleEvent::create([
                         'organization_id' => $employee->organization_id,
                         'employee_id' => $employee->id,
                         'event_type' => 'onboarded',
                         'event_date' => $employee->join_date?->format('Y-m-d') ?? now()->toDateString(),
                         'description' => 'Employee onboarded',
-                        'metadata' => [],
+                        'metadata' => ['correlation_id' => $correlationId],
                         'created_by' => $actor->id,
                     ]);
                     $this->notifications->notifyEmployeeOnboarded($organizationId, [
@@ -220,6 +237,7 @@ class EmployeeOnboardingService
                         'account_mode' => $accountMode,
                         'roles' => $roles,
                         'is_active' => $employee->is_active,
+                        'correlation_id' => $correlationId,
                     ],
                     description: "Employee {$employee->employee_code} onboarded by {$actor->email}"
                 );
@@ -228,13 +246,34 @@ class EmployeeOnboardingService
             });
         } catch (EmployeeOnboardingException $e) {
             $this->cleanupUploadedFiles($uploadedPaths);
-            throw $e;
+            $this->logOnboardingFailure(
+                $correlationId,
+                $organizationId,
+                $actor,
+                $stage,
+                'validation',
+                $e,
+                array_keys($e->fieldErrors()),
+                rolledBack: true
+            );
+            throw $e->withCorrelationId($correlationId);
         } catch (Throwable $e) {
             $this->cleanupUploadedFiles($uploadedPaths);
+            $this->logOnboardingFailure(
+                $correlationId,
+                $organizationId,
+                $actor,
+                $stage,
+                'unexpected',
+                $e,
+                [],
+                rolledBack: true
+            );
             report($e);
             throw EmployeeOnboardingException::validation(
-                'No User or Employee was created. Please correct the form and try again.',
-                ['employee' => ['No User or Employee was created. The operation was rolled back.']]
+                "Employee creation failed. No new User or Employee record was created. Reference: {$correlationId}",
+                ['employee' => ["Employee creation failed. No new User or Employee record was created. Reference: {$correlationId}"]],
+                ['correlation_id' => $correlationId, 'rolled_back' => true]
             );
         }
     }
@@ -277,13 +316,15 @@ class EmployeeOnboardingService
         array $data,
         array $roles,
         ?string $password,
-        User $actor
+        User $actor,
+        string $correlationId
     ): User {
         $email = strtolower(trim((string) ($data['email'] ?? '')));
         if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw EmployeeOnboardingException::validation(
                 'Exact login email is required when creating a new login.',
-                ['email' => ['Provide the exact email for the new login. Emails are never auto-renamed.']]
+                ['email' => ['Provide the exact email for the new login. Emails are never auto-renamed.']],
+                ['correlation_id' => $correlationId]
             );
         }
 
@@ -293,7 +334,8 @@ class EmployeeOnboardingService
         if ($roles === []) {
             throw EmployeeOnboardingException::validation(
                 'At least one role is required for a new login.',
-                ['roles' => ['Select at least one role for the login account.']]
+                ['roles' => ['Select at least one role for the login account.']],
+                ['correlation_id' => $correlationId]
             );
         }
 
@@ -305,7 +347,8 @@ class EmployeeOnboardingService
             if ((int) $existingUser->organization_id !== $organizationId) {
                 throw EmployeeOnboardingException::validation(
                     'This email belongs to another organization and cannot be used.',
-                    ['email' => ['Email is not available in this organization.']]
+                    ['email' => ['Email is not available in this organization.']],
+                    ['correlation_id' => $correlationId]
                 );
             }
 
@@ -322,6 +365,7 @@ class EmployeeOnboardingService
                         'action' => 'open_employee',
                         'employee_id' => $linkedEmployee->id,
                         'employee_code' => $linkedEmployee->employee_code,
+                        'correlation_id' => $correlationId,
                     ]
                 );
             }
@@ -333,26 +377,29 @@ class EmployeeOnboardingService
                     'action' => 'link_existing',
                     'user_id' => $existingUser->id,
                     'user_email' => $existingUser->email,
+                    'correlation_id' => $correlationId,
                 ]
             );
         }
 
+        // Plain password only — User model casts password to hashed (never Hash::make here).
         $hasPassword = is_string($password) && strlen($password) >= 8;
-        $hashed = $hasPassword
-            ? $password
-            : Hash::make(Str::password(48));
+        $plainPassword = $hasPassword ? $password : Str::password(48);
 
         $user = User::create([
             'organization_id' => $organizationId,
             'name' => trim(($data['first_name'] ?? '').' '.($data['last_name'] ?? '')) ?: $exactEmail,
             'email' => $exactEmail,
-            'password' => $hashed,
+            'password' => $plainPassword,
             'phone' => $data['phone'] ?? null,
             'is_active' => $hasPassword,
             'must_change_password' => true,
             'password_set_at' => $hasPassword ? now() : null,
             'is_system_account' => false,
             'has_financial_access' => $this->financialAccessForRoles($roles),
+            'created_by' => $actor->id,
+            'creation_source' => 'hr.employee_onboarding',
+            'creation_correlation_id' => $correlationId,
         ]);
 
         $user->syncRoles($roles);
@@ -368,11 +415,43 @@ class EmployeeOnboardingService
                 'must_change_password' => $user->must_change_password,
                 'password_set' => $hasPassword,
                 'roles' => $roles,
+                'creation_source' => 'hr.employee_onboarding',
+                'correlation_id' => $correlationId,
+                'created_by' => $actor->id,
             ],
             description: "Login {$user->email} created during employee onboarding by {$actor->email}"
         );
 
         return $user;
+    }
+
+    /**
+     * Safe failure log — never passwords/tokens.
+     *
+     * @param  list<string|int>  $validationKeys
+     */
+    protected function logOnboardingFailure(
+        string $correlationId,
+        int $organizationId,
+        User $actor,
+        string $stage,
+        string $failedOperation,
+        Throwable $e,
+        array $validationKeys,
+        bool $rolledBack
+    ): void {
+        Log::warning('hr.employee.onboarding_failed', [
+            'correlation_id' => $correlationId,
+            'organization_id' => $organizationId,
+            'actor_id' => $actor->id,
+            'actor_email' => $actor->email,
+            'stage' => $stage,
+            'failed_operation' => $failedOperation,
+            'validation_keys' => $validationKeys,
+            'exception_class' => $e::class,
+            'exception_message' => $e->getMessage(),
+            'rollback_status' => $rolledBack ? 'rolled_back' : 'unknown',
+        ]);
     }
 
     /**

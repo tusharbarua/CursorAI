@@ -31,6 +31,7 @@ class User extends Authenticatable
         'organization_id', 'employee_code', 'name', 'email', 'phone', 'designation', 'department', 'password',
         'avatar_path', 'locale', 'timezone', 'is_active', 'has_financial_access',
         'is_system_account', 'must_change_password', 'system_account_reason', 'password_set_at',
+        'created_by', 'creation_source', 'creation_correlation_id',
         'last_login_at', 'last_login_ip',
     ];
 

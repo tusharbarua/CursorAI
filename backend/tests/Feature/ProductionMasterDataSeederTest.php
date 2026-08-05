@@ -76,6 +76,41 @@ class ProductionMasterDataSeederTest extends TestCase
             'name' => 'sales.quotations.update',
             'guard_name' => 'web',
         ]);
+        $this->assertDatabaseHas('permissions', [
+            'name' => 'core.users.create-system-account',
+            'guard_name' => 'web',
+        ]);
+
+        $superAdmin = Role::findByName('super-admin', 'web');
+        $this->assertTrue($superAdmin->hasPermissionTo('core.users.create-system-account'));
+    }
+
+    public function test_master_seeder_is_additive_and_does_not_wipe_custom_role_permissions(): void
+    {
+        Organization::query()->create([
+            'name' => 'Custom Perm Org',
+            'slug' => 'custom-perm-org',
+            'currency' => 'BDT',
+            'country' => 'BD',
+        ]);
+
+        $this->seed(ProductionMasterDataSeeder::class);
+
+        $role = Role::findByName('super-admin', 'web');
+        $kept = \Spatie\Permission\Models\Permission::findByName('hr.employees.view', 'web');
+        $role->syncPermissions([$kept]);
+
+        $this->seed(ProductionMasterDataSeeder::class);
+
+        $role->refresh();
+        $names = $role->permissions()->pluck('name')->all();
+        $this->assertContains('hr.employees.view', $names);
+        $this->assertContains('core.users.create-system-account', $names);
+        $this->assertLessThan(
+            \Spatie\Permission\Models\Permission::where('guard_name', 'web')->count(),
+            count($names),
+            'Customized super-admin must not be force-synced to the full permission set'
+        );
     }
 
     public function test_sales_role_can_be_assigned_during_user_creation(): void

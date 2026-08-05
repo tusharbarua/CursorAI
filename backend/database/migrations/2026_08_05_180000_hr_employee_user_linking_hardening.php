@@ -26,6 +26,15 @@ return new class extends Migration
             if (! Schema::hasColumn('users', 'password_set_at')) {
                 $table->timestamp('password_set_at')->nullable()->after('system_account_reason');
             }
+            if (! Schema::hasColumn('users', 'created_by')) {
+                $table->foreignId('created_by')->nullable()->after('password_set_at')->constrained('users')->nullOnDelete();
+            }
+            if (! Schema::hasColumn('users', 'creation_source')) {
+                $table->string('creation_source', 80)->nullable()->after('created_by');
+            }
+            if (! Schema::hasColumn('users', 'creation_correlation_id')) {
+                $table->string('creation_correlation_id', 64)->nullable()->after('creation_source');
+            }
         });
 
         Schema::table('employees', function (Blueprint $table) {
@@ -41,7 +50,29 @@ return new class extends Migration
         }
 
         // One employee per login (null user_id allowed for HR-only records).
+        // Preflight: fail clearly if duplicates exist — never silent merge/delete.
         if (Schema::hasTable('employees') && ! $this->indexExists('employees', 'employees_user_id_unique_not_null')) {
+            $duplicates = DB::select(
+                'SELECT user_id, COUNT(*) AS cnt
+                 FROM employees
+                 WHERE user_id IS NOT NULL AND deleted_at IS NULL
+                 GROUP BY user_id
+                 HAVING COUNT(*) > 1
+                 ORDER BY cnt DESC
+                 LIMIT 20'
+            );
+
+            if ($duplicates !== []) {
+                $summary = collect($duplicates)
+                    ->map(fn ($row) => "user_id={$row->user_id} count={$row->cnt}")
+                    ->implode('; ');
+
+                throw new RuntimeException(
+                    'Cannot create unique index employees_user_id_unique_not_null: duplicate active employees.user_id values found. '
+                    .'Resolve manually (no silent merge/delete). Duplicates: '.$summary
+                );
+            }
+
             DB::statement(
                 'CREATE UNIQUE INDEX employees_user_id_unique_not_null ON employees (user_id) WHERE user_id IS NOT NULL AND deleted_at IS NULL'
             );
@@ -64,7 +95,10 @@ return new class extends Migration
         });
 
         Schema::table('users', function (Blueprint $table) {
-            foreach (['password_set_at', 'system_account_reason', 'must_change_password', 'is_system_account'] as $column) {
+            if (Schema::hasColumn('users', 'created_by')) {
+                $table->dropConstrainedForeignId('created_by');
+            }
+            foreach (['creation_correlation_id', 'creation_source', 'password_set_at', 'system_account_reason', 'must_change_password', 'is_system_account'] as $column) {
                 if (Schema::hasColumn('users', $column)) {
                     $table->dropColumn($column);
                 }

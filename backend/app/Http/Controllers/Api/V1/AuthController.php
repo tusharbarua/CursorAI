@@ -115,11 +115,16 @@ class AuthController extends ApiController
             ->performedOn($user)
             ->log('logged in');
 
+        $message = $user->must_change_password
+            ? 'Login successful. Password change required before using the application.'
+            : 'Login successful';
+
         return $this->success([
             'token' => $token,
             'token_type' => 'Bearer',
+            'must_change_password' => (bool) $user->must_change_password,
             'user' => new UserResource($user->load('roles', 'permissions', 'organization')),
-        ], 'Login successful');
+        ], $message);
     }
 
     public function logout(Request $request): JsonResponse
@@ -178,7 +183,11 @@ class AuthController extends ApiController
     public function updatePassword(UpdatePasswordRequest $request): JsonResponse
     {
         $user = $request->user();
-        $user->update(['password' => $request->validated('password')]);
+        $user->update([
+            'password' => $request->validated('password'),
+            'must_change_password' => false,
+            'password_set_at' => now(),
+        ]);
         $user->tokens()->delete();
         UserSession::query()
             ->where('user_id', $user->id)

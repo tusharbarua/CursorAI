@@ -8,7 +8,6 @@ use App\Modules\Core\Models\UserSession;
 use App\Modules\HR\Models\Employee;
 use App\Services\AuditService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -64,8 +63,9 @@ class UserManagementService
     {
         $this->ensureSuperAdmin($actor);
 
-        if (! $actor->can(self::PERMISSION_CREATE_SYSTEM_ACCOUNT) && ! $actor->hasRole('super-admin')) {
-            abort(403, 'Missing permission to create system accounts.');
+        // Require Super Admin role AND explicit permission (additive seed via RolePermissionMaster).
+        if (! $actor->hasRole('super-admin') || ! $actor->can(self::PERMISSION_CREATE_SYSTEM_ACCOUNT)) {
+            abort(403, 'Super Admin with core.users.create-system-account permission is required to create system accounts.');
         }
 
         $reason = trim((string) ($data['system_account_reason'] ?? ''));
@@ -85,14 +85,16 @@ class UserManagementService
         $roles = $this->normalizeRoles($data['roles'] ?? []);
         $this->assertRoleAssignmentAllowed($actor, $roles);
 
+        // Plain password only — User model casts password to hashed (never Hash::make / never log plaintext).
         $hasPassword = isset($data['password']) && is_string($data['password']) && strlen($data['password']) >= 8;
-        $password = $hasPassword ? $data['password'] : Hash::make(Str::password(48));
+        $plainPassword = $hasPassword ? $data['password'] : Str::password(48);
+        $correlationId = (string) Str::uuid();
 
         $user = User::create([
             'organization_id' => $organizationId,
             'name' => $data['name'],
             'email' => $email,
-            'password' => $password,
+            'password' => $plainPassword,
             'phone' => $data['phone'] ?? null,
             'designation' => $data['designation'] ?? null,
             'department' => $data['department'] ?? null,
@@ -103,6 +105,9 @@ class UserManagementService
             'system_account_reason' => $reason,
             'must_change_password' => true,
             'password_set_at' => $hasPassword ? now() : null,
+            'created_by' => $actor->id,
+            'creation_source' => 'core.system_account',
+            'creation_correlation_id' => $correlationId,
         ]);
 
         $user->syncRoles($roles);
@@ -114,6 +119,9 @@ class UserManagementService
             newValues: array_merge($this->auditSnapshot($user->fresh('roles')), [
                 'system_account_reason' => $reason,
                 'password_set' => $hasPassword,
+                'creation_source' => 'core.system_account',
+                'correlation_id' => $correlationId,
+                'created_by' => $actor->id,
             ]),
             description: "System account {$user->email} created by {$actor->email}: {$reason}"
         );
