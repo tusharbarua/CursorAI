@@ -59,16 +59,26 @@ class AuditPrivateStoragePermissionsCommand extends Command
             }
 
             $mode = sprintf('%04o', $perms & 0777);
-            $owner = function_exists('posix_getpwuid') ? (posix_getpwuid((int) fileowner($path))['name'] ?? (string) fileowner($path)) : (string) @fileowner($path);
-            $group = function_exists('posix_getgrgid') ? (posix_getgrgid((int) filegroup($path))['name'] ?? (string) filegroup($path)) : (string) @filegroup($path);
+            $uid = (int) @fileowner($path);
+            $gid = (int) @filegroup($path);
+            $owner = function_exists('posix_getpwuid') ? (posix_getpwuid($uid)['name'] ?? (string) $uid) : (string) $uid;
+            $group = function_exists('posix_getgrgid') ? (posix_getgrgid($gid)['name'] ?? (string) $gid) : (string) $gid;
             $proposed = $item->isDir() ? sprintf('%04o', PrivateStorage::DIR_MODE) : sprintf('%04o', PrivateStorage::FILE_MODE);
+            $size = $item->isFile() ? (int) $item->getSize() : 0;
+            $sha256 = ($item->isFile() && is_readable($path)) ? (string) hash_file('sha256', $path) : '';
             $row = [
                 'path' => $this->redactPath($root, $path),
+                'absolute' => $path,
                 'type' => $item->isDir() ? 'dir' : 'file',
                 'mode' => $mode,
+                'uid' => $uid,
+                'gid' => $gid,
                 'owner' => $owner,
                 'group' => $group,
+                'size' => $size,
+                'sha256' => $sha256,
                 'proposed' => $proposed,
+                'reason' => 'world-accessible bits set; storage guard requires private 0640/0750',
             ];
 
             if ($item->isDir()) {
@@ -78,7 +88,10 @@ class AuditPrivateStoragePermissionsCommand extends Command
             }
 
             if ($remediate) {
-                @chmod($path, $item->isDir() ? PrivateStorage::DIR_MODE : PrivateStorage::FILE_MODE);
+                $ok = @chmod($path, $item->isDir() ? PrivateStorage::DIR_MODE : PrivateStorage::FILE_MODE);
+                if ($ok === false) {
+                    $this->error('chmod_failed path='.$row['path'].' mode='.$mode);
+                }
             }
         }
 
@@ -87,20 +100,26 @@ class AuditPrivateStoragePermissionsCommand extends Command
         $this->line('mode='.($remediate ? 'REMEDIATE' : 'DRY-RUN'));
         $this->line('world_accessible_files='.count($fileHits));
         $this->line('world_accessible_dirs='.count($dirHits));
+        $this->line('total_offenders='.(count($fileHits) + count($dirHits)));
 
         $printed = 0;
         foreach (array_merge($dirHits, $fileHits) as $row) {
             if ($printed >= $limit) {
-                $this->line('... output truncated; raise --limit to print more');
+                $this->line('... output truncated; raise --limit to print more (counts above remain complete)');
                 break;
             }
             $this->line(sprintf(
-                '%s mode=%s owner=%s group=%s proposed=%s path=%s',
+                '%s mode=%s uid=%d gid=%d owner=%s group=%s size=%d sha256=%s proposed=%s reason=%s path=%s',
                 $row['type'],
                 $row['mode'],
+                $row['uid'],
+                $row['gid'],
                 $row['owner'],
                 $row['group'],
+                $row['size'],
+                $row['sha256'] !== '' ? $row['sha256'] : '-',
                 $row['proposed'],
+                $row['reason'],
                 $row['path']
             ));
             $printed++;

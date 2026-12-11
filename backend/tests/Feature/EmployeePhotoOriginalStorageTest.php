@@ -269,6 +269,15 @@ class EmployeePhotoOriginalStorageTest extends TestCase
 
     protected function makeImageBytes(string $format): string
     {
+        // Prefer static WebP so production-equivalent runtimes without imagewebp() still test WebP storage.
+        if ($format === 'webp') {
+            $bytes = base64_decode('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', true);
+            $this->assertNotFalse($bytes);
+            $this->assertNotSame('', $bytes);
+
+            return $bytes;
+        }
+
         if (! function_exists('imagecreatetruecolor')) {
             $this->markTestSkipped('GD is required to synthesize fixture images in this test environment.');
         }
@@ -282,7 +291,6 @@ class EmployeePhotoOriginalStorageTest extends TestCase
         $ok = match ($format) {
             'jpeg' => imagejpeg($image, null, 90),
             'png' => imagepng($image),
-            'webp' => function_exists('imagewebp') ? imagewebp($image, null, 80) : false,
             default => false,
         };
         imagedestroy($image);
