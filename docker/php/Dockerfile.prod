@@ -104,6 +104,15 @@ RUN chmod 0755 \
         /usr/local/bin/alektra-validate-storage \
         /usr/local/bin/alektra-init-storage-volume
 
+# Build-time revision identity (pass matching Git SHA at image build).
+ARG APP_BUILD_ID=NOT_SET
+ARG GIT_SHA=NOT_SET
+ENV APP_BUILD_ID=${APP_BUILD_ID}
+ENV GIT_SHA=${GIT_SHA}
+ENV COMMIT_SHA=${GIT_SHA}
+LABEL org.opencontainers.image.revision="${GIT_SHA}"
+LABEL org.opencontainers.image.version="${APP_BUILD_ID}"
+
 USER www-data
 
 EXPOSE 9000

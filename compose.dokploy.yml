@@ -119,9 +119,15 @@ services:
     build:
       context: backend
       dockerfile: ../docker/php/Dockerfile.prod
+      args:
+        APP_BUILD_ID: ${APP_BUILD_ID:-production}
+        GIT_SHA: ${GIT_SHA:-unknown}
     environment:
       <<: *backend-environment
       BOOTSTRAP_DATABASE: "true"
+      APP_BUILD_ID: ${APP_BUILD_ID:-production}
+      GIT_SHA: ${GIT_SHA:-unknown}
+      COMMIT_SHA: ${GIT_SHA:-unknown}
     depends_on:
       redis:
         condition: service_healthy

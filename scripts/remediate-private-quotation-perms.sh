@@ -52,7 +52,7 @@ while IFS= read -r path; do
         changed=$((changed + 1))
     fi
 done <<EOF
-$(find "${ISSUED_DIR}" -type f -name '*.pdf' \( -perm -0004 -o -perm -0002 -o -perm -0001 \) -print | sort)
+$(find "${ISSUED_DIR}" -xdev -type f -name '*.pdf' \( -perm -0004 -o -perm -0002 -o -perm -0001 \) -print | sort)
 EOF
 
 echo "---"

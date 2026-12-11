@@ -74,20 +74,30 @@ chown "${WWW_UID}:${WWW_GID}" "${STORAGE_PARENT}"
 # Ownership stays with the PHP runtime (www-data = 82 on php:*-alpine).
 chown -R "${WWW_UID}:${WWW_GID}" "${STORAGE_APP}"
 
-# Lock non-public content, then open only the Nginx contract.
-chmod -R u=rwX,g=rX,o= "${STORAGE_APP}"
+# Apply the public/shared contract only outside private/.
+# Do NOT chmod -R the entire storage/app tree: that would widen intentional
+# private 0600 files to group-readable 0640.
 chmod 751 "${STORAGE_APP}"
+for shared in backups documents images public uploads-temp; do
+    if [ -d "${STORAGE_APP}/${shared}" ]; then
+        find "${STORAGE_APP}/${shared}" -type d -exec chmod u=rwX,g=rX,o= {} \;
+        find "${STORAGE_APP}/${shared}" -type f -exec chmod u=rw,g=r,o= {} \;
+    fi
+done
 
-# Public disk: directories 755, files 644.
+# Public disk: directories 755, files 644 (Nginx-readable).
 find "${PUBLIC_DIR}" -type d -exec chmod 755 {} \;
 # BusyBox find -exec + can fail with status 1 when there are zero files; use \; .
 find "${PUBLIC_DIR}" -type f -exec chmod 644 {} \;
 
-# Private remains restricted (750 = owner/group only; no other rwx).
+# Private remains restricted. Stay on this filesystem (-xdev).
+# BusyBox find: -type f never matches symlinks (type l), so link targets are not chmod'd.
+# Strip world bits from offenders only; do not force 0640 onto already-stricter 0600 files.
 chmod 750 "${PRIVATE_DIR}"
 chmod 750 "${PRIVATE_DIR}/quotations"
-find "${PRIVATE_DIR}" -mindepth 1 -type d -exec chmod 750 {} \;
-find "${PRIVATE_DIR}" -type f -exec chmod 640 {} \;
+find "${PRIVATE_DIR}" -xdev -mindepth 1 -type d -exec chmod 750 {} \;
+find "${PRIVATE_DIR}" -xdev -type d \( -perm -0004 -o -perm -0002 -o -perm -0001 \) -exec chmod o-rwx {} \;
+find "${PRIVATE_DIR}" -xdev -type f \( -perm -0004 -o -perm -0002 -o -perm -0001 \) -exec chmod o-rwx {} \;
 
 info "effective modes before UID ${NGINX_UID} checks:"
 print_path_state "${STORAGE_PARENT}"
