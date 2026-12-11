@@ -99,7 +99,21 @@ COPY docker/entrypoint.sh /usr/local/bin/alektra-entrypoint
 COPY docker/validate-storage.sh /usr/local/bin/alektra-validate-storage
 COPY docker/init-storage-volume.sh /usr/local/bin/alektra-init-storage-volume
 
-RUN chmod 0755 \
+# Fail the image build if Windows CRLF leaked into runtime shell scripts.
+RUN set -eu; \
+    for f in \
+        /usr/local/bin/alektra-entrypoint \
+        /usr/local/bin/alektra-validate-storage \
+        /usr/local/bin/alektra-init-storage-volume \
+    ; do \
+        if grep -q "$(printf '\r')" "$f"; then \
+            echo "FATAL: CRLF line endings in $f (release packaging defect)" >&2; \
+            exit 1; \
+        fi; \
+        head -n1 "$f" | grep -q '^#!' || { echo "FATAL: missing shebang in $f" >&2; exit 1; }; \
+        sh -n "$f" || { echo "FATAL: shell syntax error in $f" >&2; exit 1; }; \
+    done; \
+    chmod 0755 \
         /usr/local/bin/alektra-entrypoint \
         /usr/local/bin/alektra-validate-storage \
         /usr/local/bin/alektra-init-storage-volume

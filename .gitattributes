@@ -1,0 +1,28 @@
+# Deterministic LF for scripts and Docker/Compose context (Windows-safe packaging).
+* text=auto eol=lf
+
+# Shell / entrypoints — never CRLF in Git or export/archive.
+*.sh text eol=lf
+backend/docker/*.sh text eol=lf
+
+# Docker / Compose
+Dockerfile* text eol=lf
+docker/** text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Keep binary assets untouched
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.pdf binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.zip binary
+*.gz binary
+*.tgz binary
