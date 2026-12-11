@@ -117,10 +117,19 @@ class EmployeeController extends ApiController
             abort(404, 'Employee photo not found.');
         }
 
+        $mime = app(HrEmployeeFileService::class)->resolvePhotoMime(
+            $employee->photo_mime_type,
+            $employee->photo_path
+        );
+
         return Storage::disk(HrEmployeeFileService::STORAGE_DISK)->response(
             $employee->photo_path,
             basename($employee->photo_path),
-            ['Content-Type' => $employee->photo_mime_type ?: 'image/webp']
+            [
+                'Content-Type' => $mime,
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store',
+            ]
         );
     }
 }

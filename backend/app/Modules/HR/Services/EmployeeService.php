@@ -81,13 +81,23 @@ class EmployeeService
 
     public function update(Employee $employee, array $data, ?UploadedFile $photo = null): Employee
     {
-        $this->syncSalaryTotals($data);
-        $employee->update($data);
-        if ($photo) {
-            $employee->update($this->files->storePhoto($employee, $photo));
-        }
+        return DB::transaction(function () use ($employee, $data, $photo) {
+            $this->syncSalaryTotals($data);
+            $employee->update($data);
 
-        return $employee->fresh(['department', 'designationRelation', 'reportingManager', 'user']);
+            if ($photo) {
+                $previousPath = $employee->photo_path;
+                $meta = $this->files->storePhoto($employee, $photo);
+                $employee->update($meta);
+
+                // Only remove the previous photo after the new file + DB update succeed.
+                if (is_string($previousPath) && $previousPath !== '' && $previousPath !== ($meta['photo_path'] ?? null)) {
+                    $this->files->deletePhotoIfExists($previousPath);
+                }
+            }
+
+            return $employee->fresh(['department', 'designationRelation', 'reportingManager', 'user']);
+        });
     }
 
     public function delete(Employee $employee, ?int $deletedBy = null): void
