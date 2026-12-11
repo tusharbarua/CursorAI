@@ -4,9 +4,10 @@ namespace App\Modules\HR\Services;
 
 use App\Modules\HR\Models\Payslip;
 use App\Support\PdfRenderer;
+use App\Support\PrivateStorage;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 class PayslipPdfService
 {
@@ -26,7 +27,9 @@ class PayslipPdfService
     {
         $binary = $this->generate($payslip)->output();
         $path = "payslips/{$payslip->organization_id}/{$payslip->id}.pdf";
-        Storage::disk('local')->put($path, $binary);
+        if (! PrivateStorage::put('local', $path, $binary)) {
+            throw new RuntimeException('Failed to store payslip PDF in private storage.');
+        }
         $payslip->update(['pdf_path' => $path]);
 
         return $path;
