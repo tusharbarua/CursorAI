@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -68,6 +69,12 @@ class EmployeeOnboardingService
         $stage = 'start';
 
         try {
+            // Validate photo before creating User/Employee rows when a file is present.
+            if ($photo) {
+                $stage = 'photo_validation';
+                $this->files->assertValidPhoto($photo);
+            }
+
             return DB::transaction(function () use (
                 $organizationId,
                 $data,
@@ -257,6 +264,24 @@ class EmployeeOnboardingService
                 rolledBack: true
             );
             throw $e->withCorrelationId($correlationId);
+        } catch (InvalidArgumentException $e) {
+            $this->cleanupUploadedFiles($uploadedPaths);
+            $wrapped = EmployeeOnboardingException::validation(
+                $e->getMessage(),
+                ['photo' => [$e->getMessage()]],
+                ['correlation_id' => $correlationId, 'rolled_back' => true]
+            );
+            $this->logOnboardingFailure(
+                $correlationId,
+                $organizationId,
+                $actor,
+                $stage,
+                'photo_validation',
+                $e,
+                ['photo'],
+                rolledBack: true
+            );
+            throw $wrapped->withCorrelationId($correlationId);
         } catch (Throwable $e) {
             $this->cleanupUploadedFiles($uploadedPaths);
             $this->logOnboardingFailure(

@@ -8,6 +8,7 @@ use App\Modules\Sales\Models\QuotationIssuedArchive;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class QuotationVerification
 {
@@ -179,7 +180,9 @@ class QuotationVerification
         $previousAt = $quotation->issued_pdf_at;
 
         $staging = $path.'.staging-'.bin2hex(random_bytes(4));
-        $disk->put($staging, $binary);
+        if (! PrivateStorage::put($diskName, $staging, $binary)) {
+            throw new RuntimeException('Failed to write issued quotation PDF staging file.');
+        }
 
         try {
             DB::transaction(function () use (
@@ -247,7 +250,13 @@ class QuotationVerification
                 $quotation->timestamps = true;
             });
 
-            $disk->put($path, $disk->get($staging));
+            $finalBinary = $disk->get($staging);
+            if (! is_string($finalBinary) || $finalBinary === '') {
+                throw new RuntimeException('Issued quotation PDF staging file is unreadable.');
+            }
+            if (! PrivateStorage::put($diskName, $path, $finalBinary)) {
+                throw new RuntimeException('Failed to write issued quotation PDF.');
+            }
             $disk->delete($staging);
         } catch (\Throwable $e) {
             $disk->delete($staging);

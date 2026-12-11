@@ -8,6 +8,19 @@ return [
             'driver' => 'local',
             'root' => storage_path('app/private'),
             'serve' => false,
+            // Match storage-init / validate-storage private contract (never world-accessible).
+            'visibility' => 'private',
+            'directory_visibility' => 'private',
+            'permissions' => [
+                'file' => [
+                    'public' => 0640,
+                    'private' => 0640,
+                ],
+                'dir' => [
+                    'public' => 0750,
+                    'private' => 0750,
+                ],
+            ],
             'throw' => false,
             'report' => false,
         ],
