@@ -19,6 +19,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
+import { conveyanceLoadErrorMessage } from "@/lib/daily-conveyance-errors";
 import { SearchInput } from "@/components/shared/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -436,6 +437,7 @@ export default function DailyConveyancePage() {
     data: dashboard,
     isLoading: loadingDashboard,
     isError: dashboardError,
+    error: dashboardQueryError,
     refetch: refetchDashboard,
   } = useQuery({
     queryKey: ["daily-conveyance-dashboard", periodParams],
@@ -762,7 +764,7 @@ export default function DailyConveyancePage() {
   if (dashboardError && !dashboard) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
-        <p className="text-sm text-destructive">Could not load daily conveyance report.</p>
+        <p className="text-sm text-destructive">{conveyanceLoadErrorMessage(dashboardQueryError)}</p>
         <Button type="button" variant="outline" onClick={() => refetchDashboard()}>
           Retry
         </Button>

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Services\AuditService;
 use App\Services\RoutePermissionResolver;
+use App\Support\DailyConveyanceAuthorization;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -44,7 +45,7 @@ class EnforceRoutePermission
             ], 403);
         }
 
-        if (! $user->can($permission)) {
+        if (! $user->can($permission) && ! DailyConveyanceAuthorization::grantsSelfServicePermission($user, $permission)) {
             AuditService::logPermissionDenied($request, $permission);
 
             return response()->json([

@@ -123,7 +123,7 @@ class AuthController extends ApiController
             'token' => $token,
             'token_type' => 'Bearer',
             'must_change_password' => (bool) $user->must_change_password,
-            'user' => new UserResource($user->load('roles', 'permissions', 'organization')),
+            'user' => new UserResource($user->load('roles', 'permissions', 'organization', 'employee')),
         ], $message);
     }
 
@@ -156,7 +156,7 @@ class AuthController extends ApiController
 
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user()->load('roles', 'permissions', 'organization');
+        $user = $request->user()->load('roles', 'permissions', 'organization', 'employee');
 
         UserSession::query()
             ->where('user_id', $user->id)

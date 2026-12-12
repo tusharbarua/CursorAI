@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\DailyConveyanceAuthorization;
 use App\Support\FinancialDataPolicy;
 use App\Support\QuotationCostingAuthorization;
 use Illuminate\Http\Request;
@@ -40,7 +41,14 @@ class UserResource extends BaseApiResource
             'can_manage_products' => FinancialDataPolicy::canManageProducts($this->resource),
             'can_view_quotation_costing' => QuotationCostingAuthorization::canView($this->resource),
             'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('name')->values()->all()),
-            'permissions' => $this->whenLoaded('permissions', fn () => $this->getAllPermissions()->pluck('name')),
+            'permissions' => $this->whenLoaded('permissions', function () {
+                $names = $this->getAllPermissions()->pluck('name');
+                if (DailyConveyanceAuthorization::isEligibleEmployeeSelfService($this->resource)) {
+                    $names = $names->merge(DailyConveyanceAuthorization::SELF_SERVICE_PERMISSIONS)->unique()->values();
+                }
+
+                return $names;
+            }),
             'organization' => $this->whenLoaded('organization'),
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
