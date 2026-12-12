@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Modules\Core\Models\User;
+use App\Modules\HR\Models\Employee;
 use App\Modules\Reporting\Models\DailyConveyanceMonthlyReport;
 use Carbon\Carbon;
 
@@ -17,6 +18,23 @@ class DailyConveyanceAuthorization
     public const APPROVER_ROLES = ['super-admin', 'director', 'accounts', 'hr'];
 
     public const FIELD_ROLES = ['sales', 'engineer', 'hr', 'accounts', 'super-admin', 'director'];
+
+    /**
+     * Own-report actions for any active linked employee.
+     * Approval, rejection, lock, and other employees' reports stay role-gated.
+     *
+     * @var list<string>
+     */
+    public const SELF_SERVICE_PERMISSIONS = [
+        'reporting.daily-conveyance.view',
+        'reporting.daily-conveyance.create',
+        'reporting.daily-conveyance.update',
+        'reporting.daily-conveyance.delete',
+        'reporting.daily-conveyance.export',
+    ];
+
+    /** @var list<string> */
+    public const ELIGIBLE_EMPLOYMENT_STATUSES = ['active', 'on_leave'];
 
     public static function earliestDate(): Carbon
     {
@@ -41,7 +59,8 @@ class DailyConveyanceAuthorization
 
         return $user->can('reporting.daily-conveyance.view')
             || $user->can('reporting.reports.view')
-            || FinancialDataPolicy::userHasAnyRole($user, self::FIELD_ROLES);
+            || FinancialDataPolicy::userHasAnyRole($user, self::FIELD_ROLES)
+            || self::isEligibleEmployeeSelfService($user);
     }
 
     public static function canViewAll(?User $user): bool
@@ -65,7 +84,8 @@ class DailyConveyanceAuthorization
         }
 
         return $user->can('reporting.daily-conveyance.create')
-            || FinancialDataPolicy::userHasAnyRole($user, self::FIELD_ROLES);
+            || FinancialDataPolicy::userHasAnyRole($user, self::FIELD_ROLES)
+            || self::isEligibleEmployeeSelfService($user);
     }
 
     public static function canSubmit(?User $user): bool
@@ -108,6 +128,47 @@ class DailyConveyanceAuthorization
     public static function canUnlock(?User $user): bool
     {
         return $user && ($user->hasRole('super-admin') || $user->hasRole('director'));
+    }
+
+    public static function grantsSelfServicePermission(?User $user, ?string $permission): bool
+    {
+        if (! $user || ! is_string($permission) || $permission === '') {
+            return false;
+        }
+
+        return in_array($permission, self::SELF_SERVICE_PERMISSIONS, true)
+            && self::isEligibleEmployeeSelfService($user);
+    }
+
+    /**
+     * Active, linked employees may use their own conveyance report
+     * regardless of designation or business role.
+     */
+    public static function isEligibleEmployeeSelfService(?User $user): bool
+    {
+        if (! $user || ! $user->is_active) {
+            return false;
+        }
+
+        $employee = $user->relationLoaded('employee')
+            ? $user->employee
+            : $user->employee()->first();
+
+        if (! $employee instanceof Employee || ! $employee->is_active) {
+            return false;
+        }
+
+        if ((int) $employee->user_id !== (int) $user->id) {
+            return false;
+        }
+
+        if ((int) $employee->organization_id !== (int) $user->organization_id) {
+            return false;
+        }
+
+        $status = (string) ($employee->employment_status ?: 'active');
+
+        return in_array($status, self::ELIGIBLE_EMPLOYMENT_STATUSES, true);
     }
 
     public static function canAccessUserReport(?User $actor, int $targetUserId): bool
